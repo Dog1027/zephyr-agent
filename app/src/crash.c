@@ -1,0 +1,94 @@
+#include "crash.h"
+
+#include <string.h>
+
+#include <zephyr/arch/cpu.h>
+#include <zephyr/drivers/hwinfo.h>
+#include <zephyr/fatal.h>
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log_ctrl.h>
+#include <zephyr/sys/reboot.h>
+
+#include "board.h"
+#include "runtime.h"
+
+#define CRASH_MAGIC 0x43525348U
+
+static BOARD_RETAINED struct {
+    uint32_t magic;
+    uint32_t running; /* table entry + 1, 0 = none */
+    uint32_t fault;
+    uint32_t mepc;
+    uint32_t mcause;
+    char names[RUNTIME_MAX_FUNCS][RVASM_MAX_NAME + 1];
+} record;
+
+/* A reset by the user in the middle of a call is not a hang */
+static bool was_watchdog_reset(void)
+{
+#ifdef CONFIG_HWINFO
+    uint32_t cause = 0;
+
+    return hwinfo_get_reset_cause(&cause) == 0 && (cause & RESET_WATCHDOG) != 0;
+#else
+    return false;
+#endif
+}
+
+void crash_boot(struct crash_info *info)
+{
+    memset(info, 0, sizeof(*info));
+
+    if (record.magic == CRASH_MAGIC) {
+        if (record.fault != 0) {
+            info->kind = CRASH_FAULT;
+            info->mepc = record.mepc;
+            info->mcause = record.mcause;
+        }
+        else if (was_watchdog_reset()) {
+            info->kind = CRASH_HANG;
+        }
+        if (info->kind != CRASH_NONE && record.running >= 1
+            && record.running <= RUNTIME_MAX_FUNCS) {
+            memcpy(info->name, record.names[record.running - 1], sizeof(info->name) - 1);
+        }
+    }
+
+    memset(&record, 0, sizeof(record));
+    record.magic = CRASH_MAGIC;
+}
+
+void crash_set_name(size_t entry, const char *name)
+{
+    strncpy(record.names[entry], name, sizeof(record.names[entry]) - 1);
+}
+
+void crash_enter(size_t entry)
+{
+    record.running = entry + 1;
+    compiler_barrier();
+}
+
+void crash_leave(void)
+{
+    compiler_barrier();
+    record.running = 0;
+}
+
+/* Checked functions cannot fault, so a fault means a bug in the firmware: do not
+ * try to continue, reboot without the functions instead.
+ */
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
+{
+    ARG_UNUSED(reason);
+
+    record.fault = 1;
+    record.mepc = esf != NULL ? (uint32_t)esf->mepc : 0;
+    record.mcause = (uint32_t)csr_read(mcause);
+
+    /* Output is buffered: send it all before it is lost */
+    LOG_PANIC();
+    k_busy_wait(100 * USEC_PER_MSEC);
+    sys_reboot(SYS_REBOOT_COLD);
+    CODE_UNREACHABLE;
+}

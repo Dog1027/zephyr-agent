@@ -25,3 +25,14 @@ monitor:
 # Host tests for the assembler (no board needed)
 test-asm:
     python3 {{topdir}}/tests/rvasm/run_tests.py
+
+# Build, flash and monitor a test firmware: just board-test hwtest | selftest
+board-test name: check-env
+    {{west}} build -b {{board}} -d {{topdir}}/build-{{name}} {{app_dir}} -- -DEXTRA_CONF_FILE={{name}}.conf
+    {{west}} flash -d {{topdir}}/build-{{name}} {{flash_args}}
+    {{west}} espressif monitor -p {{port}} -e {{topdir}}/build-{{name}}/zephyr/zephyr.elf
+
+# Run the runtime self-test in QEMU (no board needed)
+test-qemu: check-env
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
+    python3 {{topdir}}/tests/qemu/run.py {{topdir}}/build-qemu/zephyr/zephyr.elf

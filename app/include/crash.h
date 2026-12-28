@@ -1,0 +1,30 @@
+/* Remembers over a reset which function was running when the system crashed */
+#ifndef CRASH_H
+#define CRASH_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "rvasm.h"
+
+struct crash_info {
+    enum {
+        CRASH_NONE,
+        CRASH_FAULT, /* CPU exception or kernel error */
+        CRASH_HANG, /* watchdog reset while a function was running */
+    } kind;
+    char name[RVASM_MAX_NAME + 1]; /* empty: not inside a function */
+    uint32_t mepc;
+    uint32_t mcause;
+};
+
+/* Call once at boot, before the runtime starts: returns and clears the record */
+void crash_boot(struct crash_info *info);
+
+/* For the runtime: entry is the index in its function table */
+void crash_set_name(size_t entry, const char *name);
+void crash_enter(size_t entry);
+void crash_leave(void);
+
+#endif

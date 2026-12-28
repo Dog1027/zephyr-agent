@@ -1,0 +1,57 @@
+/* Loads checked functions into RAM and calls them periodically */
+#ifndef RUNTIME_H
+#define RUNTIME_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "names.h"
+#include "rvasm.h"
+
+#define RUNTIME_MAX_FUNCS 8
+#define RUNTIME_MAX_FAILS 3 /* consecutive failures before a function is disabled */
+
+enum runtime_err {
+    RUNTIME_OK = 0,
+    RUNTIME_E_ASM, /* details in struct rvasm */
+    RUNTIME_E_FULL,
+    RUNTIME_E_NOT_FOUND,
+};
+
+struct runtime_info {
+    char name[RVASM_MAX_NAME + 1];
+    uint32_t period_ms;
+    uint32_t gpio_used;
+    uint32_t runs;
+    uint32_t fails;
+    int32_t last_fail; /* N of the last "fail N", 0 if none */
+    bool disabled;
+    int32_t s[FN_NUM_STATE];
+};
+
+/* Starts the loop thread and the watchdog */
+int runtime_init(void);
+
+/* Check, assemble and register a function, replacing one with the same name.
+ * Running functions are not affected if this fails. as is working memory.
+ */
+enum runtime_err runtime_load(const char *src, size_t len, struct rvasm *as);
+
+/* Stop a function and set its outputs to their safe level */
+enum runtime_err runtime_remove(const char *name);
+
+/* Copies table entry i, 0 to RUNTIME_MAX_FUNCS - 1. False if it is empty. */
+bool runtime_get(size_t i, struct runtime_info *info);
+bool runtime_find(const char *name, struct runtime_info *info);
+
+/* Value of ctx.temp from the next round on */
+void runtime_set_temp(int32_t temp);
+
+#ifdef CONFIG_APP_SELFTEST
+size_t runtime_slots_used(void);
+/* Registers unchecked machine code, to test the crash handling */
+void runtime_inject(const char *name, const uint32_t *code, size_t num_words);
+#endif
+
+#endif

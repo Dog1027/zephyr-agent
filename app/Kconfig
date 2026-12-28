@@ -1,4 +1,14 @@
 menu "Application"
+
+config APP_HW_TEST
+	bool "Hardware test instead of the application"
+	depends on SOC_SERIES_ESP32C3
+
+config APP_SELFTEST
+	bool "Test the function runtime at boot"
+	help
+	  Includes deliberate crashes, so the board reboots during the test.
+
 endmenu
 
 source "Kconfig.zephyr"
