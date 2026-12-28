@@ -88,7 +88,8 @@ def last_results(request):
     return out
 
 
-COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
+COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n" \
+          ".test x5 -> ctx.s0=5\n"
 BAD = ".func count\n.period 10\nlw t0, ctx.nope\nret\n"
 
 
@@ -104,7 +105,7 @@ def test(b):
     assert req == ["/models"]
     b.say("/model qwen3:4b")
     out, req = b.say("你好", [reply("你好！需要什麼？")])
-    assert "你好！需要什麼？" in out, out
+    assert "你好！需要什麼？\n（這次沒有操作板子）" in out, out
     body = req[0]
     assert body["model"] == "qwen3:4b" and body["stream"] is False
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
@@ -118,7 +119,7 @@ def test(b):
 
     # One-time action
     out, req = b.say("開燈", [call(("set_pin", {"pin": "led", "on": True})), reply("已開燈")])
-    assert "已開燈" in out and last_results(req[1]) == ["ok: led is on"], req[1]
+    assert "已開燈" in out and "沒有操作" not in out and last_results(req[1]) == ["ok: led is on"], req[1]
     assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "user"]
     assert req[1]["messages"][-1]["content"] == "RESULT set_pin: ok: led is on"
     assert "pin led (GPIO8): on" in b.say("/status")[0]
@@ -179,6 +180,22 @@ def test(b):
     out, req = b.say("計數", [call(("load_function", good)), reply("那就不載入")], ["n"])
     assert "refused" in last_results(req[1])[0] and "no functions" in b.say("/status")[0]
     yield "load_function: correction, permission, refusal"
+
+    # .test lines: missing, not covering the pin, failing; the example of the prompt must pass
+    example = req[0]["messages"][0]["content"].split("otherwise off:\n")[1].split("\n\n")[0]
+    assert example.startswith(".func hot5") and example.count(".test") == 4, example
+    sources = [example.split(".test")[0], example.split(".test")[0] + ".test x1 -> ctx.s0=0\n",
+               example.replace("x4 -> led=off", "x4 -> led=on", 1), example]
+    out, req = b.say("連續", [call(("load_function", {"source": s, "description": "連續 5 次"}))
+                            for s in sources] + [reply("好")], ["y"])
+    results = [last_results(r)[0] for r in req[1:]]
+    assert ".test lines are missing" in results[0] and "checks the pin led" in results[1], results
+    assert "TEST: after this line led=off, expected led=on. State: time_ms=4000 temp=60 s0=4." \
+        in results[2], results
+    assert results[3] == "ok: function hot5 is running every 1000 ms", results
+    assert "1. temp=60 執行 4 次（4.00 秒） → led=off\n" in out and "2. temp=60 執行 1 次" in out, out
+    b.say("/remove hot5")
+    yield ".test lines"
 
     # Text around calls, invented results, invalid JSON, line breaks inside strings
     out, req = b.say("狀態", [call(("remove_function", {"name": "a"}), before="我看看\n",

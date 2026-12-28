@@ -13,6 +13,7 @@
 
 #include "board.h"
 #include "runtime.h"
+#include "rvsim.h"
 
 #define STAGE_MAGIC 0x54455354U
 #define LED         BIT(8)
@@ -159,6 +160,65 @@ static void test_replace(void)
             && runtime_remove("number") == RUNTIME_E_NOT_FOUND);
 }
 
+/* The simulator for .test lines must calculate exactly like the CPU */
+static void test_simulator(void)
+{
+    static const char *const ops[] = { "add", "sub", "and", "or", "xor", "sll", "srl", "sra", "slt",
+        "sltu", "mul", "div", "divu", "rem", "remu" };
+    static const char *const branches[] = { "beq", "bne", "blt", "bge", "bltu", "bgeu" };
+    static const uint32_t values[] = { 0, 1, 2, 31, 33, 0x7FF, 0x12345678, 0x7FFFFFFF, 0x80000000,
+        0x80000001, 0xFFFFFFF9, 0xFFFFFFFF };
+    static char src[2048];
+    static struct rvsim sim;
+    bool ok = true;
+
+    for (size_t i = 0; ok && i < ARRAY_SIZE(values) * ARRAY_SIZE(values); i++) {
+        uint32_t a = values[i / ARRAY_SIZE(values)];
+        uint32_t b = values[i % ARRAY_SIZE(values)];
+        int n = snprintf(src, sizeof(src), HEAD("sim", 10) "li t0, 0x%x\nli t1, 0x%x\nli t2, 0\n"
+                                                           "li t3, 31\n", a, b);
+
+        /* t2 = t2 * 31 + result, stored on the way to locate a difference */
+        for (size_t k = 0; k < ARRAY_SIZE(ops); k++) {
+            n += snprintf(src + n, sizeof(src) - n, "%s t4, t0, t1\nmul t2, t2, t3\nadd t2, t2, t4\n",
+                ops[k]);
+            if (k % 5 == 4) {
+                n += snprintf(src + n, sizeof(src) - n, "sw t2, ctx.s%d\n", (int)k / 5);
+            }
+        }
+        n += snprintf(src + n, sizeof(src) - n,
+            "addi t2, t0, -5\nsw t2, ctx.s3\nsrai t2, t0, 7\nxori t2, t2, -300\nsw t2, ctx.s4\n"
+            "slti t2, t0, -5\nsltiu t4, t0, -5\nslli t4, t4, 9\nor t2, t2, t4\nsw t2, ctx.s5\n"
+            "li t2, 0\n");
+        for (size_t k = 0; k < ARRAY_SIZE(branches); k++) {
+            n += snprintf(src + n, sizeof(src) - n, "%s t0, t1, l%d\nori t2, t2, %d\nl%d:\n",
+                branches[k], (int)k, 1 << k, (int)k);
+        }
+        snprintf(src + n, sizeof(src) - n, "sw t2, ctx.s6\nli t2, 1\nsw t2, ctx.s7\nret\n");
+
+        ok = load(src) == RUNTIME_OK;
+        rvsim_init(&sim, &names_env);
+        ok = ok && rvsim_call(&sim, &names_env, as.code, as.num_words) == 0;
+        for (int wait = 0; ok && wait < 100; wait++) {
+            if (runtime_find("sim", &info) && info.runs > 0) {
+                break;
+            }
+            k_msleep(1);
+        }
+        ok = ok && info.s[7] == 1
+            && memcmp(info.s, &sim.ctx[offsetof(struct fn_ctx, s) / 4], sizeof(info.s)) == 0;
+        if (!ok) {
+            printk("  0x%x and 0x%x:\n", a, b);
+            for (int k = 0; k < FN_NUM_STATE; k++) {
+                printk("  s%d CPU 0x%x simulator 0x%x\n", k, info.s[k],
+                    sim.ctx[offsetof(struct fn_ctx, s) / 4 + k]);
+            }
+        }
+    }
+    runtime_remove("sim");
+    check("simulator calculates like the CPU (144 value pairs)", ok);
+}
+
 static void test_fail(void)
 {
     uint32_t runs;
@@ -236,6 +296,7 @@ void selftest_run(const struct crash_info *crash)
         test_run();
         test_reject();
         test_replace();
+        test_simulator();
         test_fail();
         test_full();
         if (!IS_ENABLED(CONFIG_SOC_SERIES_ESP32C3)) {

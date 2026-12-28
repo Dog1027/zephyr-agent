@@ -544,10 +544,11 @@ static uint8_t entry_perm(const struct rvasm *as, bool is_reg, size_t index)
 
 static bool check_write(struct rvasm *as, const struct rvasm_reg *r, uint8_t rs)
 {
+    bool gpio = r->kind == RVASM_REG_GPIO_SET || r->kind == RVASM_REG_GPIO_CLEAR;
     uint32_t v = as->value[rs];
     uint32_t bad;
 
-    if (r->write_mask == UINT32_MAX && !r->gpio) {
+    if (r->write_mask == UINT32_MAX && !gpio) {
         return true;
     }
     if ((as->known & BIT32(rs)) == 0) {
@@ -560,7 +561,7 @@ static bool check_write(struct rvasm *as, const struct rvasm_reg *r, uint8_t rs)
         return FAIL(as, RVASM_E_REG_MASK, "%s: bit %d not allowed", r->name, __builtin_ctz(bad));
     }
 
-    if (r->gpio) {
+    if (gpio) {
         bad = v & as->env->gpio_busy;
         if (bad != 0) {
             return FAIL(as, RVASM_E_GPIO_BUSY, "GPIO%d is used by another function",
@@ -705,46 +706,75 @@ static bool instruction(struct rvasm *as, struct token t)
     }
 }
 
-/* name=value, repeated. Returns the number of assignments, 0 on error. */
-static uint8_t assignments(struct rvasm *as, bool expected)
+static struct rvasm_assign *new_assign(struct rvasm *as, enum rvasm_name_kind kind, size_t index,
+    uint32_t value)
 {
-    uint8_t n = 0;
+    struct rvasm_assign *a;
 
-    while (!at_end(as) && *as->p != '-') {
-        struct rvasm_assign *a;
-        bool is_reg;
-        size_t index;
-        int64_t v;
-        uint8_t perm;
-
-        if (as->num_assigns == RVASM_MAX_ASSIGNS) {
-            FAIL(as, RVASM_E_TOO_LARGE, "more than %d values in .test lines", RVASM_MAX_ASSIGNS);
-            return 0;
-        }
-        if (!lookup(as, &is_reg, &index) || !expect(as, '=') || !number(as, &v)) {
-            return 0;
-        }
-
-        perm = entry_perm(as, is_reg, index);
-        if ((perm & (expected ? RVASM_W : RVASM_R)) == 0) {
-            FAIL(as, RVASM_E_PERM, "%s is not an %s", entry_name(as, is_reg, index),
-                expected ? "output" : "input");
-            return 0;
-        }
-
-        a = &as->assigns[as->num_assigns++];
-        a->value = (uint32_t)v;
-        a->index = (uint8_t)index;
-        a->is_reg = is_reg;
-        n++;
+    if (as->num_assigns == RVASM_MAX_ASSIGNS) {
+        FAIL(as, RVASM_E_TOO_LARGE, "more than %d values in .test lines", RVASM_MAX_ASSIGNS);
+        return NULL;
     }
-
-    if (n == 0) {
-        FAIL(as, RVASM_E_SYNTAX, "use: .test ctx.<field>=<n> -> <output>=<n>");
-    }
-    return n;
+    a = &as->assigns[as->num_assigns++];
+    a->value = value;
+    a->index = (uint8_t)index;
+    a->kind = (uint8_t)kind;
+    return a;
 }
 
+/* ctx.<field>=<n> or GPIO_IN=<n> */
+static bool test_input(struct rvasm *as)
+{
+    bool is_reg;
+    size_t index;
+    int64_t v;
+
+    if (!lookup(as, &is_reg, &index)) {
+        return false;
+    }
+    if ((entry_perm(as, is_reg, index) & RVASM_R) == 0
+        || (is_reg && as->env->regs[index].kind != RVASM_REG_GPIO_IN)) {
+        return FAIL(as, RVASM_E_PERM, "%s is not an input", entry_name(as, is_reg, index));
+    }
+    return expect(as, '=') && number(as, &v)
+        && new_assign(as, is_reg ? RVASM_NAME_REG : RVASM_NAME_FIELD, index, (uint32_t)v) != NULL;
+}
+
+/* <pin>=on|off or ctx.s<n>=<n> */
+static bool test_output(struct rvasm *as)
+{
+    const char *start = as->p;
+    struct token t = ident(as);
+    bool is_reg;
+    size_t index;
+    int64_t v;
+
+    for (size_t i = 0; i < as->env->num_pins; i++) {
+        if (tok_is(t, as->env->pins[i].name)) {
+            if (!expect(as, '=')) {
+                return false;
+            }
+            t = ident(as);
+            if (!tok_is(t, "on") && !tok_is(t, "off")) {
+                return FAIL(as, RVASM_E_SYNTAX, "a pin is on or off");
+            }
+            return new_assign(as, RVASM_NAME_PIN, i, tok_is(t, "on")) != NULL;
+        }
+    }
+
+    as->p = start;
+    if (!lookup(as, &is_reg, &index)) {
+        return false;
+    }
+    if (is_reg || (entry_perm(as, is_reg, index) & RVASM_W) == 0) {
+        return FAIL(as, RVASM_E_PERM, "%s is not an output, use <pin>=on|off or ctx.s0=<n>",
+            entry_name(as, is_reg, index));
+    }
+    return expect(as, '=') && number(as, &v)
+        && new_assign(as, RVASM_NAME_FIELD, index, (uint32_t)v) != NULL;
+}
+
+/* .test ctx.temp=70 x3 -> led=on */
 static bool directive_test(struct rvasm *as)
 {
     struct rvasm_test *test;
@@ -756,16 +786,35 @@ static bool directive_test(struct rvasm *as)
     test = &as->tests[as->num_tests];
     test->line = (uint16_t)as->line;
     test->first = (uint8_t)as->num_assigns;
-    test->num_inputs = assignments(as, false);
-    if (test->num_inputs == 0) {
-        return false;
+    test->calls = 1;
+    while (!at_end(as) && *as->p != '-') {
+        if (as->p + 1 < as->end && *as->p == 'x' && is_digit(as->p[1])) {
+            int32_t calls;
+
+            as->p++;
+            if (!imm(as, 1, RVASM_MAX_CALLS, &calls)) {
+                return false;
+            }
+            test->calls = (uint16_t)calls;
+            break;
+        }
+        if (!test_input(as)) {
+            return false;
+        }
+        test->num_inputs++;
     }
-    if (!accept(as, '-') || !accept(as, '>')) {
-        return FAIL(as, RVASM_E_SYNTAX, "expected '->'");
+    as->num_calls += test->calls;
+    if (as->num_calls > RVASM_MAX_CALLS) {
+        return FAIL(as, RVASM_E_TOO_LARGE, "more than %d calls in .test lines", RVASM_MAX_CALLS);
     }
-    test->num_expected = assignments(as, true);
-    if (test->num_expected == 0) {
-        return false;
+    if (!accept(as, '-') || !accept(as, '>') || at_end(as)) {
+        return FAIL(as, RVASM_E_SYNTAX, "write tests like: .test ctx.temp=31 x3 -> led=on");
+    }
+    while (!at_end(as)) {
+        if (!test_output(as)) {
+            return false;
+        }
+        test->num_expected++;
     }
     as->num_tests++;
     return true;

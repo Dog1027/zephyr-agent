@@ -17,6 +17,7 @@ target_sources(app PRIVATE
   src/names.c
   src/runtime.c
   src/rvasm.c
+  src/rvsim.c
   src/tools.c
 )
 

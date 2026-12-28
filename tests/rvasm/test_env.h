@@ -22,11 +22,16 @@ static const struct rvasm_field test_fields[] = {
 };
 
 static const struct rvasm_reg test_regs[] = {
-    { "GPIO_OUT_W1TS", 0x60004008, 0x000007FF, RVASM_W, true },
-    { "GPIO_OUT_W1TC", 0x6000400C, 0x000007FF, RVASM_W, true },
-    { "GPIO_IN", 0x6000403C, 0, RVASM_R, false },
+    { "GPIO_OUT_W1TS", 0x60004008, 0x000007FF, RVASM_W, RVASM_REG_GPIO_SET },
+    { "GPIO_OUT_W1TC", 0x6000400C, 0x000007FF, RVASM_W, RVASM_REG_GPIO_CLEAR },
+    { "GPIO_IN", 0x6000403C, 0, RVASM_R, RVASM_REG_GPIO_IN },
     /* Not real: low part >= 0x800, so the lui part must be rounded up */
-    { "TEST_HI", 0x60004FFC, UINT32_MAX, RVASM_R | RVASM_W, false },
+    { "TEST_HI", 0x60004FFC, UINT32_MAX, RVASM_R | RVASM_W, RVASM_REG_OTHER },
+};
+
+static const struct rvasm_pin test_pins[] = {
+    { "fan", 10, 0, false },
+    { "led", 8, 1, false }, /* active low */
 };
 
 static const struct rvasm_env test_env = {
@@ -34,6 +39,8 @@ static const struct rvasm_env test_env = {
     .num_fields = sizeof(test_fields) / sizeof(test_fields[0]),
     .regs = test_regs,
     .num_regs = sizeof(test_regs) / sizeof(test_regs[0]),
+    .pins = test_pins,
+    .num_pins = sizeof(test_pins) / sizeof(test_pins[0]),
     .gpio_busy = 1U << 5,
 };
 

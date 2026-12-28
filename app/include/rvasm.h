@@ -15,6 +15,7 @@
 #define RVASM_MAX_NAME    31
 #define RVASM_MAX_TESTS   8
 #define RVASM_MAX_ASSIGNS 32 /* total over all .test lines */
+#define RVASM_MAX_CALLS   20000 /* total over all .test lines */
 #define RVASM_PERIOD_STEP 10 /* ms */
 #define RVASM_PERIOD_MAX  3600000
 
@@ -28,13 +29,28 @@ struct rvasm_field {
     uint8_t perm;
 };
 
+enum rvasm_reg_kind {
+    RVASM_REG_OTHER = 0,
+    RVASM_REG_GPIO_SET, /* written bits are GPIO numbers to be claimed and set */
+    RVASM_REG_GPIO_CLEAR,
+    RVASM_REG_GPIO_IN,
+};
+
 /* Hardware register, always accessed as 32 bits */
 struct rvasm_reg {
     const char *name;
     uint32_t addr;
     uint32_t write_mask; /* writable bits; UINT32_MAX = any value */
     uint8_t perm;
-    bool gpio; /* written bits are GPIO numbers to be claimed */
+    uint8_t kind; /* enum rvasm_reg_kind */
+};
+
+/* Output pin */
+struct rvasm_pin {
+    const char *name;
+    uint8_t gpio;
+    uint8_t safe_level; /* 0 or 1: off, output when no function uses the pin */
+    bool confirm; /* the user must agree before it is switched on */
 };
 
 /* The name tables are the whitelist: nothing else can be addressed. */
@@ -43,6 +59,8 @@ struct rvasm_env {
     size_t num_fields;
     const struct rvasm_reg *regs;
     size_t num_regs;
+    const struct rvasm_pin *pins;
+    size_t num_pins;
     uint32_t gpio_busy; /* GPIOs used by other functions */
 };
 
@@ -64,11 +82,17 @@ enum rvasm_err {
     RVASM_E_TOO_LARGE,
 };
 
+enum rvasm_name_kind {
+    RVASM_NAME_FIELD = 0,
+    RVASM_NAME_REG,
+    RVASM_NAME_PIN, /* value 1 = on, 0 = off */
+};
+
 /* One "name=value" of a .test line */
 struct rvasm_assign {
     uint32_t value;
-    uint8_t index; /* into env->regs or env->fields */
-    bool is_reg;
+    uint8_t index; /* into env->fields, env->regs or env->pins */
+    uint8_t kind; /* enum rvasm_name_kind */
 };
 
 struct rvasm_test {
@@ -76,6 +100,7 @@ struct rvasm_test {
     uint8_t first; /* into assigns: inputs first, then expected values */
     uint8_t num_inputs;
     uint8_t num_expected;
+    uint16_t calls; /* the function is called this many times before the comparison */
 };
 
 /* Result plus working memory (about 2 KB): do not put it on a small stack. */
@@ -90,6 +115,7 @@ struct rvasm {
     size_t num_tests;
     struct rvasm_assign assigns[RVASM_MAX_ASSIGNS];
     size_t num_assigns;
+    uint32_t num_calls;
 
     /* Valid on failure; line 0 means the program as a whole */
     unsigned int err_line;

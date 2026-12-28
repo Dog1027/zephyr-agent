@@ -103,7 +103,18 @@ REJECT = [
     # tests
     ("ret\n.test ctx.temp=1", 4, "SYNTAX"),
     ("ret\n.test ctx.temp=1 ->", 4, "SYNTAX"),
-    ("ret\n.test -> ctx.s0=1", 4, "SYNTAX"),
+    ("ret\n.test ctx.temp=1 x3", 4, "SYNTAX"),
+    ("ret\n.test ctx.temp=1 x3 ctx.temp=2 -> led=on", 4, "SYNTAX"),
+    ("ret\n.test ctx.temp=1 -> led=1", 4, "SYNTAX"),
+    ("ret\n.test ctx.temp=1 -> led", 4, "SYNTAX"),
+    ("ret\n.test ctx.temp=1 -> lamp=on", 4, "NAME"),
+    ("ret\n.test led=on -> led=on", 4, "NAME"),
+    ("ret\n.test ctx.temp=1 x0 -> led=on", 4, "RANGE"),
+    ("ret\n.test x20001 -> led=on", 4, "RANGE"),
+    ("ret\n.test x20000 -> led=on\n.test x1 -> led=on", 5, "TOO_LARGE"),
+    ("ret\n.test ctx.temp=1 -> GPIO_OUT_W1TS=1", 4, "PERM"),
+    ("ret\n.test TEST_HI=1 -> led=on", 4, "PERM"),
+    ("ret\n.test ctx.temp=1 -> " + "ctx.s0=1 " * 32, 4, "TOO_LARGE"),
     ("ret\n.test ctx.temp=1 -> ctx.temp=1", 4, "PERM"),
     ("ret\n.test GPIO_OUT_W1TS=1 -> ctx.s0=1", 4, "PERM"),
     ("ret\n" + ".test ctx.temp=1 -> ctx.s0=1\n" * 9, 12, "TOO_LARGE"),
@@ -142,9 +153,10 @@ off:
         sw   t3, GPIO_OUT_W1TC
         ret
 
-.test ctx.temp=61 -> GPIO_OUT_W1TS=0x400
-.test ctx.temp=54 -> GPIO_OUT_W1TC=0x400
-.test ctx.temp=60 -> GPIO_OUT_W1TS=0 GPIO_OUT_W1TC=0
+.test ctx.temp=60 -> fan=off
+.test ctx.temp=61 -> fan=on
+.test ctx.temp=55 x100 -> fan=on
+.test ctx.temp=54 -> fan=off led=off
 """
 
 
@@ -279,11 +291,44 @@ def test_accept(cli):
         HEAD + "li t0, 1\n" * 126 + "ret",
         HEAD + "sw zero, GPIO_OUT_W1TS\nli t0, 0x7DF\nsw t0, GPIO_OUT_W1TC\nret",
     ])
-    assert fan.startswith("OK fan 100 0x400 3 "), fan
+    assert fan.startswith("OK fan 100 0x400 4/pass "), fan
     assert crlf == fan, crlf
     assert len(words(limit)) == 128, limit
-    assert const.startswith("OK f 10 0x7df 0 "), const
+    assert const.startswith("OK f 10 0x7df 0/pass "), const
     return "README example, CRLF, size limit, constants"
+
+
+# (code with .test lines, result of the simulation)
+COUNT = "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
+LED_ON, LED_OFF = "li t5, 0x100\nsw t5, GPIO_OUT_W1TC\n", "li t5, 0x100\nsw t5, GPIO_OUT_W1TS\n"
+SIMULATE = [
+    # state, inputs and pins are kept from line to line
+    (COUNT + "ret\n.test x3 -> ctx.s0=3\n.test x20 -> ctx.s0=23", "pass"),
+    (COUNT + "ret\n.test x3 -> ctx.s0=3\n.test x20 -> ctx.s0=20", "t1c20r0v23"),
+    (COUNT + "ret\n.test ctx.s0=7 -> ctx.s0=8\n.test ctx.s0=-2 -> ctx.s0=-1", "pass"),
+    ("lw t0, ctx.temp\nsw t0, ctx.s1\nret\n.test ctx.temp=9 -> ctx.s1=9\n.test x1 -> ctx.s1=9", "pass"),
+    (LED_ON + "ret\n.test x1 -> led=on fan=off", "pass"),
+    ("ret\n.test x1 -> led=off fan=off\n.test x1 -> led=on", "t1c1r0v0"),
+    # every write counts, in order
+    (LED_ON + LED_OFF + "ret\n.test x1 -> led=off", "pass"),
+    (LED_OFF + LED_ON + "ret\n.test x1 -> led=on", "pass"),
+    (LED_ON + "sw zero, GPIO_OUT_W1TC\nret\n.test x1 -> led=on", "pass"),
+    # time advances by one period per call, and can be set
+    ("lw t0, ctx.time_ms\nsw t0, ctx.s0\nret\n.test x1 -> ctx.s0=0\n.test x5 -> ctx.s0=50\n"
+     ".test ctx.time_ms=1000 x2 -> ctx.s0=1010", "pass"),
+    # inputs, and outputs read back
+    ("lw t0, GPIO_IN\nsw t0, ctx.s0\nret\n.test GPIO_IN=0x3 -> ctx.s0=0x103\n"
+     ".test GPIO_IN=0xFFFF -> ctx.s0=0xFBFF", "pass"),
+    # fail
+    (COUNT + "li t1, 3\nblt t0, t1, ok\nfail 42\nok: ret\n.test x5 -> ctx.s0=5", "t0c3r42v0"),
+    ("ret\n.test x20000 -> led=off", "pass"),
+]
+
+
+def test_simulate(cli):
+    for (src, result), out in zip(SIMULATE, assemble(cli, [HEAD + c[0] for c in SIMULATE])):
+        assert out.startswith("OK ") and out.split()[4].split("/")[1] == result, f"{src}\n{result}: {out}"
+    return f"{len(SIMULATE)} programs with .test lines"
 
 
 def main():
@@ -297,7 +342,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="rvasm-")
     try:
         cc = ["gcc", "-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-I" + APP + "/include",
-              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", APP + "/src/rvasm.c"]
+              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", APP + "/src/rvasm.c", APP + "/src/rvsim.c"]
         cli, fuzz = tmp + "/cli", tmp + "/fuzz"
         with ThreadPoolExecutor() as pool:
             for job in [pool.submit(subprocess.run, cc + [HERE + "/rvasm_cli.c", "-o", cli], check=True),
@@ -312,6 +357,7 @@ def main():
 
             tests = [("encoding", pool.submit(test_encoding, cli, prefix, tmp)),
                      ("reject", pool.submit(test_reject, cli)),
+                     ("simulate", pool.submit(test_simulate, cli)),
                      ("accept", pool.submit(test_accept, cli))]
             tests += [("fuzz", pool.submit(run_fuzz, s)) for s in range(1, jobs + 1)]
             failed = 0

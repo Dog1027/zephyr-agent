@@ -63,7 +63,12 @@ static const char asm_prompt[] =
     "Jumps only go forward: no loops, no calls, no other instructions. The last instruction must "
     "be ret, fail or j. At most 128 instructions.\n"
     "A value written to GPIO_OUT_* must be set with li in the same block, after the last label.\n"
-    "Example, LED on after temp was above 50 for 5 calls in a row:\n"
+    "Tests are required, at most 8: .test inputs xN -> results. The function is called N times "
+    "(default 1) with these inputs, then the results are compared: a pin is on or off, ctx.s0=3 "
+    "also works. All lines run in order as one scenario: state, inputs and pins are kept. At the "
+    "start all pins are off and s0-s7 are 0. Cover every condition of the user, also the last call "
+    "before it becomes true. The user sees the tests before agreeing.\n"
+    "Example, LED on after temp was above 50 for 5 calls in a row, otherwise off:\n"
     ".func hot5\n"
     ".period 1000\n"
     "lw t0, ctx.temp\n"
@@ -82,7 +87,11 @@ static const char asm_prompt[] =
     "li t2, 0x100\n"
     "sw t2, GPIO_OUT_W1TC\n"
     "wait:\n"
-    "ret\n";
+    "ret\n"
+    ".test ctx.temp=60 x4 -> led=off\n"
+    ".test ctx.temp=60 -> led=on\n"
+    ".test ctx.temp=50 -> led=off\n"
+    ".test ctx.temp=60 x4 -> led=off\n";
 
 /* Messages after the system prompt as JSON, each with a leading comma. The
  * oldest turns are dropped when it is full.
@@ -295,6 +304,7 @@ static int handle_response(int len)
 
 void agent_chat(const char *user_text)
 {
+    bool used_tool = false;
     int ret;
 
     if (chat_config.model[0] == '\0') {
@@ -319,9 +329,14 @@ void agent_chat(const char *user_text)
         }
         ret = handle_response(ret);
         if (ret == 0) {
+            /* Models may claim to have done something without calling a tool */
+            if (!used_tool) {
+                printk("（這次沒有操作板子）\n");
+            }
             return;
         }
         if (ret > 0) {
+            used_tool = true;
             ret = 0;
         }
     }

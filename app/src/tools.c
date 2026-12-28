@@ -12,6 +12,7 @@
 #include "console.h"
 #include "names.h"
 #include "runtime.h"
+#include "rvsim.h"
 
 #define MAX_SOURCE 4096
 
@@ -49,7 +50,7 @@ const char tools_json[] = "["
     TOOL("load_function",
         "Last resort, only if set_pin and add_rule cannot do it: load your own assembly function. "
         "The user is asked for permission.",
-        PROP("source", "string", "Assembly source") ","
+        PROP("source", "string", "Assembly source with .test lines") ","
         PROP("description", "string",
             "For the user, in the user's language: what it reads, which pin it controls and when"),
         "\"source\",\"description\"")
@@ -79,7 +80,7 @@ __attribute__((format(printf, 2, 3))) static void append(struct text *t, const c
     t->len = MIN(t->len + (size_t)MAX(n, 0), t->cap - 1);
 }
 
-static bool pin_is_on(const struct pin *pin)
+static bool pin_is_on(const struct rvasm_pin *pin)
 {
     bool high = (board_gpio_read() & BIT(pin->gpio)) != 0;
 
@@ -87,7 +88,7 @@ static bool pin_is_on(const struct pin *pin)
 }
 
 /* By name, "GPIO8" or "8" */
-static const struct pin *find_pin(struct mj v)
+static const struct rvasm_pin *find_pin(struct mj v)
 {
     char name[24];
     char number[8];
@@ -130,7 +131,7 @@ void tools_describe_hardware(struct mj_out *out)
 
     mj_text(out, "Inputs: temp (chip temperature, degrees Celsius), time_ms (uptime).\nPins:\n");
     for (size_t i = 0; i < ARRAY_SIZE(pins); i++) {
-        const struct pin *p = &pins[i];
+        const struct rvasm_pin *p = &pins[i];
 
         snprintf(line, sizeof(line), "- %s: GPIO%u, bit value 0x%x, on = GPIO_OUT_%s, off = GPIO_OUT_%s\n",
             p->name, p->gpio, (unsigned int)BIT(p->gpio), p->safe_level ? "W1TC" : "W1TS",
@@ -184,7 +185,7 @@ static bool pins_need_confirmation(uint32_t mask)
 
 static void set_pin(struct mj args, struct text *out)
 {
-    const struct pin *pin = find_pin(mj_get(args, "pin"));
+    const struct rvasm_pin *pin = find_pin(mj_get(args, "pin"));
     char owner[RVASM_MAX_NAME + 1];
     bool on;
 
@@ -224,6 +225,96 @@ static void describe_error(enum runtime_err err, struct text *out)
     }
 }
 
+static void append_assign(struct text *t, const struct rvasm_assign *a, uint32_t value)
+{
+    if (a->kind == RVASM_NAME_PIN) {
+        append(t, "%s=%s", names_env.pins[a->index].name, value != 0 ? "on" : "off");
+    }
+    else if (a->kind == RVASM_NAME_REG) {
+        append(t, "%s=0x%x", names_env.regs[a->index].name, (unsigned int)value);
+    }
+    else {
+        append(t, "%s=%d", names_env.fields[a->index].name, (int)value);
+    }
+}
+
+/* Runs the .test lines of the assembled program. On failure, out tells the LLM why. */
+static bool run_tests(struct text *out)
+{
+    static struct rvsim sim;
+    struct rvsim_failure f;
+    const struct rvasm_assign *expected;
+
+    if (as.num_tests == 0) {
+        append(out, "error: .test lines are missing. Cover every condition of the user");
+        return false;
+    }
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        bool tested = (as.gpio_used & BIT(pins[i].gpio)) == 0;
+
+        for (size_t k = 0; k < as.num_assigns; k++) {
+            tested |= as.assigns[k].kind == RVASM_NAME_PIN && as.assigns[k].index == i;
+        }
+        if (!tested) {
+            append(out, "error: no .test line checks the pin %s", pins[i].name);
+            return false;
+        }
+    }
+    if (rvsim_test(&as, &names_env, &sim, &f)) {
+        return true;
+    }
+
+    append(out, "error: line %u: TEST: ", as.tests[f.test].line);
+    if (f.ret != 0) {
+        append(out, "the function returned fail %d in call %u", (int)f.ret, (unsigned int)f.call);
+    }
+    else {
+        expected = &as.assigns[f.assign];
+        append(out, "after this line ");
+        append_assign(out, expected, f.actual);
+        append(out, ", expected ");
+        append_assign(out, expected, expected->value);
+    }
+    append(out, ". State:");
+    for (size_t i = 0; i < names_env.num_fields; i++) {
+        const struct rvasm_field *field = &names_env.fields[i];
+
+        if (!is_input(field) && sim.ctx[field->offset / 4] == 0) {
+            continue;
+        }
+        append(out, " %s=%d", field->name, (int)sim.ctx[field->offset / 4]);
+    }
+    append(out, ". Decide whether the code or the test is wrong and correct it");
+    return false;
+}
+
+/* The tested scenario, for the user */
+static void print_tests(void)
+{
+    char line[160];
+
+    printk("模擬測試（依序執行，全部通過）：\n");
+    for (size_t i = 0; i < as.num_tests; i++) {
+        const struct rvasm_test *test = &as.tests[i];
+        const struct rvasm_assign *a = &as.assigns[test->first];
+        struct text t = { .s = line, .cap = sizeof(line) };
+        uint64_t ms = (uint64_t)test->calls * as.period_ms;
+
+        line[0] = '\0';
+        for (size_t k = 0; k < test->num_inputs; k++, a++) {
+            append_assign(&t, a, a->value);
+            append(&t, " ");
+        }
+        append(&t, "執行 %u 次（%u.%02u 秒） →", test->calls, (unsigned int)(ms / 1000),
+            (unsigned int)(ms % 1000 / 10));
+        for (size_t k = 0; k < test->num_expected; k++, a++) {
+            append(&t, " ");
+            append_assign(&t, a, a->value);
+        }
+        printk("  %u. %s\n", (unsigned int)i + 1, line);
+    }
+}
+
 /* source holds the program. description is NULL for templates. Returns true if it runs now. */
 static bool load(const char *description, struct text *out)
 {
@@ -231,6 +322,10 @@ static bool load(const char *description, struct text *out)
 
     if (err != RUNTIME_OK) {
         describe_error(err, out);
+        return false;
+    }
+
+    if (description != NULL && !run_tests(out)) {
         return false;
     }
 
@@ -246,6 +341,7 @@ static bool load(const char *description, struct text *out)
         printk("%s\n", as.gpio_used == 0 ? "無" : "");
         if (description != NULL) {
             printk("說明：%s\n", description);
+            print_tests();
         }
         if (!console_confirm("要載入嗎？")) {
             append(out, "The user refused. Ask what should be different.");
@@ -281,7 +377,7 @@ static void load_function(struct mj args, struct text *out)
 
 static void add_rule(struct mj args, struct text *out)
 {
-    const struct pin *pin = find_pin(mj_get(args, "pin"));
+    const struct rvasm_pin *pin = find_pin(mj_get(args, "pin"));
     char type[8], name[RVASM_MAX_NAME + 1], input[16];
     const char *on_reg, *off_reg;
     unsigned int mask;

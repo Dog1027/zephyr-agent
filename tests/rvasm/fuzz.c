@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rvsim.h"
 #include "test_env.h"
 
 #define CTX_BASE 0x10000000U
@@ -22,6 +23,8 @@
     } while (0)
 
 static struct rvasm as;
+static struct rvsim sim;
+static struct rvsim_failure failure;
 static unsigned long long rng_state, seed_now;
 static const char *src_now;
 static size_t src_len;
@@ -184,7 +187,7 @@ static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "
     "fail ", "a0", "a1", "a2", "a7", "t0", "t1", "t2", "t5", "t6", "zero", "sp", ", ", ", ", ",",
     "\n", "\n", "\n", "l1", "l2", "l3", "l1:", "l2:\n", "l3:\n", ":", "0", "1", "5", "0x400",
     "0x20", "-2048", "2047", "4096", "0xFFFFFFFF", "99999999999", "ctx.temp", "ctx.s0", "ctx.s7",
-    "ctx.", "GPIO_OUT_W1TS", "GPIO_OUT_W1TC", "GPIO_IN", "TEST_HI", ".func ", ".period ", ".test ",
+    "ctx.", "GPIO_OUT_W1TS", "GPIO_OUT_W1TC", "GPIO_IN", "TEST_HI", ".func ", ".period ", ".test ", "-> ", "x3 ", "led=on ",
     " -> ", "=", "#", "\"", "(a0)", "\t", "\r\n", "\xff", "-" };
 
 #define PICK(a) a[rnd() % (sizeof(a) / sizeof(a[0]))]
@@ -278,6 +281,11 @@ int main(int argc, char **argv)
             accepted++;
             for (int k = 0; k < 8; k++) {
                 execute();
+            }
+            if (!rvsim_test(&as, &test_env, &sim, &failure) && failure.ret < 0) {
+                printf("FAIL simulator refused a program, seed %llu:\n%.*s\n", seed_now, (int)n,
+                    exact);
+                return 1;
             }
         }
         else if (as.num_words != 0 || as.err_msg[0] == '\0' || strpbrk(as.err_msg, "\"\r\n")) {

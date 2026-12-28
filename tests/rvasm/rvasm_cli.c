@@ -1,25 +1,35 @@
 /* Assembles programs from stdin, separated by lines starting with "%%".
  * Prints one line per program:
- *   OK <name> <period> <gpio_used> <num_tests> <word> <word> ...
+ *   OK <name> <period> <gpio_used> <num_tests>/<result> <word> <word> ...
+ *      result: pass, or t<test>c<call>r<ret>v<actual> of the first failure
  *   ERR <line> <code> <message>
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "rvsim.h"
 #include "test_env.h"
 
 static struct rvasm as;
+static struct rvsim sim;
 
 static void run(const char *src, size_t len)
 {
+    struct rvsim_failure f;
     enum rvasm_err err = rvasm_assemble(&as, &test_env, src, len);
 
     if (err != RVASM_OK) {
         printf("ERR %u %s %s\n", as.err_line, rvasm_err_name(err), as.err_msg);
         return;
     }
-    printf("OK %s %u 0x%x %zu", as.name, as.period_ms, as.gpio_used, as.num_tests);
+    printf("OK %s %u 0x%x %zu/", as.name, as.period_ms, as.gpio_used, as.num_tests);
+    if (rvsim_test(&as, &test_env, &sim, &f)) {
+        printf("pass");
+    }
+    else {
+        printf("t%zuc%ur%dv%d", f.test, f.call, f.ret, (int)f.actual);
+    }
     for (size_t i = 0; i < as.num_words; i++) {
         printf(" %08x", as.code[i]);
     }
