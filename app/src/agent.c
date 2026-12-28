@@ -207,6 +207,99 @@ static void write_body(struct mj_out *out)
     mj_raw(out, "]}");
 }
 
+/* --- /debug --- */
+
+static enum agent_debug debug;
+
+void agent_set_debug(enum agent_debug mode)
+{
+    debug = mode;
+}
+
+static int print_raw(void *arg, const char *data, size_t len)
+{
+    ARG_UNUSED(arg);
+    printk("%.*s", (int)len, data);
+    return 0;
+}
+
+/* Prints a decoded string; uses the text buffer */
+static void print_text(const char *title, struct mj value)
+{
+    int len = mj_string(value, text, sizeof(text));
+
+    if (len > 0) {
+        printk("--- %s ---\n%s\n", title, text);
+    }
+    else if (len < 0 && mj_is_string(value)) {
+        printk("--- %s ---\n（太長，請用 /debug raw）\n", title);
+    }
+}
+
+static void debug_request(void)
+{
+    size_t pos = 0;
+    size_t new_from = 0;
+
+    if (debug == AGENT_DEBUG_RAW) {
+        struct mj_out out;
+
+        printk("\n--- 送出 ---\n");
+        mj_out_init(&out, print_raw, NULL);
+        write_body(&out);
+        mj_out_finish(&out);
+        printk("\n");
+        return;
+    }
+
+    /* Everything after the last answer has not been sent before. Two passes:
+     * find it, then print it. Each message has a leading comma.
+     */
+    for (int pass = 0; pass < 2; pass++) {
+        for (pos = new_from; pos < history.len;) {
+            struct mj m = mj_parse(history.data + pos + 1, history.len - pos - 1);
+            char role[12];
+
+            if (m.s == NULL) {
+                break;
+            }
+            pos = (size_t)(m.s + m.len - history.data);
+            mj_string(mj_get(m, "role"), role, sizeof(role));
+            if (pass == 1) {
+                print_text("送出", mj_get(m, "content"));
+            }
+            else if (strcmp(role, "assistant") == 0) {
+                new_from = pos;
+            }
+        }
+    }
+}
+
+static void debug_response(int len, int64_t ms)
+{
+    struct mj root = mj_parse(response, len);
+    struct mj choice = mj_at(mj_get(root, "choices"), 0);
+    struct mj message = mj_get(choice, "message");
+    struct mj usage = mj_get(root, "usage");
+    int32_t in = 0, out = 0;
+    char reason[16];
+
+    if (debug == AGENT_DEBUG_RAW) {
+        printk("--- 收到 ---\n");
+        print_raw(NULL, response, len);
+        printk("\n");
+    }
+    else {
+        print_text("思考", mj_get(message, "reasoning_content"));
+        print_text("回答", mj_get(message, "content"));
+    }
+    mj_int(mj_get(usage, "prompt_tokens"), &in);
+    mj_int(mj_get(usage, "completion_tokens"), &out);
+    mj_string(mj_get(choice, "finish_reason"), reason, sizeof(reason));
+    printk("--- %d.%d 秒，輸入 %d、輸出 %d tokens，結束原因 %s ---\n", (int)(ms / 1000),
+        (int)(ms % 1000 / 100), (int)in, (int)out, reason[0] != '\0' ? reason : "?");
+}
+
 /* Some models put their reasoning into the answer */
 static char *without_thinking(char *s)
 {
@@ -305,6 +398,7 @@ static int handle_response(int len)
 void agent_chat(const char *user_text)
 {
     bool used_tool = false;
+    int64_t start;
     int ret;
 
     if (chat_config.model[0] == '\0') {
@@ -322,10 +416,17 @@ void agent_chat(const char *user_text)
             ret = -ELOOP;
             break;
         }
+        if (debug != AGENT_DEBUG_OFF) {
+            debug_request();
+        }
         printk("...\r");
+        start = k_uptime_get();
         ret = llm_request("/chat/completions", write_body, response, sizeof(response));
         if (ret < 0) {
             break;
+        }
+        if (debug != AGENT_DEBUG_OFF) {
+            debug_response(ret, k_uptime_get() - start);
         }
         ret = handle_response(ret);
         if (ret == 0) {

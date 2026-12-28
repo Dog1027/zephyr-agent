@@ -211,6 +211,25 @@ def test(b):
     b.say("/remove count")
     yield "calls in unusual text"
 
+    # /debug shows only new messages, the reasoning and the untouched answer
+    assert "用法" in b.say("/debug")[0]
+    b.say("/debug on")
+    first = json.dumps({"usage": {"prompt_tokens": 12, "completion_tokens": 34}, "choices": [
+        {"finish_reason": "stop", "message": {"reasoning_content": "想一想", "content":
+            'CALL {"name":"set_pin","arguments":{"pin":"led","on":false}}\nRESULT ok'}}]})
+    out, _ = b.say("關燈", [first, reply("好")])
+    for part in ("--- 送出 ---\n[temp: 25 C\n", "]\n\n關燈\n", "--- 思考 ---\n想一想\n",
+                 "--- 回答 ---\nCALL {", "\nRESULT ok\n", "輸入 12、輸出 34 tokens，結束原因 stop",
+                 "--- 送出 ---\nRESULT set_pin: ok: led is off\n"):
+        assert out.count(part) == 1, (part, out)
+    b.say("/debug raw")
+    out, _ = b.say("嗨", [reply("嗨")])
+    sent = json.loads(re.search(r"--- 送出 ---\n(.*?)\n", out)[1])
+    assert sent["messages"][0]["role"] == "system" and '--- 收到 ---\n{"choices"' in out, out
+    b.say("/debug off")
+    assert "---" not in b.say("嗨", [reply("嗨")])[0]
+    yield "/debug"
+
     # Failures must not leave half a turn behind
     before = len(b.say("嗨", [reply("嗨")])[1][0]["messages"])
     assert "連線中斷" in b.say("壞掉", [""])[0]

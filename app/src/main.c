@@ -26,6 +26,7 @@ static const char help[] = "直接輸入想做的事，例如：開燈、溫度�
                            "  /status          連線、溫度、腳位與函式\n"
                            "  /remove <名稱>   移除函式（不經過 LLM）\n"
                            "  /clear           清除對話記憶\n"
+                           "  /debug on|raw|off  顯示 LLM 的輸入輸出，raw 為完整 JSON\n"
                            "  /help            這個說明\n";
 
 static void temp_work_fn(struct k_work *work);
@@ -122,6 +123,22 @@ static void command(char *line)
     else if (strcmp(line, "/clear") == 0) {
         agent_reset();
         printk("已清除\n");
+    }
+    else if (strcmp(line, "/debug") == 0) {
+        if (strcmp(arg, "on") == 0) {
+            agent_set_debug(AGENT_DEBUG_ON);
+        }
+        else if (strcmp(arg, "raw") == 0) {
+            agent_set_debug(AGENT_DEBUG_RAW);
+        }
+        else if (strcmp(arg, "off") == 0) {
+            agent_set_debug(AGENT_DEBUG_OFF);
+        }
+        else {
+            printk("用法：/debug on、/debug raw 或 /debug off\n");
+            return;
+        }
+        printk("除錯模式：%s\n", arg);
     }
     else {
         printk("%s", help);

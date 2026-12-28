@@ -346,6 +346,7 @@ error: line 7: REG_MASK: GPIO_OUT_W1TS: bit 12 not allowed
 | `/models`、`/model <名稱>` | 列出、選擇模型 |
 | `/status` | 連線、溫度、腳位與函式 |
 | `/remove <名稱>` | 移除函式，不經過 LLM，斷線時也能用 |
+| `/debug on`、`raw`、`off` | 顯示 LLM 的輸入輸出：新訊息、思考、原始回答、token 數與時間；`raw` 為完整 JSON |
 | `/clear`、`/help` | 清除對話記憶、顯示說明 |
 
 其他輸入都會交給 LLM。
