@@ -15,8 +15,8 @@
 
 enum {
     REG_ZERO = 0,
-    REG_T6 = 31, /* reserved: address scratch register */
     REG_A0 = 10, /* reserved: ctx pointer, then return value */
+    REG_A7 = 17, /* reserved: address scratch register. LLMs like to use t6, but rarely a7 */
 };
 
 enum format {
@@ -290,21 +290,21 @@ static bool reg(struct rvasm *as, uint8_t *out)
         *out = REG_ZERO;
         return true;
     }
-    if (t.len == 2 && t.s[0] == 'a' && t.s[1] >= '1' && t.s[1] <= '7') {
+    if (t.len == 2 && t.s[0] == 'a' && t.s[1] >= '1' && t.s[1] <= '6') {
         *out = (uint8_t)(10 + t.s[1] - '0');
         return true;
     }
-    if (t.len == 2 && t.s[0] == 't' && t.s[1] >= '0' && t.s[1] <= '5') {
+    if (t.len == 2 && t.s[0] == 't' && t.s[1] >= '0' && t.s[1] <= '6') {
         *out = (uint8_t)(t.s[1] <= '2' ? 5 + t.s[1] - '0' : 28 + t.s[1] - '3');
         return true;
     }
-    if (tok_is(t, "a0") || tok_is(t, "t6")) {
-        return FAIL(as, RVASM_E_REG, TOK_FMT " is reserved, use a1-a7 or t0-t5", TOK_ARG(t));
+    if (tok_is(t, "a0") || tok_is(t, "a7")) {
+        return FAIL(as, RVASM_E_REG, TOK_FMT " is reserved, use a1-a6 or t0-t6", TOK_ARG(t));
     }
     if (t.len == 0) {
         return FAIL(as, RVASM_E_SYNTAX, "expected a register");
     }
-    return FAIL(as, RVASM_E_REG, "'" TOK_FMT "' is not usable, use a1-a7 or t0-t5", TOK_ARG(t));
+    return FAIL(as, RVASM_E_REG, "'" TOK_FMT "' is not usable, use a1-a6 or t0-t6", TOK_ARG(t));
 }
 
 static bool src_reg(struct rvasm *as, uint8_t *out)
@@ -596,10 +596,10 @@ static bool load_store(struct rvasm *as, bool store)
         if (store && !check_write(as, hw, r)) {
             return false;
         }
-        if (!emit(as, INSN_LUI | ((uint32_t)REG_T6 << 7) | hi20(hw->addr))) {
+        if (!emit(as, INSN_LUI | ((uint32_t)REG_A7 << 7) | hi20(hw->addr))) {
             return false;
         }
-        addr_reg = REG_T6;
+        addr_reg = REG_A7;
         offset = lo12(hw->addr);
     }
     else {

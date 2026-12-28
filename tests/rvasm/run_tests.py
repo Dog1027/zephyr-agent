@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "..", "..", "app")
 HEAD = ".func f\n.period 10\n"  # the code under test starts at line 3
-REGS = [f"a{i}" for i in range(1, 8)] + [f"t{i}" for i in range(6)]
+REGS = [f"a{i}" for i in range(1, 7)] + [f"t{i}" for i in range(7)]
 FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
 HW = {"GPIO_OUT_W1TS": 0x60004008, "GPIO_OUT_W1TC": 0x6000400C,
       "GPIO_IN": 0x6000403C, "TEST_HI": 0x60004FFC}
@@ -59,9 +59,9 @@ REJECT = [
     ("li t0, 1\nbeq t0, zero, x\nli t1, 1\nret\nx:\nmv t2, t1\nret", 8, "UNINIT"),
     # registers
     ("li a0, 1\nret", 3, "REG"),
-    ("li t6, 1\nret", 3, "REG"),
+    ("li a7, 1\nret", 3, "REG"),
     ("li zero, 1\nret", 3, "REG"),
-    *[(f"li {r}, 1\nret", 3, "REG") for r in ("sp", "ra", "gp", "tp", "s0", "s1", "x5", "a8")],
+    *[(f"li {r}, 1\nret", 3, "REG") for r in ("sp", "ra", "gp", "tp", "s0", "s1", "x5", "a8", "t7")],
     # ranges
     ("li t0, 1\naddi t0, t0, 2048\nret", 4, "RANGE"),
     ("li t0, 1\naddi t0, t0, -2049\nret", 4, "RANGE"),
@@ -184,7 +184,7 @@ def to_gnu(line):
         r, name = rest.split(", ")
         if name.startswith("ctx."):
             return f"{op} {r}, {FIELDS[name[4:]]}(a0)"
-        return f"lui t6, %hi({HW[name]})\n{op} {r}, %lo({HW[name]})(t6)"
+        return f"lui a7, %hi({HW[name]})\n{op} {r}, %lo({HW[name]})(a7)"
     return line
 
 

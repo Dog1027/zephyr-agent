@@ -116,6 +116,7 @@ def test(b):
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"].startswith("[temp: 25 C\n")
     assert body["messages"][1]["content"].endswith("off\nno functions loaded]\n\n你好")
+    assert "Never ask for permission to use a tool" in body["messages"][0]["content"]
     # Pins from the devicetree
     for line in ("- led: On-board LED. GPIO8, bit value 0x100, on = GPIO_OUT_W1TC, off = GPIO_OUT_W1TS\n",
                  '- water_pump: Pump for the "tank". GPIO5, bit value 0x20, on = GPIO_OUT_W1TS, '

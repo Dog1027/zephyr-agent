@@ -220,7 +220,7 @@ static void set_pin(struct mj args, struct text *out)
     out->status = TOOLS_DONE;
 }
 
-/* "error: line 5 "li t6, 3": ". LLMs are bad at counting lines, so quote it. */
+/* "error: line 5 "li a7, 3": ". LLMs are bad at counting lines, so quote it. */
 static void append_error_line(struct text *out, unsigned int line)
 {
     const char *s = source;

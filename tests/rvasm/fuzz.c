@@ -195,7 +195,7 @@ static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "
 /* Mostly valid program, so that many are accepted and executed */
 static size_t generate(char *buf, size_t cap)
 {
-    static const char *const r[] = { "a1", "a2", "a7", "t0", "t3", "t5" };
+    static const char *const r[] = { "a1", "a2", "a6", "t0", "t3", "t6" };
     static const char *const rr[] = { "add", "sub", "xor", "sltu", "mul", "div", "sra", "remu" };
     static const char *const ri[] = { "addi", "andi", "xori", "slti", "sltiu", "ori" };
     static const char *const br[] = { "beq", "bne", "blt", "bge", "bltu", "bgeu" };
