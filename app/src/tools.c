@@ -91,7 +91,7 @@ static bool pin_is_on(const struct rvasm_pin *pin)
 /* By name, "GPIO8" or "8" */
 static const struct rvasm_pin *find_pin(struct mj v)
 {
-    char name[24];
+    char name[MAX_PIN_NAME + 1];
     char number[8];
 
     if (mj_string(v, name, sizeof(name)) < 0) {
@@ -128,15 +128,20 @@ static void unknown_pin(struct text *out)
 
 void tools_describe_hardware(struct mj_out *out)
 {
-    char line[96];
+    char line[160];
 
     mj_text(out, "Inputs: temp (chip temperature, degrees Celsius), time_ms (uptime).\nPins:\n");
     for (size_t i = 0; i < ARRAY_SIZE(pins); i++) {
         const struct rvasm_pin *p = &pins[i];
 
-        snprintf(line, sizeof(line), "- %s: GPIO%u, bit value 0x%x, on = GPIO_OUT_%s, off = GPIO_OUT_%s\n",
-            p->name, p->gpio, (unsigned int)BIT(p->gpio), p->safe_level ? "W1TC" : "W1TS",
-            p->safe_level ? "W1TS" : "W1TC");
+        mj_text(out, "- ");
+        mj_text(out, p->name);
+        mj_text(out, ": ");
+        mj_text(out, p->description);
+        snprintf(line, sizeof(line), ". GPIO%u, bit value 0x%x, on = GPIO_OUT_%s, off = GPIO_OUT_%s%s\n",
+            p->gpio, (unsigned int)BIT(p->gpio), p->safe_level ? "W1TC" : "W1TS",
+            p->safe_level ? "W1TS" : "W1TC",
+            p->confirm ? ". The firmware asks the user before switching it on" : "");
         mj_text(out, line);
     }
 }

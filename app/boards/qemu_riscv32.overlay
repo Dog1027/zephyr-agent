@@ -1,0 +1,27 @@
+/* Simulated pins for the tests: see app/src/board.c */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+    gpio0: gpio {
+        compatible = "zephyr,gpio-emul";
+        gpio-controller;
+        #gpio-cells = <2>;
+        ngpios = <22>;
+        status = "okay";
+    };
+
+    agent-pins {
+        compatible = "agent,pins";
+
+        led {
+            gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+            description = "On-board LED";
+        };
+
+        water-pump {
+            gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+            description = "Pump for the \"tank\"";
+            confirm;
+        };
+    };
+};

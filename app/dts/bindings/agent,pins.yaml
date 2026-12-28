@@ -1,0 +1,28 @@
+description: |
+  Output pins that the LLM and its functions may control. Each child node is one
+  pin; the node name is the name used in the chat, by the tools and in .test lines.
+
+  Everything else is derived from this: the pins the assembler accepts, their
+  safe level, the questions to the user and the description for the LLM.
+
+compatible: "agent,pins"
+
+child-binding:
+  description: One output pin
+
+  properties:
+    gpios:
+      type: phandle-array
+      required: true
+      description: |
+        GPIO and polarity. The pin is switched off (GPIO_ACTIVE_LOW: high) at boot
+        and whenever no function uses it.
+
+    description:
+      type: string
+      required: true
+      description: What is connected, in a few English words for the LLM
+
+    confirm:
+      type: boolean
+      description: Always ask the user before the pin is switched on, e.g. for motors and heaters

@@ -48,6 +48,7 @@ struct rvasm_reg {
 /* Output pin */
 struct rvasm_pin {
     const char *name;
+    const char *description;
     uint8_t gpio;
     uint8_t safe_level; /* 0 or 1: off, output when no function uses the pin */
     bool confirm; /* the user must agree before it is switched on */

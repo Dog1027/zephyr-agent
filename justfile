@@ -44,7 +44,7 @@ test-http: check-env
 
 # Runtime self-test and chat with a scripted LLM in QEMU (no board needed)
 test-qemu: check-env
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
+    {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
     python3 {{topdir}}/tests/qemu/run.py {{topdir}}/build-qemu/zephyr/zephyr.elf
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
+    {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
     python3 {{topdir}}/tests/qemu/chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf

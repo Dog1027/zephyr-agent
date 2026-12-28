@@ -1,12 +1,36 @@
 #include "names.h"
 
+#include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/sys/util.h>
 
 #include "board.h"
 
-const struct rvasm_pin pins[NUM_PINS] = {
-    { .name = "led", .gpio = 8, .safe_level = 1 /* active low: off */, .confirm = false },
-};
+/* Node names may contain characters that are not allowed in assembly: water-pump
+ * becomes water_pump
+ */
+#define PIN_NAME(node) STRINGIFY(DT_NODE_FULL_NAME_TOKEN(node))
+
+#define PIN(node)                                                                                 \
+    {                                                                                             \
+        .name = PIN_NAME(node),                                                                   \
+        .description = DT_PROP(node, description),                                                \
+        .gpio = DT_GPIO_PIN(node, gpios),                                                         \
+        .safe_level = (DT_GPIO_FLAGS(node, gpios) & GPIO_ACTIVE_LOW) != 0,                        \
+        .confirm = DT_PROP(node, confirm),                                                        \
+    },
+
+const struct rvasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, PIN) };
+
+#define CHECK_PIN(node)                                                                           \
+    BUILD_ASSERT(DT_GPIO_PIN(node, gpios) < 22, "agent-pins: the ESP32-C3 has GPIO0-21");         \
+    BUILD_ASSERT(DT_GPIO_PIN(node, gpios) < 12 || DT_GPIO_PIN(node, gpios) > 19,                  \
+        "agent-pins: GPIO12-17 are flash, GPIO18-19 are USB");                                    \
+    BUILD_ASSERT(sizeof(PIN_NAME(node)) <= MAX_PIN_NAME + 1, "agent-pins: name is too long");
+DT_FOREACH_CHILD(AGENT_PINS, CHECK_PIN)
+
+/* The sum has the same value as the OR only if no bit occurs twice */
+BUILD_ASSERT((DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (+))) == PINS_MASK,
+    "agent-pins: a GPIO is used twice");
 
 #define FIELD(_name, _member, _perm)                                                              \
     {                                                                                             \

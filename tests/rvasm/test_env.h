@@ -30,8 +30,8 @@ static const struct rvasm_reg test_regs[] = {
 };
 
 static const struct rvasm_pin test_pins[] = {
-    { "fan", 10, 0, false },
-    { "led", 8, 1, false }, /* active low */
+    { "fan", "Fan", 10, 0, false },
+    { "led", "LED", 8, 1, false }, /* active low */
 };
 
 static const struct rvasm_env test_env = {

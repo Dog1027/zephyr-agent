@@ -116,7 +116,11 @@ def test(b):
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"].startswith("[temp: 25 C\n")
     assert body["messages"][1]["content"].endswith("off\nno functions loaded]\n\n你好")
-    assert "led: GPIO8, bit value 0x100, on = GPIO_OUT_W1TC" in body["messages"][0]["content"]
+    # Pins from the devicetree
+    for line in ("- led: On-board LED. GPIO8, bit value 0x100, on = GPIO_OUT_W1TC, off = GPIO_OUT_W1TS\n",
+                 '- water_pump: Pump for the "tank". GPIO5, bit value 0x20, on = GPIO_OUT_W1TS, '
+                 "off = GPIO_OUT_W1TC. The firmware asks the user before switching it on\n"):
+        assert line in body["messages"][0]["content"], line
     tools = json.loads(body["messages"][0]["content"].split("Definitions:\n")[1])
     assert [t["name"] for t in tools] == [
         "get_status", "set_pin", "add_rule", "load_function", "remove_function"]
@@ -132,6 +136,19 @@ def test(b):
     assert last_results(req[1]) == ["ok: led is off"]
     assert "pin led (GPIO8): off" in b.say("/status")[0]
     yield "set_pin"
+
+    # A pin with "confirm": the user is asked to switch it on, by any tool, but not off
+    pump = {"pin": "water_pump", "on": True}
+    out, req = b.say("抽水", [call(("set_pin", pump))], ["n"])
+    assert "即將開啟 water_pump（GPIO5）" in out and "water_pump (GPIO5): off" in b.say("/status")[0], out
+    out, req = b.say("抽水", [call(("set_pin", pump)), reply("好")], ["y"])
+    assert last_results(req[1]) == ["ok: water_pump is on"]
+    assert "water_pump (GPIO5): on" in b.say("/status")[0] and "led (GPIO8): off" in b.say("/status")[0]
+    b.say("停", [call(("set_pin", {**pump, "on": False})), reply("好")])
+    assert "water_pump (GPIO5): off" in b.say("/status")[0]
+    out, _ = b.say("閃", [call(("add_rule", {"type": "blink", "name": "p", "pin": "water_pump"}))], ["n"])
+    assert "控制腳位：water_pump（GPIO5）" in out and "no functions" in b.say("/status")[0], out
+    yield "pin that needs confirmation"
 
     # Rule: QEMU always reports 25 degrees
     rule = {"type": "above", "name": "hot", "pin": "led", "input": "temp", "on_value": 20,

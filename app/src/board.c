@@ -10,8 +10,6 @@
 
 #include "names.h"
 
-BUILD_ASSERT((PINS_MASK & 0x000FF000U) == 0, "GPIO12-17 are flash, GPIO18-19 are USB");
-
 static void write_reg(uint32_t addr, uint32_t value)
 {
     *(volatile uint32_t *)(uintptr_t)addr = value;

@@ -6,6 +6,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/devicetree.h>
+#include <zephyr/devicetree/gpio.h>
+#include <zephyr/sys/util.h>
+
 #include "rvasm.h"
 
 #define FN_NUM_STATE 8
@@ -17,12 +21,17 @@ struct fn_ctx {
     int32_t s[FN_NUM_STATE]; /* kept between calls, cleared on load */
 };
 
-/* Output pins that functions may drive. Keep GPIO12-17 (flash) and GPIO18-19
- * (USB) out of this list.
- */
-#define NUM_PINS 1
+/* Output pins that functions may drive, from the agent-pins node of the devicetree */
+#define AGENT_PINS DT_PATH(agent_pins)
+#if !DT_NODE_EXISTS(AGENT_PINS)
+#error "The devicetree overlay of this board has no agent-pins node"
+#endif
+
+#define MAX_PIN_NAME  23
+#define NUM_PINS      DT_CHILD_NUM(AGENT_PINS)
+#define PIN_BIT(node) BIT(DT_GPIO_PIN(node, gpios))
+#define PINS_MASK     (DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (|)))
 extern const struct rvasm_pin pins[NUM_PINS];
-#define PINS_MASK (1U << 8)
 
 /* gpio_busy is left at 0; the runtime fills it in */
 extern const struct rvasm_env names_env;

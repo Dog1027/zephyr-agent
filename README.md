@@ -52,7 +52,7 @@ LLM 伺服器（OpenAI 相容 API，例如電腦上的 FLM）
 
 * 資訊足夠就直接做，不逐次詢問。
 * 缺少必要參數（例如關閉門檻）時才問，並附上建議值。
-* 腳位表中標示為**需確認**的輸出（例如馬達、加熱器），每次啟用前都由韌體詢問。
+* devicetree 中標示為 `confirm`（**需確認**）的輸出（例如馬達、加熱器），每次啟用前都由韌體詢問。
 
 ---
 
@@ -237,18 +237,40 @@ error: line 7: REG_MASK: GPIO_OUT_W1TS: bit 12 not allowed
 | `GPIO_OUT_W1TC` | `0x6000400C` | 寫 | 設為低電位 |
 | `GPIO_IN` | `0x6000403C` | 讀 | 讀取腳位 |
 
-* 可寫的 GPIO 遮罩依實際電路設定，並排除 GPIO12–17（Flash）與 GPIO18–19（USB）。
+* 可寫的 GPIO 只有下面列出的腳位，不能包含 GPIO12–17（Flash）與 GPIO18–19（USB）。
 * 不開放：時脈、電源、Flash、中斷、DMA、watchdog 與 eFuse。
 * 腳位方向與周邊由韌體先設定好。
 
-**腳位**（依實際電路填寫）
+**腳位**
+
+腳位只寫在 devicetree，也就是 `app/boards/esp32c3_devkitc.overlay` 的 `agent-pins`。
+組譯器的白名單、安全值、工具與給 LLM 的說明都由它產生。新增一支腳只要加一個節點，再重新編譯、燒錄：
+
+```dts
+agent-pins {
+    compatible = "agent,pins";
+
+    led: led {
+        gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+        description = "On-board LED";
+    };
+
+    water-pump {
+        gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
+        description = "Water pump";
+        confirm;
+    };
+};
+```
 
 | 欄位 | 說明 |
 | --- | --- |
-| 名稱、GPIO 編號 | 例如 `fan` = GPIO10 |
-| 方向 | 輸入或輸出 |
-| 安全值 | 函式停用、移除或重開機時的輸出 |
-| 需確認 | 啟用前是否一定要詢問使用者 |
+| 節點名稱 | 聊天、工具與測資中使用的名稱，`-` 會換成 `_`（`water_pump`） |
+| `gpios` | 腳位與極性。關閉的電位就是安全值，用於開機、函式停用或移除時 |
+| `description` | 接了什麼，以簡短英文寫給 LLM 看 |
+| `confirm` | 開啟前一定要詢問使用者，例如馬達、加熱器 |
+
+使用 GPIO12–19、重複的 GPIO 或漏寫欄位，編譯就會失敗。目前只支援輸出腳位。
 
 **`ctx` 欄位**（每個函式各有一份）
 
@@ -308,7 +330,7 @@ error: line 7: REG_MASK: GPIO_OUT_W1TS: bit 12 not allowed
   | 執行 | 寫入位址 + `0x700000`，即 `MAP_DRAM_TO_IRAM()` |
 
 * 寫入後、執行前必須執行 `fence.i`。
-* 程式碼在 `app/src/runtime.c`；名稱表與腳位表在 `app/src/names.c`。
+* 程式碼在 `app/src/runtime.c`；名稱表在 `app/src/names.c`，腳位來自 devicetree（第 7 節）。
 
 ---
 
