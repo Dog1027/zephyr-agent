@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Host tests for app/src/rvasm.c. Run inside the dev container: just test-asm"""
+
+import glob
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = os.path.join(HERE, "..", "..", "app")
+HEAD = ".func f\n.period 10\n"  # the code under test starts at line 3
+REGS = [f"a{i}" for i in range(1, 8)] + [f"t{i}" for i in range(6)]
+FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
+HW = {"GPIO_OUT_W1TS": 0x60004008, "GPIO_OUT_W1TC": 0x6000400C,
+      "GPIO_IN": 0x6000403C, "TEST_HI": 0x60004FFC}
+R_OPS = "add sub and or xor sll srl sra slt sltu mul div divu rem remu".split()
+I_OPS = "addi andi ori xori slti sltiu".split()
+S_OPS = "slli srli srai".split()
+B_OPS = "beq bne blt bge bltu bgeu".split()
+LI_EDGES = [0, 1, -1, 2047, 2048, -2048, -2049, 4095, 4096, 0x7FF, 0x800, 0xFFF, 0x1000, 0x17FF,
+            0x1800, 0x7FFFF7FF, 0x7FFFF800, 0x7FFFFFFF, -0x80000000, 0x80000000, 0xFFFFF7FF,
+            0xFFFFF800, 0xFFFFFFFF, 0x60004008, 0x12345678]
+
+# (code after HEAD, expected line, expected error code)
+REJECT = [
+    # names and permissions
+    ("lw t0, ctx.nope\nret", 3, "NAME"),
+    ("lw t0, GPIO_ENABLE\nret", 3, "NAME"),
+    ("lw t0, 0x60004008\nret", 3, "SYNTAX"),
+    ("lw t0, 4(a0)\nret", 3, "SYNTAX"),
+    ("lw t0, ctx.temp(a0)\nret", 3, "SYNTAX"),
+    ("lw t0, ctx.temp+4\nret", 3, "SYNTAX"),
+    ("li t0, 1\nsw t0, ctx.temp\nret", 4, "PERM"),
+    ("li t0, 1\nsw t0, GPIO_IN\nret", 4, "PERM"),
+    ("lw t0, GPIO_OUT_W1TS\nret", 3, "PERM"),
+    # jumps
+    ("loop:\nj loop", 4, "BACKWARD"),
+    ("ret\nback:\nli t0, 1\nbeq t0, t0, back\nret", 6, "BACKWARD"),
+    ("self: j self", 3, "BACKWARD"),
+    ("j nowhere", 3, "LABEL"),
+    ("j x\nx:\nx:\nret", 5, "LABEL"),
+    ("j 8\nret", 3, "SYNTAX"),
+    ("j " + "x" * 32 + "\nret", 3, "LABEL"),
+    ("\n".join(f"l{i}:" for i in range(33)) + "\nret", 35, "LABEL"),
+    # end of the program
+    ("li t0, 1", 3, "NO_RET"),
+    ("", 2, "NO_RET"),
+    ("j end\nend:", 4, "NO_RET"),
+    ("li t0, 1\nbeq t0, t0, end\nend: ret\nli t0, 1", 6, "NO_RET"),
+    # read before write
+    ("add t0, t1, t2\nret", 3, "UNINIT"),
+    ("mv t0, t0\nret", 3, "UNINIT"),
+    ("sw t0, ctx.s0\nret", 3, "UNINIT"),
+    ("li t0, 1\nbeq t0, zero, x\nli t1, 1\nx:\nmv t2, t1\nret", 7, "UNINIT"),
+    ("li t0, 1\nbeq t0, zero, x\nli t1, 1\nret\nx:\nmv t2, t1\nret", 8, "UNINIT"),
+    # registers
+    ("li a0, 1\nret", 3, "REG"),
+    ("li t6, 1\nret", 3, "REG"),
+    ("li zero, 1\nret", 3, "REG"),
+    *[(f"li {r}, 1\nret", 3, "REG") for r in ("sp", "ra", "gp", "tp", "s0", "s1", "x5", "a8")],
+    # ranges
+    ("li t0, 1\naddi t0, t0, 2048\nret", 4, "RANGE"),
+    ("li t0, 1\naddi t0, t0, -2049\nret", 4, "RANGE"),
+    ("li t0, 1\nandi t0, t0, 0xFFF\nret", 4, "RANGE"),
+    ("li t0, 1\nslli t0, t0, 32\nret", 4, "RANGE"),
+    ("li t0, 1\nsrai t0, t0, -1\nret", 4, "RANGE"),
+    ("li t0, 0x100000000\nret", 3, "RANGE"),
+    ("li t0, -2147483649\nret", 3, "RANGE"),
+    ("li t0, 99999999999999999999999\nret", 3, "RANGE"),
+    ("fail 0", 3, "RANGE"),
+    ("fail 256", 3, "RANGE"),
+    # writable bits
+    ("li t0, 0x1000\nsw t0, GPIO_OUT_W1TS\nret", 4, "REG_MASK"),
+    ("lw t0, ctx.temp\nsw t0, GPIO_OUT_W1TS\nret", 4, "REG_MASK"),
+    ("li t0, 1\nslli t0, t0, 12\nsw t0, GPIO_OUT_W1TS\nret", 5, "REG_MASK"),
+    ("li t0, 1\nlw t1, ctx.temp\nbeq t1, zero, x\nli t0, 2\nx:\nsw t0, GPIO_OUT_W1TS\nret",
+     8, "REG_MASK"),
+    # used by another function
+    ("li t0, 0x21\nsw t0, GPIO_OUT_W1TS\nret", 4, "GPIO_BUSY"),
+    # size: 127 instructions + ret (2 words) = 129
+    ("li t0, 1\n" * 127 + "ret", 130, "TOO_LARGE"),
+    # unsupported instructions
+    *[(f"{i}\nret", 3, "INSN") for i in (
+        "ecall", "ebreak", "fence.i", "csrr t0, mstatus", "jal x", "jalr t0", "call f", "la t0, x",
+        "lb t0, ctx.temp", "sh t0, ctx.s0", "lui t0, 1", "auipc t0, 0", "wfi", "mret", "ADD t0")],
+    # syntax
+    ("li t0 1\nret", 3, "SYNTAX"),
+    ("li t0, 1 2\nret", 3, "SYNTAX"),
+    ("li t0, 12abc\nret", 3, "SYNTAX"),
+    ("li t0, 0x\nret", 3, "SYNTAX"),
+    ("li t0, 1; ret", 3, "SYNTAX"),
+    ("add t0, , t1\nret", 3, "SYNTAX"),
+    (", ret", 3, "SYNTAX"),
+    ("ret ret", 3, "SYNTAX"),
+    # directives
+    (".func g\nret", 3, "DIRECTIVE"),
+    (".period 20\nret", 3, "DIRECTIVE"),
+    (".word 0x73\nret", 3, "DIRECTIVE"),
+    # tests
+    ("ret\n.test ctx.temp=1", 4, "SYNTAX"),
+    ("ret\n.test ctx.temp=1 ->", 4, "SYNTAX"),
+    ("ret\n.test -> ctx.s0=1", 4, "SYNTAX"),
+    ("ret\n.test ctx.temp=1 -> ctx.temp=1", 4, "PERM"),
+    ("ret\n.test GPIO_OUT_W1TS=1 -> ctx.s0=1", 4, "PERM"),
+    ("ret\n" + ".test ctx.temp=1 -> ctx.s0=1\n" * 9, 12, "TOO_LARGE"),
+]
+
+# Complete programs, including the header
+REJECT_WHOLE = [
+    ("", 0, "DIRECTIVE"),
+    ("ret", 1, "DIRECTIVE"),
+    (".func f\nret", 2, "DIRECTIVE"),
+    (".period 10\n.func f\nret", 1, "DIRECTIVE"),
+    (".func 1f\n.period 10\nret", 1, "DIRECTIVE"),
+    (".func a.b\n.period 10\nret", 1, "DIRECTIVE"),
+    (".func " + "x" * 32 + "\n.period 10\nret", 1, "DIRECTIVE"),
+    (".func f\n.period 15\nret", 2, "RANGE"),
+    (".func f\n.period 0\nret", 2, "RANGE"),
+    (".func f\n.period 3600010\nret", 2, "RANGE"),
+]
+
+THRESHOLD = """\
+.func   fan                     # 高於 60 開，低於 55 關
+.period 100
+
+        lw   t0, ctx.temp
+        li   t1, 60
+        li   t2, 55
+        blt  t1, t0, on
+        blt  t0, t2, off
+        ret
+on:
+        li   t3, 0x400
+        sw   t3, GPIO_OUT_W1TS
+        ret
+off:
+        li   t3, 0x400
+        sw   t3, GPIO_OUT_W1TC
+        ret
+
+.test ctx.temp=61 -> GPIO_OUT_W1TS=0x400
+.test ctx.temp=54 -> GPIO_OUT_W1TC=0x400
+.test ctx.temp=60 -> GPIO_OUT_W1TS=0 GPIO_OUT_W1TC=0
+"""
+
+
+def assemble(cli, programs):
+    data = "".join(p + "\n%%\n" for p in programs).encode()
+    out = subprocess.run([cli], input=data, stdout=subprocess.PIPE, check=True).stdout
+    lines = out.decode().splitlines()
+    assert len(lines) == len(programs), (len(lines), len(programs))
+    return lines
+
+
+def words(line):
+    assert line.startswith("OK "), line
+    return [int(w, 16) for w in line.split()[5:]]
+
+
+def to_gnu(line):
+    """Translate one line of our dialect to standard assembly"""
+    op, _, rest = line.partition(" ")
+    if op == "ret":
+        return "li a0, 0\nret"
+    if op == "fail":
+        return f"li a0, {rest}\nret"
+    if op in ("lw", "sw"):
+        r, name = rest.split(", ")
+        if name.startswith("ctx."):
+            return f"{op} {r}, {FIELDS[name[4:]]}(a0)"
+        return f"lui t6, %hi({HW[name]})\n{op} {r}, %lo({HW[name]})(t6)"
+    return line
+
+
+def gnu_words(prefix, lines, tmp):
+    src = os.path.join(tmp, "gnu.s")
+    with open(src, "w") as f:
+        f.write(".option norvc\n.option norelax\n" + "\n".join(lines) + "\n")
+    obj, binary = os.path.join(tmp, "gnu.o"), os.path.join(tmp, "gnu.bin")
+    subprocess.run([prefix + "as", "-march=rv32im", "-mabi=ilp32", src, "-o", obj], check=True)
+    subprocess.run([prefix + "objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True)
+    with open(binary, "rb") as f:
+        data = f.read()
+    return [int.from_bytes(data[i:i + 4], "little") for i in range(0, len(data), 4)]
+
+
+def random_program(rng, tag):
+    init = [f"li {r}, {rng.choice(LI_EDGES + [rng.randint(-2**31, 2**32 - 1)])}" for r in REGS]
+    body, labels, used = [], 0, set()
+    reg = lambda: rng.choice(REGS)
+    src = lambda: rng.choice(REGS + ["zero"])
+    for _ in range(rng.randint(0, 45)):
+        kind = rng.randrange(9)
+        if kind == 0:
+            body.append(f"{rng.choice(R_OPS)} {reg()}, {src()}, {src()}")
+        elif kind == 1:
+            value = rng.choice([-2048, -1, 0, 2047, rng.randint(-2048, 2047)])
+            body.append(f"{rng.choice(I_OPS)} {reg()}, {src()}, {value}")
+        elif kind == 2:
+            body.append(f"{rng.choice(S_OPS)} {reg()}, {src()}, {rng.choice([0, 1, 31])}")
+        elif kind == 3:
+            name = rng.choice([f"ctx.{f}" for f in FIELDS] + ["GPIO_IN", "TEST_HI"])
+            body.append(f"lw {reg()}, {name}")
+        elif kind == 4:
+            name = rng.choice([f"ctx.s{i}" for i in range(8)] + ["TEST_HI"])
+            body.append(f"sw {src()}, {name}")
+        elif kind == 5:
+            n = labels + rng.randrange(4)
+            used.add(n)
+            body.append(f"{rng.choice(B_OPS)} {src()}, {src()}, {tag}_{n}")
+        elif kind == 6:
+            body.append(f"{tag}_{labels}:")
+            labels += 1
+        elif kind == 7:
+            body.append(f"mv {reg()}, {src()}")
+        else:
+            used.add(labels)
+            body.append(rng.choice([f"j {tag}_{labels}", f"fail {rng.randint(1, 255)}", "ret"]))
+    while labels <= max(used, default=-1):
+        body.append(f"{tag}_{labels}:")
+        labels += 1
+    return init + body + ["ret"]
+
+
+def test_encoding(cli, prefix, tmp):
+    programs = []
+    # Every instruction with every register in every position
+    singles = [f"{op} {a}, {b}, {c}" for op in R_OPS for a, b, c in
+               zip(REGS, REGS[3:] + REGS[:3], REGS[7:] + REGS[:7])]
+    singles += [f"{op} {r}, {r}, {v}" for op in I_OPS for r in REGS for v in (-2048, -1, 0, 1, 2047)]
+    singles += [f"{op} {r}, {r}, {v}" for op in S_OPS for r in REGS for v in range(32)]
+    singles += [f"li {r}, {v}" for r in REGS for v in LI_EDGES]
+    singles += [f"lw {r}, ctx.{f}" for r in REGS for f in FIELDS]
+    singles += [f"sw {r}, ctx.s{i}" for r in REGS for i in range(8)]
+    init = [f"li {r}, 0" for r in REGS]
+    for i in range(0, len(singles), 50):
+        programs.append(init + singles[i:i + 50] + ["ret"])
+    # Every branch at every distance up to the size limit
+    for op in B_OPS + ["j"]:
+        for n in range(0, 124, 1 if op in ("beq", "j") else 9):
+            tag = f"d_{op}_{n}"
+            jump = f"j {tag}" if op == "j" else f"{op} t0, t1, {tag}"
+            programs.append(["li t0, 1", "li t1, 2", jump] + ["mv t2, t0"] * n
+                            + [f"{tag}:", "ret"] if n <= 123 else [])
+    rng = random.Random(1)
+    programs += [random_program(rng, f"r{i}") for i in range(3000)]
+
+    ours = assemble(cli, [HEAD + "\n".join(p) for p in programs])
+    # Random programs may exceed 128 words; those must be rejected for exactly that
+    kept = [(p, o) for p, o in zip(programs, ours) if not o.startswith("ERR")]
+    for p, o in zip(programs, ours):
+        assert o.startswith("OK") or "TOO_LARGE" in o, (o, p)
+    expected = gnu_words(prefix, [to_gnu(line) for p, _ in kept for line in p], tmp)
+    pos = 0
+    for p, o in kept:
+        got = words(o)
+        assert got == expected[pos:pos + len(got)], ("differs from GNU as", p)
+        pos += len(got)
+    assert pos == len(expected)
+    assert len(kept) > 2500, len(kept)
+    return f"{len(kept)} programs, {pos} instructions identical to GNU as"
+
+
+def test_reject(cli):
+    cases = [(HEAD + c, line, code) for c, line, code in REJECT] + REJECT_WHOLE
+    for (src, line, code), out in zip(cases, assemble(cli, [c[0].rstrip("\n") for c in cases])):
+        assert out.startswith(f"ERR {line} {code} "), f"{src!r}\n expected {line} {code}, got {out}"
+    return f"{len(cases)} invalid programs rejected with the right line and code"
+
+
+def test_accept(cli):
+    fan, crlf, limit, const = assemble(cli, [
+        THRESHOLD,
+        THRESHOLD.replace("\n", "\r\n"),
+        HEAD + "li t0, 1\n" * 126 + "ret",
+        HEAD + "sw zero, GPIO_OUT_W1TS\nli t0, 0x7DF\nsw t0, GPIO_OUT_W1TC\nret",
+    ])
+    assert fan.startswith("OK fan 100 0x400 3 "), fan
+    assert crlf == fan, crlf
+    assert len(words(limit)) == 128, limit
+    assert const.startswith("OK f 10 0x7df 0 "), const
+    return "README example, CRLF, size limit, constants"
+
+
+def main():
+    found = sorted(glob.glob("/opt/toolchains/zephyr-sdk-*/gnu/riscv64-zephyr-elf/bin/*-as"))
+    if not found:
+        sys.exit("GNU RISC-V assembler not found: run this inside the dev container")
+    prefix = found[-1][:-2]
+    jobs = min(8, os.cpu_count() or 1)
+    iterations = int(os.environ.get("FUZZ_ITERATIONS", "2000000"))
+
+    tmp = tempfile.mkdtemp(prefix="rvasm-")
+    try:
+        cc = ["gcc", "-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-I" + APP + "/include",
+              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", APP + "/src/rvasm.c"]
+        cli, fuzz = tmp + "/cli", tmp + "/fuzz"
+        with ThreadPoolExecutor() as pool:
+            for job in [pool.submit(subprocess.run, cc + [HERE + "/rvasm_cli.c", "-o", cli], check=True),
+                        pool.submit(subprocess.run, cc + ["-O2", HERE + "/fuzz.c", "-o", fuzz], check=True)]:
+                job.result()
+
+            def run_fuzz(seed):
+                r = subprocess.run([fuzz, str(iterations // jobs), str(seed)], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True)
+                assert r.returncode == 0, r.stdout[-4000:]
+                return r.stdout.strip()
+
+            tests = [("encoding", pool.submit(test_encoding, cli, prefix, tmp)),
+                     ("reject", pool.submit(test_reject, cli)),
+                     ("accept", pool.submit(test_accept, cli))]
+            tests += [("fuzz", pool.submit(run_fuzz, s)) for s in range(1, jobs + 1)]
+            failed = 0
+            for name, job in tests:
+                try:
+                    print(f"[PASS] {name}: {job.result()}")
+                except (AssertionError, subprocess.CalledProcessError) as e:
+                    failed += 1
+                    print(f"[FAIL] {name}: {e}")
+        return 1 if failed else 0
+    finally:
+        shutil.rmtree(tmp)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

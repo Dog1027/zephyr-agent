@@ -21,3 +21,7 @@ flash_args := "--esp-device " + port + " --esp-baud-rate " + baud
 # Open serial monitor
 monitor:
     {{west}} espressif monitor -p {{port}}
+
+# Host tests for the assembler (no board needed)
+test-asm:
+    python3 {{topdir}}/tests/rvasm/run_tests.py
