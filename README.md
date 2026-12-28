@@ -1,130 +1,393 @@
-# Zephyr App Template
+# ESP32-C3 LLM 硬體 agent 架構設計
 
-A minimal Zephyr application template. It uses the west T2 (star) topology — this repo is the
-manifest repository, so each project has its own workspace and pins its own Zephyr version —
-with a dev container for the toolchain and [just](https://just.systems) for
-build / flash / monitor.
+使用者以自然語言提出需求，由 LLM 選擇合適的工具來操作 **ESP32-C3**
+（單核 `RV32IMC`、約 400 KB SRAM、**Zephyr RTOS**）。現有工具做不到時，LLM 才自己寫一個
+組語函式，由 **MCU** 解析、檢查、組譯並寫入 RAM，註冊到迴圈中週期執行。
+不需要重新燒錄，也不需要外部編譯器。
 
-## Layout
+設計核心：
 
-```
-.
-├── .devcontainer/
-│   ├── devcontainer.json      # Workspace volume, host /dev mount for serial ports
-│   ├── Dockerfile             # zephyr-build image + just
-│   └── setup-west.sh          # west init -l / update / blobs fetch (runs on container create)
-├── app/                       # Zephyr application
-│   ├── boards/                # Board-specific files, applied automatically by Zephyr
-│   │   └── esp32c3_devkitc.overlay
-│   ├── include/               # Application headers
-│   ├── src/main.c
-│   ├── CMakeLists.txt         # Add new sources to target_sources()
-│   ├── Kconfig                # Application options (CONFIG_APP_*)
-│   ├── prj.conf               # Common Kconfig settings
-│   └── VERSION                # Application version -> <zephyr/app_version.h>
-├── west.yml                   # West manifest: Zephyr revision + modules (name-allowlist)
-├── zephyr.just                # Shared, board-agnostic recipes
-└── justfile                   # Per-project settings: board, port, baud, flash/monitor
-```
+* **能用現成工具就不寫程式**，寫函式是最後手段。
+* **信任 LLM 的意圖，但不假設它不會寫錯**，所有組語都要經過 MCU 檢查。
 
-> **Note:** if `app/boards/<board>.overlay` exists, Zephyr does **not** use `app.overlay`.
+---
 
-## Requirements
+## 1. 整體架構
 
-- Podman (rootless). The container uses `--group-add=keep-groups` for serial port access,
-  which Docker does not support; for Docker, replace it in `.devcontainer/devcontainer.json`
-  with `--group-add=dialout` (or your distro's serial group).
-- VS Code with the Dev Containers extension (or the `devcontainer` CLI),
-  configured to use Podman (`"dev.containers.dockerPath": "podman"`)
-
-The Zephyr SDK, west and just are all provided by the container.
-
-## Getting started
-
-1. Open the repo in VS Code and choose **Reopen in Container**.
-
-2. On first creation, `setup-west.sh` runs `west init -l`, `west update` and
-   `west blobs fetch`. This takes a while.
-
-3. Set the serial port in `justfile` (`port`). The host's `/dev` is mounted live at
-   `/host/dev` inside the container, so use a `/host/dev/...` path, preferably the stable
-   `/host/dev/serial/by-id/...` one (list them with `ls /host/dev/serial/by-id/`).
-   The default is `/host/dev/ttyUSB0`. For a one-off override: `just port=/host/dev/ttyACM0 flash`.
-
-   > Boards with a USB-UART bridge (CP210x / CH340, e.g. ESP32-C3-DevKitC) appear as
-   > `ttyUSB*`. Boards wired to the chip's native USB-Serial-JTAG (many ESP32-C3 / S3 / C6
-   > modules) appear as `ttyACM*`, so the `ttyUSB0` default won't find them. On those, also
-   > point `zephyr,console` and `zephyr,shell-uart` at `&usb_serial` in the board overlay.
-
-   > Because `/dev` is mounted live, the board can be plugged in after the container starts,
-   > and USB-native ports that re-enumerate after a reset keep working. This exposes all host
-   > device nodes to the container; access is limited to what your host user can open.
-
-## West workspace
-
-Each project has its own workspace. Inside the container, `/workdir` is that workspace, stored
-in a per-project named volume (`<repo folder name>-west`) so it survives container rebuilds.
-The repo is bind-mounted into it and is the manifest repository:
+### 決策流程
 
 ```
-/workdir/                  # named volume: <repo>-west
-├── .west/                 # manifest = <repo>/west.yml
-├── zephyr/
-├── modules/hal/espressif/
-└── <repo>/                # this repo (bind mount)
+使用者需求
+  → 1. 確認意圖        缺少必要資訊 → 詢問使用者
+  → 2. 找工具
+       ├─ 一次性工具   → 直接執行
+       ├─ 組語範本     → 填入參數 ──────────────┐
+       ├─ 函式庫       → 取出以前寫好的函式 ────┤
+       └─ 都做不到
+  → 3. 自己寫組語函式與測資 → 使用者同意 ───────┤
+                                                ↓
+                              load_function（同一條載入路徑）
+  → 4. 回報結果
 ```
 
-- **Zephyr version and modules** are pinned in `west.yml`, tracked in git with the project.
-- **Toolchain** comes from the pinned `zephyr-build` image in `.devcontainer/Dockerfile`.
-  Its Zephyr SDK must match `zephyr/SDK_VERSION` of the pinned Zephyr revision.
-- **Upgrading Zephyr:** change `revision` in `west.yml`, then run `west update && west blobs fetch`
-  and `just rebuild`. If the new revision's `SDK_VERSION` changed, also bump the `zephyr-build`
-  tag in `.devcontainer/Dockerfile` and rebuild the container. Other projects are not affected.
+| 使用者說 | 使用 |
+| --- | --- |
+| 「現在幾度？」 | 一次性工具 `read_input` |
+| 「打開風扇」 | 一次性工具 `gpio_set` |
+| 「超過 60 度開風扇，低於 55 度關」 | 範本 `add_rule` |
+| 「溫度連續上升 5 次才開風扇」 | 自己寫函式 |
 
-## Usage
+### 確認意圖
 
-Run these inside the container:
+* 資訊足夠就直接做，不逐次詢問。
+* 缺少必要參數（腳位、門檻、週期）時才問，一次問完，並附上建議值。
+* 名稱表中標示為**需確認**的輸出（例如馬達、加熱器），每次啟用前都要確認。
 
-```sh
-just build        # Build (output in ./build)
-just rebuild      # Pristine rebuild
-just config       # menuconfig
-just flash        # Flash
-just monitor      # Serial monitor
-just upload       # build + flash
-just run          # build + flash + monitor
-just clean        # Remove ./build
+### 分工
+
+```
+電腦：agent 主程式                             MCU
+  對話、呼叫 local LLM                          一次性工具
+  範本、函式庫                 ←USB serial→     parser、檢查、組譯、測資
+  錯誤重試                                      RAM slot、迴圈
 ```
 
-Extra arguments are passed through to `west build`, e.g.
-`just build -- -DEXTRA_CONF_FILE=debug.conf`.
+安全檢查全部在 MCU 上，不依賴電腦端或 LLM 的行為。範本與函式庫的組語同樣要通過檢查。
 
-## Versioning
+---
 
-`app/VERSION` is read by Zephyr at configure time and generates `<zephyr/app_version.h>`:
+## 2. 工具
 
-| Macro | Example | Use |
-|---|---|---|
-| `APP_VERSION_STRING` | `"0.1.0"` | Display / logs |
-| `APP_VERSION_EXTENDED_STRING` | `"0.1.0-rc1"` | Includes `EXTRAVERSION` |
-| `APP_VERSION_TWEAK_STRING` | `"0.1.0+0"` | Includes tweak |
-| `APP_VERSION_NUMBER` | `0x000100` | Numeric comparison |
-| `APP_BUILD_VERSION` | `git describe` output | Trace a build to a commit |
+提供給 LLM 的工具（tool calling）：
 
-With MCUboot, `CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION` defaults to this version, which is written
-into the signed image header and used for upgrade / downgrade decisions.
+| 工具 | 參數 | 執行位置 | 執行前需使用者同意 |
+| --- | --- | --- | --- |
+| `read_input` | 輸入名稱 | MCU | 否 |
+| `gpio_read` | 腳位 | MCU | 否 |
+| `gpio_set` | 腳位、0/1 | MCU | 否 |
+| `add_rule` | 範本名稱與參數 | 電腦展開後載入 | 否 |
+| `list_functions` | — | MCU 與函式庫 | — |
+| `load_saved` | 函式名稱 | 函式庫取出後載入 | 否 |
+| `load_function` | 組語、測資、說明 | MCU | **是** |
+| `remove_function` | 函式名稱 | MCU | 否 |
 
-## Starting a new project from this template
+* 使用**需確認**的輸出時，不論哪個工具都要先問使用者。
+* 可用的輸入、腳位與指令由 MCU 的 `@SPEC` 提供，不在電腦端另外維護。
+* `gpio_set` 不能操作已被函式使用的腳位，MCU 會拒絕並回報是哪個函式。
+* 使用者同意由 agent 主程式詢問，不交給 LLM 自行判斷。
 
-1. Copy the repo. The folder name is used for the container workspace path and volume name,
-   so it must be unique across your projects.
-2. Edit `justfile`: `board`, `port`, `baud`, `flash_args`, `monitor`
-   (`port`: `/host/dev/ttyUSB*` for USB-UART bridges, `/host/dev/ttyACM*` for native
-   USB-Serial-JTAG chips, or a `/host/dev/serial/by-id/...` path).
-3. Put board-specific `.overlay` / `.conf` files in `app/boards/`.
-   The file name is the board target with `/` replaced by `_`; the SoC part can be dropped when
-   the board has only one SoC, e.g. `esp32c3_devkitc/esp32c3` → `esp32c3_devkitc`.
-4. When switching SoC families, add the matching modules to `name-allowlist` in `west.yml`
-   (e.g. `hal_nordic`, `hal_stm32`, plus any others such as `cmsis_6`), then run `west update`.
-   `setup-west.sh` fetches blobs for whatever modules are listed.
-5. Update `app/VERSION`.
+---
+
+## 3. 組語範本
+
+`add_rule` 不需要規則引擎。範本是事先寫好並測試過的組語，由電腦端填入參數後走一般的載入路徑，
+因此 MCU 上只有一套執行機制，GPIO 衝突、錯誤處理與移除也都共用。每條規則占用一個 slot。
+
+### 範例：`threshold`
+
+參數：`name`、`input`、`on_above`、`off_below`、`pin`、`period`
+
+```asm
+.func   {name}
+.period {period}
+
+        lw   t0, ctx.{input}
+        li   t1, {on_above}
+        li   t2, {off_below}
+        blt  t1, t0, on             # 高於 on_above
+        blt  t0, t2, off            # 低於 off_below
+        ret                         # 兩者之間：維持現狀
+on:
+        li   t3, {mask}
+        sw   t3, GPIO_OUT_W1TS
+        ret
+off:
+        li   t3, {mask}
+        sw   t3, GPIO_OUT_W1TC
+        ret
+
+.test ctx.{input}={on_above + 1}  -> GPIO_OUT_W1TS={mask}
+.test ctx.{input}={off_below - 1} -> GPIO_OUT_W1TC={mask}
+.test ctx.{input}={on_above}      -> GPIO_OUT_W1TS=0 GPIO_OUT_W1TC=0
+```
+
+使用兩個門檻，避免數值在門檻附近跳動時反覆開關。`{mask}` 由 `pin` 換算（`1 << pin`），
+測資也由參數自動產生。
+
+### 初始範本
+
+| 範本 | 用途 |
+| --- | --- |
+| `threshold` | 高於門檻開啟，低於另一門檻關閉 |
+| `threshold_low` | 低於門檻開啟，高於另一門檻關閉 |
+| `blink` | 固定週期閃爍 |
+| `follow` | 輸出腳位跟隨輸入腳位，可反相 |
+
+### 規則
+
+* 展開前先檢查參數：名稱只能用英文字母、數字與底線；數值必須是整數；
+  `threshold` 的 `on_above` 必須大於 `off_below`。
+* 新增範本只需修改電腦端，不必重新燒錄。
+* 若 LLM 常為同類需求寫函式，就把它整理成新範本。
+
+---
+
+## 4. 自訂函式
+
+範本與函式庫都做不到時，LLM 才使用 `load_function`：
+
+```
+LLM 寫組語與測資 → 用白話說明行為 → 使用者同意
+  → parser → 檢查 → 組譯 → 測資 → 寫入 RAM slot → 註冊到迴圈
+      └────────┴──────┴──────┘
+       失敗：行號 + 原因 → LLM 修正（最多 5 次）
+```
+
+* 說明須包含：讀取哪些輸入、控制哪些腳位、執行週期、什麼情況會動作。
+* 控制的腳位與週期由程式從組語中取出並一併顯示，不只依賴 LLM 的說明。
+* 修正後若腳位、週期或行為說明有變，必須重新取得同意；只修正語法則不用。
+* 任何一步失敗都不影響正在執行的函式。
+
+| 檢查能保證 | 檢查不能保證 |
+| --- | --- |
+| 只存取允許的記憶體與暫存器 | 邏輯正確 |
+| 不執行禁用指令 | 動作的時機恰當 |
+| 每次呼叫一定會結束 | |
+
+邏輯錯誤靠測資與硬體本身的保護（限流、互鎖等）處理。
+
+### 函式庫
+
+載入成功的自訂函式會存在電腦端，供日後重複使用。每筆包含名稱、說明、組語、測資與 ABI 版本。
+
+* 只存組語，不存機器碼；每次載入都由 MCU 重新檢查與組譯。
+* LLM 先看名稱與說明，符合需求才取用。
+* ABI 版本不符時不載入，交由 LLM 改寫。
+* 曾導致例外或卡死的函式會標記為停用，不再提供給 LLM。
+
+---
+
+## 5. 組語格式
+
+```asm
+.func   fan_control             # 名稱，相同時視為替換
+.period 100                     # ms
+
+        lw   t0, ctx.temp
+        li   t1, 60
+        blt  t0, t1, cool
+        li   t2, 0x400          # GPIO10
+        sw   t2, GPIO_OUT_W1TS
+        ret
+cool:
+        li   t2, 0x400          # 標籤之後要重新設定常數（見第 6 節）
+        sw   t2, GPIO_OUT_W1TC
+        ret
+```
+
+這是 RISC-V 組語的子集，加上少量自訂寫法：
+
+| 寫法 | 組譯結果 |
+| --- | --- |
+| `lw t0, ctx.temp` | `lw t0, 偏移(a0)` |
+| `sw t2, GPIO_OUT_W1TS` | `lui t6, 高位` + `sw t2, 低位(t6)` |
+| `ret` | `li a0, 0` + `ret`（成功） |
+| `fail N` | `li a0, N` + `ret`（回報錯誤，N 為 1–255） |
+
+* **位址只能用名稱表示**，不接受數字位址或 `偏移(暫存器)`。名稱表就是白名單。
+* 可用的 CPU 暫存器：`a1`–`a7`、`t0`–`t5`。
+  `a0` 固定指向 `ctx`，`t6` 保留給組譯器，其餘不開放。
+
+### 支援的指令
+
+| 類型 | 指令 |
+| --- | --- |
+| 運算 | `add` `sub` `and` `or` `xor` `sll` `srl` `sra` `slt` `sltu` |
+| 立即值運算 | `addi` `andi` `ori` `xori` `slli` `srli` `srai` `slti` `sltiu` |
+| 乘除 | `mul` `div` `divu` `rem` `remu` |
+| 存取 | `lw` `sw` |
+| 跳躍 | `beq` `bne` `blt` `bge` `bltu` `bgeu` `j` |
+| 簡寫 | `li` `mv` `ret` `fail` |
+
+不支援函式呼叫、堆疊與迴圈。清單以外的指令一律拒收。
+
+---
+
+## 6. 檢查規則
+
+由 parser 逐行檢查，不需要反組譯。
+
+1. **名稱**：`ctx` 欄位與硬體暫存器必須在表中，且讀寫權限相符。
+2. **跳躍**：只能跳到後面的標籤，因此每次呼叫一定會結束。
+3. **結尾**：最後一條指令必須是 `ret`、`fail` 或 `j`，不能執行到程式碼之外。
+4. **先寫後讀**：CPU 暫存器在所有路徑上都必須先寫入才能讀取。
+5. **立即值**：超出指令範圍就拒收，不自動截斷。
+6. **可寫位元**：寫入有遮罩的硬體暫存器時，值必須是同一段程式碼中以 `li` 設定的常數，
+   且不超出遮罩。遇到標籤時，先前已知的常數一律作廢。
+7. **輸出衝突**：不能寫入已被其他函式使用的 GPIO；替換同名函式時，舊版不算衝突。
+8. **大小**：每個函式組譯後最多 512 bytes（128 條指令）。
+
+錯誤格式固定，方便直接交回 LLM：
+
+```
+@ERR line=7 code=REG_MASK msg="GPIO_OUT_W1TS: bit 12 not allowed"
+```
+
+---
+
+## 7. 名稱表
+
+韌體內的靜態表，也是 `@SPEC` 的來源，因此 LLM 看到的內容與實際檢查一致。
+
+**硬體暫存器**
+
+| 名稱 | 位址 | 權限 | 說明 |
+| --- | --- | --- | --- |
+| `GPIO_OUT_W1TS` | `0x60004008` | 寫 | 設為高電位 |
+| `GPIO_OUT_W1TC` | `0x6000400C` | 寫 | 設為低電位 |
+| `GPIO_IN` | `0x6000403C` | 讀 | 讀取腳位 |
+
+* 可寫的 GPIO 遮罩依實際電路設定，並排除 GPIO12–17（Flash）與 GPIO18–19（USB）。
+* 不開放：時脈、電源、Flash、中斷、DMA、watchdog 與 eFuse。
+* 腳位方向與周邊由韌體先設定好。
+
+**腳位**（依實際電路填寫）
+
+| 欄位 | 說明 |
+| --- | --- |
+| 名稱、GPIO 編號 | 例如 `fan` = GPIO10 |
+| 方向 | 輸入或輸出 |
+| 安全值 | 函式停用、移除或重開機時的輸出 |
+| 需確認 | 啟用前是否一定要詢問使用者 |
+
+**`ctx` 欄位**（每個函式各有一份）
+
+| 名稱 | 權限 | 說明 |
+| --- | --- | --- |
+| `ctx.time_ms`、`ctx.temp` 等 | 讀 | 輸入快照，呼叫前由韌體更新 |
+| `ctx.s0`–`ctx.s7` | 讀寫 | 跨次呼叫保留的狀態，註冊時清為 0 |
+
+所有欄位都是 32-bit 整數，`@SPEC` 會註明每個輸入的單位與範圍。
+
+---
+
+## 8. 組譯器
+
+* 掃描兩遍：第一遍計算標籤位置，第二遍產生機器碼。
+* 只產生 32-bit 指令，不使用壓縮指令。
+* `li` 依數值大小展開成一或兩條指令；`lui` 的高位要處理低 12 位的符號進位。
+* 核心寫成不依賴 Zephyr 的純 C，讓同一份程式碼也能在電腦上測試。
+
+---
+
+## 9. 測資
+
+組譯器可以把硬體暫存器名稱對應到一塊**模擬用的 RAM**。測試時使用這個版本，
+通過後再以真實位址組譯，因此測試不會動到硬體。兩個版本只有位址不同。
+
+```
+.test ctx.temp=70 -> GPIO_OUT_W1TS=0x400
+.test ctx.temp=30 -> GPIO_OUT_W1TS=0
+```
+
+沒有列出的欄位視為 0。範本的測資自動產生；自訂函式由 LLM 撰寫，可能與程式犯同樣的錯，
+因此取得使用者同意時也會一併列出測資，例如「70 度 → 開」，讓使用者確認。
+
+---
+
+## 10. RAM slot
+
+* 初始配置 9 個 slot、每個 512 bytes：最多 8 個函式，加 1 個供替換使用。數量可調整。
+* C3 的同一塊 SRAM 有兩組位址，寫入與執行必須分開：
+
+  | 用途 | 位址 |
+  | --- | --- |
+  | 寫入 | `0x3FC8xxxx`（資料匯流排） |
+  | 執行 | 寫入位址 + `0x700000`，即 `MAP_DRAM_TO_IRAM()` |
+
+* 寫入後、執行前必須執行 `fence.i`。
+
+---
+
+## 11. 迴圈
+
+一個專用 thread 每 10 ms 執行一輪，依註冊順序呼叫到期的函式。`.period` 必須是 10 ms 的倍數。
+
+| 操作 | 行為 |
+| --- | --- |
+| 註冊 | 加入表中，從下一輪開始執行 |
+| 替換 | 名稱相同時換成新版，狀態清為 0，舊 slot 釋放 |
+| 移除 | 停止執行，輸出設為安全值，slot 釋放 |
+
+* 三種操作都透過佇列交給迴圈 thread，**只在兩輪之間生效**，不會改到執行中的程式碼。
+* 函式不在 ISR 中執行。
+* 接收、解析與組譯在較低優先度的 thread 執行。
+
+### 錯誤處理
+
+* **函式回傳 `fail`**：連續 3 次就停用該函式，輸出設為安全值並回報，其他函式繼續執行。
+* **例外或卡死**：代表檢查器或組譯器有 bug。記錄位址、原因與函式名稱後重開機
+  （卡死由 watchdog 觸發），開機後不載入任何函式。
+
+函式只存在 RAM 中。重開機後，agent 會列出先前執行的函式，由使用者決定是否重新載入；
+若是因例外或卡死而重開機，出錯的函式不會列入。
+
+---
+
+## 12. 連線與協定
+
+**第一階段：local LLM，透過 USB**
+
+```
+local LLM ←HTTP→ agent 主程式 ←USB serial→ MCU
+```
+
+這個階段不需要 Wi-Fi、TLS 或金鑰。開發時假設 local LLM 的能力與大型模型相當。
+
+| 指令 | 回應 |
+| --- | --- |
+| `@SPEC` | ABI 版本、名稱表、腳位、指令清單、上次重開機原因 |
+| `@CALL read_input name=temp` | `@OK value=…` 或 `@ERR …` |
+| `@CALL gpio_read pin=…` | `@OK value=…` 或 `@ERR …` |
+| `@CALL gpio_set pin=… value=…` | `@OK` 或 `@ERR …` |
+| `@LOAD` … 組語 … `@END` | `@OK name=… size=…` 或 `@ERR …` |
+| `@LIST` | 已註冊的函式、週期、執行次數與錯誤次數 |
+| `@REMOVE name` | `@OK` 或 `@ERR …` |
+
+* 協定的回應以 `@` 開頭，與同一個 port 上的 log 區分。
+* 函式被停用時，MCU 主動送出 `@EVENT disabled name=… code=…`，由 agent 通知使用者。
+* 序列埠同時只能由一個程式使用，執行 agent 時不能開啟 `just monitor`；
+  log 由 agent 轉存成檔案。
+
+**之後**：由 MCU 透過 Wi-Fi 連線。屆時再處理金鑰、TLS 與 SRAM 用量。
+
+---
+
+## 13. 驗收
+
+| 項目 | 通過標準 |
+| --- | --- |
+| 組譯正確 | 每種指令與邊界值的輸出，都與 GNU 組譯器相同 |
+| 拒收 | 第 6 節每條規則都有測試，並回報正確行號 |
+| 隨機輸入 | parser 對隨機文字與隨機改動的程式不當機、不越界 |
+| 範本 | 每個範本以邊界參數展開後，都能通過檢查與測資 |
+| 替換 | 連續替換 1000 次，輸出正確且 slot 沒有洩漏 |
+| 多函式 | 8 個函式同時執行，單一函式失敗不影響其他函式 |
+| 強制錯誤 | 測試版韌體注入非法指令與無窮迴圈，能重開機且不再載入 |
+| 工具選擇 | 固定題目中，能用工具或範本完成的需求不會去寫函式 |
+| 意圖確認 | 缺少參數時會詢問，資訊足夠時不多問 |
+| 使用者同意 | 未經同意，自訂函式與需確認的輸出都不會執行 |
+
+---
+
+## 14. 實作順序
+
+1. ~~寫死的機器碼在實機的 RAM 中執行，確認位址轉換。~~ **已完成**
+2. parser、檢查與組譯器，在電腦上完成並與 GNU 組譯器比對。
+3. RAM slot、迴圈與註冊。
+4. USB 協定與一次性工具，先手動輸入測試。
+5. 模擬暫存器與測資。
+6. 範本與 `add_rule`。
+7. agent 主程式：接上 local LLM、意圖確認、工具選擇與使用者同意。
+8. 自訂函式與函式庫。
+9. Wi-Fi 連線。

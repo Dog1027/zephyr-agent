@@ -11,7 +11,10 @@ baud  := "921600"
 # USB-UART bridge boards (CP210x/CH340, e.g. ESP32-C3-DevKitC) show up as ttyUSB*;
 # boards wired to the native USB-Serial-JTAG (many ESP32-C3/S3/C6 modules) show up as ttyACM*.
 # One-off override: just port=/host/dev/ttyACM0 flash
-port  := "/host/dev/ttyUSB0"
+port  := "/host/dev/ttyACM0"
+
+# Reset sequence for native USB (ttyACM*). Remove this line for USB-UART boards (ttyUSB*).
+export ESPTOOL_CFGFILE := justfile_directory() / "esptool.cfg"
 
 flash_args := "--esp-device " + port + " --esp-baud-rate " + baud
 

@@ -4,11 +4,31 @@
  */
 
 / {
+    /* Console on the chip's native USB-Serial-JTAG (/dev/ttyACM*).
+     * Use &uart0 instead for boards connected through a USB-UART bridge.
+     */
     chosen {
-        zephyr,console = &uart0;
-        zephyr,shell-uart = &uart0;
+        zephyr,console = &usb_serial;
+        zephyr,shell-uart = &usb_serial;
     };
 
     aliases {
+        led0 = &test_led;
     };
+
+    leds {
+        compatible = "gpio-leds";
+
+        /* GPIO8 is the on-board LED on many C3 modules (active low).
+         * Change the pin if your board differs. On the ESP32-C3-DevKitC it
+         * drives an addressable RGB LED, which does not react to plain on/off.
+         */
+        test_led: led_0 {
+            gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+        };
+    };
+};
+
+&coretemp {
+    status = "okay";
 };
