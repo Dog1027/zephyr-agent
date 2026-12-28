@@ -32,7 +32,19 @@ board-test name: check-env
     {{west}} flash -d {{topdir}}/build-{{name}} {{flash_args}}
     {{west}} espressif monitor -p {{port}} -e {{topdir}}/build-{{name}}/zephyr/zephyr.elf
 
-# Run the runtime self-test in QEMU (no board needed)
+# Host tests for the JSON code (no board needed)
+test-json:
+    gcc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I{{app_dir}}/include {{app_dir}}/src/minijson.c {{topdir}}/tests/minijson/test_minijson.c -o /tmp/test_minijson
+    /tmp/test_minijson
+
+# HTTP client against a fake server on this PC (no board needed)
+test-http: check-env
+    {{west}} build -b native_sim/native/64 -d {{topdir}}/build-http {{topdir}}/tests/llm_http
+    python3 {{topdir}}/tests/llm_http/run.py {{topdir}}/build-http/zephyr/zephyr.exe
+
+# Runtime self-test and chat with a scripted LLM in QEMU (no board needed)
 test-qemu: check-env
     {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
     python3 {{topdir}}/tests/qemu/run.py {{topdir}}/build-qemu/zephyr/zephyr.elf
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
+    python3 {{topdir}}/tests/qemu/chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf

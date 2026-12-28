@@ -4,6 +4,7 @@
 #ifndef BOARD_H
 #define BOARD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <zephyr/kernel.h>
@@ -42,6 +43,8 @@ int board_init(void);
 
 /* Levels of all GPIOs */
 uint32_t board_gpio_read(void);
+
+void board_gpio_write(uint8_t gpio, bool high);
 
 /* Sets every pin in mask to its safe level */
 void board_gpio_safe(uint32_t mask);

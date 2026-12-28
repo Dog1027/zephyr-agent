@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Chats with the firmware in QEMU while playing the LLM with scripted answers."""
+
+import codecs
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import time
+
+from run import find_qemu
+
+TIMEOUT = 20  # seconds per step
+
+
+class Board:
+    def __init__(self, elf):
+        self.proc = subprocess.Popen(
+            [find_qemu(), "-nographic", "-machine", "virt", "-bios", "none", "-m", "256",
+             "-kernel", elf], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.buf = ""
+        self.log = ""
+
+    def wait(self, *patterns):
+        """Consumes output up to the first match of any pattern. Returns (index, match, before)"""
+        end = time.time() + TIMEOUT
+        while True:
+            hits = [(m.start(), i, m) for i, p in enumerate(patterns)
+                    for m in [re.search(p, self.buf, re.S)] if m]
+            if hits:
+                start, i, m = min(hits, key=lambda h: h[:2])
+                before, self.buf = self.buf[:start], self.buf[m.end():]
+                return i, m, before
+            if not select.select([self.proc.stdout], [], [], max(0, end - time.time()))[0]:
+                raise AssertionError(f"timeout waiting for {patterns}, got: {self.buf[-600:]!r}")
+            data = os.read(self.proc.stdout.fileno(), 65536)
+            if not data:
+                raise AssertionError("QEMU stopped")
+            text = self.decoder.decode(data).replace("\r", "")
+            self.buf += text
+            self.log += text
+
+    def send(self, data):
+        self.proc.stdin.write(data if isinstance(data, bytes) else data.encode())
+        self.proc.stdin.flush()
+
+    def say(self, line, llm=(), user=()):
+        """Sends a line and plays LLM and user until the next prompt. Returns (output, requests)"""
+        llm, user, out, requests = list(llm), list(user), "", []
+        self.send((line if isinstance(line, bytes) else line.encode()) + b"\r")
+        while True:
+            i, m, before = self.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ",
+                                     r"(?:^|\n)> ")
+            out += before
+            if i == 0:
+                path, length, body = m.groups()
+                assert len(body.encode()) == int(length), "Content-Length is wrong"
+                requests.append(json.loads(body) if body else path)
+                assert llm, f"unexpected request to the LLM after: {out[-300:]}"
+                body = llm.pop(0).encode()
+                self.send(f"{len(body)}\n".encode() + body)
+            elif i == 1:
+                assert user, f"unexpected question: {out[-300:]}"
+                self.send(user.pop(0) + "\r")
+            else:
+                assert not llm and not user, f"not used: {llm} {user}, output: {out}"
+                return out, requests
+
+
+def reply(text):
+    return json.dumps({"choices": [{"message": {"role": "assistant", "content": text}}]})
+
+
+def call(*calls, ascii=True, as_object=False):
+    items = [{"id": f"call_{i}", "type": "function",
+              "function": {"name": n, "arguments": a if as_object else json.dumps(a)}}
+             for i, (n, a) in enumerate(calls)]
+    return json.dumps({"choices": [{"message": {"role": "assistant", "content": None,
+                                                "tool_calls": items}}]}, ensure_ascii=ascii, indent=1)
+
+
+def last_results(request):
+    out = []
+    for m in reversed(request["messages"]):
+        if m["role"] != "tool":
+            break
+        out.insert(0, m["content"])
+    return out
+
+
+COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
+BAD = ".func count\n.period 10\nlw t0, ctx.nope\nret\n"
+
+
+def test(b):
+    b.wait(r"輸入 /help 查看說明\n")
+    b.wait(r"> ")
+
+    # With several models the user must choose, a single one is chosen automatically
+    both = json.dumps({"data": [{"id": "a"}, {"id": "b"}]})
+    assert "請用 /model" in b.say("你好", [both])[0]
+    models = json.dumps({"object": "list", "data": [{"id": "qwen3:4b"}]})
+    out, req = b.say("你好", [models, reply("你好！需要什麼？")])
+    assert "你好！需要什麼？" in out and "* qwen3:4b" in out, out
+    body = req[1]
+    assert req[0] == "/models" and body["model"] == "qwen3:4b" and body["stream"] is False
+    assert [m["role"] for m in body["messages"]] == ["system", "user"]
+    assert body["messages"][1]["content"] == "你好"
+    assert "led: GPIO8, bit value 0x100, on = GPIO_OUT_W1TC" in body["messages"][0]["content"]
+    assert [t["function"]["name"] for t in body["tools"]] == [
+        "get_status", "set_pin", "add_rule", "load_function", "remove_function"]
+    yield "request format, model selection"
+
+    # One-time action, arguments as string and as object
+    out, req = b.say("開燈", [call(("set_pin", {"pin": "led", "on": True})), reply("已開燈")])
+    assert "已開燈" in out and last_results(req[1]) == ["ok: led is on"], req[1]
+    assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "tool"]
+    assert req[1]["messages"][-1]["tool_call_id"] == "call_0"
+    assert "pin led (GPIO8): on" in b.say("/status")[0]
+    out, req = b.say("關燈", [call(("set_pin", {"pin": "GPIO8", "on": "false"}), as_object=True),
+                             reply("好")])
+    assert last_results(req[1]) == ["ok: led is off"]
+    assert "pin led (GPIO8): off" in b.say("/status")[0]
+    yield "set_pin"
+
+    # Rule: QEMU always reports 25 degrees
+    rule = {"type": "above", "name": "hot", "pin": "led", "input": "temp", "on_value": 20,
+            "off_value": 15}
+    out, req = b.say("超過 20 度開燈", [call(("add_rule", rule)), reply("好")])
+    assert last_results(req[1]) == ["ok: function hot is running every 100 ms"]
+    time.sleep(0.3)
+    out = b.say("/status")[0]
+    assert "led (GPIO8): on" in out and "function hot: running, every 100 ms" in out, out
+    # The pin is taken now
+    out, req = b.say("關燈", [call(("set_pin", {"pin": "led", "on": False})), reply("被占用")])
+    assert "used by function hot" in last_results(req[1])[0]
+    # Replace: 25 is not below 20, and above 22 switches off
+    rule.update(type="below", on_value=20, off_value=22)
+    b.say("改成低於 20 度", [call(("add_rule", rule)), reply("好")])
+    time.sleep(0.3)
+    assert "led (GPIO8): off" in b.say("/status")[0]
+    # Errors, several calls in one response
+    out, req = b.say("x", [call(
+        ("add_rule", {**rule, "off_value": 10}), ("add_rule", {**rule, "pin": "fan"}),
+        ("add_rule", {**rule, "input": "humidity"}), ("add_rule", {**rule, "name": "a b"}),
+        ("add_rule", {**rule, "period_ms": 15}), ("remove_function", {"name": "nope"}),
+        ("remove_function", {"name": "hot"}), ("magic", {})), reply("好")])
+    parts = ["must be higher", "unknown pin. Available: led", "unknown input. Available: time_ms temp",
+             "name must be", "line 2: RANGE", "no function", "ok: hot removed", "unknown tool"]
+    results = last_results(req[1])
+    assert len(results) == len(parts), results
+    for text, part in zip(results, parts):
+        assert part in text, (part, text)
+    yield "add_rule, errors, several calls at once"
+
+    b.say("閃爍", [call(("add_rule", {"type": "blink", "name": "b", "pin": "led",
+                                     "period_ms": 50})), reply("好")])
+    time.sleep(0.5)
+    runs = int(re.search(r"function b: running, every 50 ms, (\d+) runs", b.say("/status")[0])[1])
+    assert runs >= 8, runs
+    assert "已移除" in b.say("/remove b")[0] and "沒有這個" in b.say("/remove b")[0]
+    yield "blink"
+
+    # Own function: the error goes back to the LLM without asking the user
+    bad = {"source": BAD, "description": "每 10 ms 計數"}
+    good = {"source": COUNTER, "description": "每 10 ms 計數"}
+    out, req = b.say("計數", [call(("load_function", bad)),
+                             call(("load_function", good), ascii=False), reply("完成")], ["y"])
+    assert "line 3: NAME: unknown name 'ctx.nope'" in last_results(req[1])[0], req[1]
+    assert last_results(req[2]) == ["ok: function count is running every 10 ms"]
+    assert "函式 count，每 10 ms" in out and "控制腳位：無" in out and "說明：每 10 ms 計數" in out, out
+    assert "function count: running" in b.say("/status")[0]
+    b.say("/remove count")
+    out, req = b.say("計數", [call(("load_function", good)), reply("那就不載入")], ["n"])
+    assert "refused" in last_results(req[1])[0] and "no functions" in b.say("/status")[0]
+    yield "load_function: correction, permission, refusal"
+
+    # Failures must not leave half a turn behind
+    before = len(b.say("嗨", [reply("嗨")])[1][0]["messages"])
+    assert "連線中斷" in b.say("壞掉", [""])[0]
+    assert "看不懂" in b.say("壞掉", ['{"error":"x"}'])[0]
+    assert "看不懂" in b.say("壞掉", ["<html>"])[0]
+    assert "太長" in b.say("壞掉", [reply("x" * 20000)])[0]
+    assert "沒有回答" in b.say("壞掉", [reply("")])[0]
+    b.say("壞掉", [call(("get_status", {})), "{}"])
+    out, req = b.say("嗨", [reply("<think>想想\n</think>\n\n好了")])
+    assert "想想" not in out and "好了" in out
+    assert len(req[0]["messages"]) == before + 2, "failed turns must be dropped"
+    assert "已嘗試 10 次" in b.say("一直試", [call(("get_status", {}))] * 10)[0]
+    yield "failures, reasoning text, round limit"
+
+    # Editing: backspace over Chinese, arrow keys, Ctrl-C, CR LF
+    line = "關燈".encode() + b"\x7f\x7f" + "開x".encode() + b"\x08\x1b[D\x1b[3~" + "燈".encode()
+    req = b.say(line, [reply("好")])[1]
+    assert req[0]["messages"][-1]["content"] == "開燈", req[0]["messages"][-1]
+    b.send("不要送出".encode() + b"\x03")
+    b.wait(r"\^C\n> ")
+    b.send(b"/clear\r\n")
+    b.wait(r"已清除\n> ")
+    assert len(b.say("嗨", [reply("嗨")])[1][0]["messages"]) == 2
+    yield "line editing, /clear"
+
+    # The oldest turns are dropped when the memory is full
+    count = 0
+    for i in range(14):
+        messages = b.say(f"第 {i} 句", [reply(f"答 {i} " + "長" * 700)])[1][0]["messages"]
+        assert messages[1]["role"] == "user" and messages[-1]["content"] == f"第 {i} 句"
+        count = len(messages)
+    assert 6 < count < 28, count
+    yield f"long conversation, {count} messages kept"
+
+
+def main():
+    board = Board(sys.argv[1])
+    try:
+        for name in test(board):
+            print(f"[PASS] {name}", flush=True)
+    except AssertionError as e:
+        print(f"[FAIL] {e}\n--- last output ---\n{board.log[-1500:]}")
+        return 1
+    finally:
+        board.proc.kill()
+    print("CHAT TEST PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

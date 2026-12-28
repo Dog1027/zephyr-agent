@@ -225,6 +225,31 @@ enum runtime_err runtime_load(const char *src, size_t len, struct rvasm *as)
     return err;
 }
 
+enum runtime_err runtime_check(const char *src, size_t len, struct rvasm *as)
+{
+    struct rvasm_env env = names_env;
+    const struct entry *old;
+    size_t used = 0;
+
+    if (rvasm_assemble(as, &env, src, len) != RVASM_OK) {
+        return RUNTIME_E_ASM;
+    }
+
+    k_mutex_lock(&table_lock, K_FOREVER);
+    old = find(as->name);
+    env.gpio_busy = gpio_busy(old);
+    for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
+        used += table[i].used;
+    }
+    k_mutex_unlock(&table_lock);
+
+    if ((as->gpio_used & env.gpio_busy) != 0) {
+        rvasm_assemble(as, &env, src, len);
+        return RUNTIME_E_ASM;
+    }
+    return old == NULL && used == ARRAY_SIZE(table) ? RUNTIME_E_FULL : RUNTIME_OK;
+}
+
 enum runtime_err runtime_remove(const char *name)
 {
     enum runtime_err err = RUNTIME_E_NOT_FOUND;
@@ -242,6 +267,24 @@ enum runtime_err runtime_remove(const char *name)
     k_mutex_unlock(&table_lock);
     k_mutex_unlock(&load_lock);
     return err;
+}
+
+bool runtime_set_pin(uint8_t gpio, bool high, char owner[RVASM_MAX_NAME + 1])
+{
+    bool ok = true;
+
+    k_mutex_lock(&table_lock, K_FOREVER);
+    for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
+        if (table[i].used && (table[i].gpio_used & BIT(gpio)) != 0) {
+            memcpy(owner, table[i].name, sizeof(table[i].name));
+            ok = false;
+        }
+    }
+    if (ok) {
+        board_gpio_write(gpio, high);
+    }
+    k_mutex_unlock(&table_lock);
+    return ok;
 }
 
 /* --- Status --- */

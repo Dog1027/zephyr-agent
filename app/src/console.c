@@ -1,0 +1,113 @@
+#include "console.h"
+
+#include <string.h>
+
+#include <zephyr/device.h>
+#include <zephyr/drivers/uart.h>
+#include <zephyr/kernel.h>
+
+static const struct device *const uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
+
+/* Polling is enough: the hardware buffers input and makes the sender wait when
+ * its buffer is full (USB), so nothing is lost between two polls.
+ */
+uint8_t console_getc(void)
+{
+    unsigned char c;
+
+    while (uart_poll_in(uart, &c) != 0) {
+        k_msleep(2);
+    }
+    return c;
+}
+
+/* Terminal columns of a character, given its first byte: CJK characters and
+ * emoji have 3 or 4 bytes and are two columns wide.
+ */
+static int columns(uint8_t first)
+{
+    return first >= 0xE0 ? 2 : 1;
+}
+
+static void skip_escape_sequence(void)
+{
+    uint8_t c = console_getc();
+
+    if (c == '[' || c == 'O') {
+        do {
+            c = console_getc();
+        } while (c < 0x40 || c > 0x7E);
+    }
+}
+
+int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden)
+{
+    static bool last_was_cr;
+    size_t n = 0;
+
+    printk("%s", prompt);
+    while (true) {
+        uint8_t c = console_getc();
+        bool skip_lf = last_was_cr && c == '\n';
+
+        last_was_cr = c == '\r';
+        if (skip_lf) {
+            continue;
+        }
+
+        if (c == '\r' || c == '\n') {
+            buf[n] = '\0';
+            printk("\n");
+            return (int)n;
+        }
+        if (c == 0x03) {
+            buf[0] = '\0';
+            printk("^C\n");
+            return -1;
+        }
+        if (c == 0x1B) {
+            skip_escape_sequence();
+        }
+        else if (c == 0x7F || c == '\b') {
+            int width;
+
+            if (n == 0) {
+                continue;
+            }
+            do {
+                n--;
+            } while (n > 0 && ((uint8_t)buf[n] & 0xC0) == 0x80);
+            width = hidden ? 1 : columns((uint8_t)buf[n]);
+            while (width-- > 0) {
+                printk("\b \b");
+            }
+        }
+        else if (c >= 0x20 && n + 1 < cap) {
+            buf[n++] = (char)c;
+            if (!hidden) {
+                printk("%c", c);
+            }
+            else if ((c & 0xC0) != 0x80) {
+                printk("*");
+            }
+        }
+    }
+}
+
+bool console_confirm(const char *question)
+{
+    char answer[8];
+
+    while (true) {
+        printk("%s", question);
+        if (console_read_line(" (y/n) ", answer, sizeof(answer), false) < 0) {
+            return false;
+        }
+        if (strcmp(answer, "y") == 0 || strcmp(answer, "Y") == 0) {
+            return true;
+        }
+        if (strcmp(answer, "n") == 0 || strcmp(answer, "N") == 0) {
+            return false;
+        }
+    }
+}

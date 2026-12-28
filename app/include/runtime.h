@@ -38,12 +38,20 @@ int runtime_init(void);
  */
 enum runtime_err runtime_load(const char *src, size_t len, struct rvasm *as);
 
+/* Check and assemble without loading, including conflicts with the pins of other
+ * functions. Returns RUNTIME_OK, RUNTIME_E_ASM or RUNTIME_E_FULL.
+ */
+enum runtime_err runtime_check(const char *src, size_t len, struct rvasm *as);
+
 /* Stop a function and set its outputs to their safe level */
 enum runtime_err runtime_remove(const char *name);
 
 /* Copies table entry i, 0 to RUNTIME_MAX_FUNCS - 1. False if it is empty. */
 bool runtime_get(size_t i, struct runtime_info *info);
 bool runtime_find(const char *name, struct runtime_info *info);
+
+/* Sets a pin directly. If a function uses it, returns false and its name. */
+bool runtime_set_pin(uint8_t gpio, bool high, char owner[RVASM_MAX_NAME + 1]);
 
 /* Value of ctx.temp from the next round on */
 void runtime_set_temp(int32_t temp);

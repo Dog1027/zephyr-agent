@@ -22,3 +22,6 @@ manifest:
       import:
         name-allowlist:
           - hal_espressif
+          # Required by the ESP32 Wi-Fi driver, even without TLS
+          - mbedtls
+          - tf-psa-crypto

@@ -22,13 +22,17 @@ uint32_t board_gpio_read(void)
     return *(volatile uint32_t *)(uintptr_t)BOARD_GPIO_IN;
 }
 
+void board_gpio_write(uint8_t gpio, bool high)
+{
+    write_reg(high ? BOARD_GPIO_OUT_W1TS : BOARD_GPIO_OUT_W1TC, BIT(gpio));
+    board_after_call();
+}
+
 void board_gpio_safe(uint32_t mask)
 {
     for (size_t i = 0; i < ARRAY_SIZE(pins); i++) {
         if ((mask & BIT(pins[i].gpio)) != 0) {
-            write_reg(pins[i].safe_level ? BOARD_GPIO_OUT_W1TS : BOARD_GPIO_OUT_W1TC,
-                BIT(pins[i].gpio));
-            board_after_call();
+            board_gpio_write(pins[i].gpio, pins[i].safe_level != 0);
         }
     }
 }
