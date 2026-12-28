@@ -14,7 +14,7 @@
 #include "chat_wifi.h"
 
 /* Local models may think for a long time before the first byte arrives */
-#define TIMEOUT_MS (300 * MSEC_PER_SEC)
+#define TIMEOUT_MS (600 * MSEC_PER_SEC)
 
 struct url {
     char host[64];

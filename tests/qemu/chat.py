@@ -74,20 +74,17 @@ def reply(text):
     return json.dumps({"choices": [{"message": {"role": "assistant", "content": text}}]})
 
 
-def call(*calls, ascii=True, as_object=False):
-    items = [{"id": f"call_{i}", "type": "function",
-              "function": {"name": n, "arguments": a if as_object else json.dumps(a)}}
-             for i, (n, a) in enumerate(calls)]
-    return json.dumps({"choices": [{"message": {"role": "assistant", "content": None,
-                                                "tool_calls": items}}]}, ensure_ascii=ascii, indent=1)
+def call(*calls, before="", after=""):
+    lines = ["CALL " + json.dumps({"name": n, "arguments": a}, ensure_ascii=False) for n, a in calls]
+    return reply(before + "\n".join(lines) + after)
 
 
 def last_results(request):
     out = []
     for m in reversed(request["messages"]):
-        if m["role"] != "tool":
+        if not m["content"].startswith("RESULT "):
             break
-        out.insert(0, m["content"])
+        out.insert(0, m["content"].split(": ", 1)[1])
     return out
 
 
@@ -99,29 +96,33 @@ def test(b):
     b.wait(r"輸入 /help 查看說明\n")
     b.wait(r"> ")
 
-    # With several models the user must choose, a single one is chosen automatically
-    both = json.dumps({"data": [{"id": "a"}, {"id": "b"}]})
-    assert "請用 /model" in b.say("你好", [both])[0]
-    models = json.dumps({"object": "list", "data": [{"id": "qwen3:4b"}]})
-    out, req = b.say("你好", [models, reply("你好！需要什麼？")])
-    assert "你好！需要什麼？" in out and "* qwen3:4b" in out, out
-    body = req[1]
-    assert req[0] == "/models" and body["model"] == "qwen3:4b" and body["stream"] is False
+    # The list of FLM is long and includes models that are not downloaded
+    models = json.dumps({"data": [{"id": f"m{i}", "installed": i % 50 == 0, "x": "y" * 250}
+                                  for i in range(100)]})
+    out, req = b.say("你好", [models])
+    assert "  m0\n  m50\n" in out and "m1\n" not in out and "請用 /model" in out, out
+    assert req == ["/models"]
+    b.say("/model qwen3:4b")
+    out, req = b.say("你好", [reply("你好！需要什麼？")])
+    assert "你好！需要什麼？" in out, out
+    body = req[0]
+    assert body["model"] == "qwen3:4b" and body["stream"] is False
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
-    assert body["messages"][1]["content"] == "你好"
+    assert body["messages"][1]["content"].startswith("[temp: 25 C\n")
+    assert body["messages"][1]["content"].endswith("off\nno functions loaded]\n\n你好")
     assert "led: GPIO8, bit value 0x100, on = GPIO_OUT_W1TC" in body["messages"][0]["content"]
-    assert [t["function"]["name"] for t in body["tools"]] == [
+    tools = json.loads(body["messages"][0]["content"].split("Definitions:\n")[1])
+    assert [t["name"] for t in tools] == [
         "get_status", "set_pin", "add_rule", "load_function", "remove_function"]
     yield "request format, model selection"
 
-    # One-time action, arguments as string and as object
+    # One-time action
     out, req = b.say("開燈", [call(("set_pin", {"pin": "led", "on": True})), reply("已開燈")])
     assert "已開燈" in out and last_results(req[1]) == ["ok: led is on"], req[1]
-    assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "tool"]
-    assert req[1]["messages"][-1]["tool_call_id"] == "call_0"
+    assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "user"]
+    assert req[1]["messages"][-1]["content"] == "RESULT set_pin: ok: led is on"
     assert "pin led (GPIO8): on" in b.say("/status")[0]
-    out, req = b.say("關燈", [call(("set_pin", {"pin": "GPIO8", "on": "false"}), as_object=True),
-                             reply("好")])
+    out, req = b.say("關燈", [call(("set_pin", {"pin": "GPIO8", "on": "false"})), reply("好")])
     assert last_results(req[1]) == ["ok: led is off"]
     assert "pin led (GPIO8): off" in b.say("/status")[0]
     yield "set_pin"
@@ -130,7 +131,8 @@ def test(b):
     rule = {"type": "above", "name": "hot", "pin": "led", "input": "temp", "on_value": 20,
             "off_value": 15}
     out, req = b.say("超過 20 度開燈", [call(("add_rule", rule)), reply("好")])
-    assert last_results(req[1]) == ["ok: function hot is running every 100 ms"]
+    assert last_results(req[1]) == ["ok: function hot is running every 100 ms: "
+                                    "led on when temp > 20, off when temp < 15"]
     time.sleep(0.3)
     out = b.say("/status")[0]
     assert "led (GPIO8): on" in out and "function hot: running, every 100 ms" in out, out
@@ -168,7 +170,7 @@ def test(b):
     bad = {"source": BAD, "description": "每 10 ms 計數"}
     good = {"source": COUNTER, "description": "每 10 ms 計數"}
     out, req = b.say("計數", [call(("load_function", bad)),
-                             call(("load_function", good), ascii=False), reply("完成")], ["y"])
+                             call(("load_function", good)), reply("完成")], ["y"])
     assert "line 3: NAME: unknown name 'ctx.nope'" in last_results(req[1])[0], req[1]
     assert last_results(req[2]) == ["ok: function count is running every 10 ms"]
     assert "函式 count，每 10 ms" in out and "控制腳位：無" in out and "說明：每 10 ms 計數" in out, out
@@ -178,12 +180,26 @@ def test(b):
     assert "refused" in last_results(req[1])[0] and "no functions" in b.say("/status")[0]
     yield "load_function: correction, permission, refusal"
 
+    # Text around calls, invented results, invalid JSON, line breaks inside strings
+    out, req = b.say("狀態", [call(("remove_function", {"name": "a"}), before="我看看\n",
+                                 after="\nRESULT ok\nCALL {\"name\":\"magic\"}\n完成了"), reply("好")])
+    assert "我看看" in out and "完成了" not in out and "magic" not in out, out
+    assert last_results(req[1]) == ["error: no function with this name"]
+    assert "RESULT" not in req[1]["messages"][-2]["content"]
+    out, req = b.say("狀態", [reply('CALL {"name": "set_pin", \nCALL oops'), reply("好")])
+    assert all("valid JSON" in r for r in last_results(req[1])) and last_results(req[1]), req[1]
+    raw = 'CALL {"name":"load_function","arguments":{"description":"d","source":"' + COUNTER + '"}}'
+    out, req = b.say("計數", [reply(raw), reply("好")], ["y"])
+    assert last_results(req[1]) == ["ok: function count is running every 10 ms"], req[1]
+    b.say("/remove count")
+    yield "calls in unusual text"
+
     # Failures must not leave half a turn behind
     before = len(b.say("嗨", [reply("嗨")])[1][0]["messages"])
     assert "連線中斷" in b.say("壞掉", [""])[0]
     assert "看不懂" in b.say("壞掉", ['{"error":"x"}'])[0]
     assert "看不懂" in b.say("壞掉", ["<html>"])[0]
-    assert "太長" in b.say("壞掉", [reply("x" * 20000)])[0]
+    assert "太長" in b.say("壞掉", [reply("x" * 45000)])[0]
     assert "沒有回答" in b.say("壞掉", [reply("")])[0]
     b.say("壞掉", [call(("get_status", {})), "{}"])
     out, req = b.say("嗨", [reply("<think>想想\n</think>\n\n好了")])
@@ -195,7 +211,7 @@ def test(b):
     # Editing: backspace over Chinese, arrow keys, Ctrl-C, CR LF
     line = "關燈".encode() + b"\x7f\x7f" + "開x".encode() + b"\x08\x1b[D\x1b[3~" + "燈".encode()
     req = b.say(line, [reply("好")])[1]
-    assert req[0]["messages"][-1]["content"] == "開燈", req[0]["messages"][-1]
+    assert req[0]["messages"][-1]["content"].endswith("]\n\n開燈"), req[0]["messages"][-1]
     b.send("不要送出".encode() + b"\x03")
     b.wait(r"\^C\n> ")
     b.send(b"/clear\r\n")
@@ -207,7 +223,7 @@ def test(b):
     count = 0
     for i in range(14):
         messages = b.say(f"第 {i} 句", [reply(f"答 {i} " + "長" * 700)])[1][0]["messages"]
-        assert messages[1]["role"] == "user" and messages[-1]["content"] == f"第 {i} 句"
+        assert messages[1]["role"] == "user" and messages[-1]["content"].endswith(f"\n第 {i} 句")
         count = len(messages)
     assert 6 < count < 28, count
     yield f"long conversation, {count} messages kept"

@@ -12,7 +12,8 @@
 #include "tools.h"
 
 #define HISTORY_SIZE  16384
-#define RESPONSE_SIZE 16384
+#define RESPONSE_SIZE 40960 /* FLM lists all its models: 32 KB */
+#define TEXT_SIZE     16384
 #define MAX_TURNS     32
 #define MAX_ROUNDS    10 /* LLM requests per message of the user */
 
@@ -24,11 +25,27 @@ static const char system_prompt[] =
     "1. Make sure you know what the user wants. If something necessary is missing and has no "
     "obvious value (for example the switch-off threshold), ask one short question and suggest a "
     "value. Otherwise do not ask.\n"
-    "2. Use set_pin for one-time actions and add_rule for permanent behaviour if they fit.\n"
-    "3. Only if they cannot do it, write an assembly function and use load_function.\n"
-    "Only claim something was done after a tool returned ok. If it returned an error, fix the "
-    "cause and try again, or tell the user. Call get_status for current values.\n"
+    "2. Use set_pin for one-time actions and add_rule for permanent behaviour if they do exactly "
+    "what the user wants. add_rule only compares one input with fixed limits, or blinks. It cannot "
+    "count, wait, or combine conditions (\"3 times in a row\", \"for 10 seconds\", \"and\").\n"
+    "3. For everything else write an assembly function and use load_function. Never leave out a "
+    "condition to make add_rule fit.\n"
+    "If a tool returned an error, fix the cause and try again, or tell the user.\n"
+    "Every message of the user starts with the state of the board in [brackets], added by the "
+    "firmware. Use its values, but never repeat the block.\n"
     "\n";
+
+/* Tools are described and called as text instead of through the "tools" field of
+ * the API: some servers silently drop that field for some models, which then
+ * invent results.
+ */
+static const char tools_prompt[] =
+    "\n"
+    "Tools. To use one, answer with nothing but one line:\n"
+    "CALL {\"name\":\"<tool>\",\"arguments\":{...}}\n"
+    "The result comes back in the next message as RESULT. Without a CALL line nothing happens on "
+    "the board, so never say something was done before you saw RESULT ok. After RESULT ok do not repeat "
+    "the call; tell the user in one sentence. Definitions:\n";
 
 static const char asm_prompt[] =
     "\n"
@@ -78,8 +95,8 @@ static struct {
 } history;
 
 static char response[RESPONSE_SIZE];
-/* Decoded text or arguments of the current response */
-static char text[RESPONSE_SIZE];
+/* Decoded text of the current response */
+static char text[TEXT_SIZE];
 
 static void drop_oldest_turn(void)
 {
@@ -134,34 +151,34 @@ static int add_text_message(const char *role, const char *content)
     return mj_out_finish(&out);
 }
 
-static int add_tool_calls(const char *content, struct mj calls)
+/* With the state of the board: saves a request, and models that do not think of
+ * calling get_status still know the real values.
+ */
+static int add_user_message(const char *content)
 {
+    static char status[1024];
     struct mj_out out;
 
+    tools_status(status, sizeof(status));
     mj_out_init(&out, history_write, NULL);
-    mj_raw(&out, ",{\"role\":\"assistant\",\"content\":");
-    mj_quoted(&out, content);
-    mj_raw(&out, ",\"tool_calls\":");
-    mj_raw_n(&out, calls.s, calls.len);
-    mj_raw(&out, "}");
+    mj_raw(&out, ",{\"role\":\"user\",\"content\":\"[");
+    mj_text_n(&out, status, strlen(status) - 1); /* without the last line break */
+    mj_text(&out, "]\n\n");
+    mj_text(&out, content);
+    mj_raw(&out, "\"}");
     return mj_out_finish(&out);
 }
 
-static int add_tool_result(struct mj id, const char *result)
+static int add_tool_result(const char *name, const char *result)
 {
     struct mj_out out;
 
     mj_out_init(&out, history_write, NULL);
-    mj_raw(&out, ",{\"role\":\"tool\",\"tool_call_id\":");
-    if (mj_is_string(id)) {
-        mj_raw_n(&out, id.s, id.len);
-    }
-    else {
-        mj_raw(&out, "\"\"");
-    }
-    mj_raw(&out, ",\"content\":");
-    mj_quoted(&out, result);
-    mj_raw(&out, "}");
+    mj_raw(&out, ",{\"role\":\"user\",\"content\":\"RESULT ");
+    mj_text(&out, name);
+    mj_text(&out, ": ");
+    mj_text(&out, result);
+    mj_raw(&out, "\"}");
     return mj_out_finish(&out);
 }
 
@@ -174,11 +191,11 @@ static void write_body(struct mj_out *out)
     mj_text(out, system_prompt);
     tools_describe_hardware(out);
     mj_text(out, asm_prompt);
+    mj_text(out, tools_prompt);
+    mj_text(out, tools_json);
     mj_raw(out, "\"}");
     mj_raw_n(out, history.data, history.len);
-    mj_raw(out, "],\"tools\":");
-    mj_raw(out, tools_json);
-    mj_raw(out, "}");
+    mj_raw(out, "]}");
 }
 
 /* Some models put their reasoning into the answer */
@@ -195,15 +212,42 @@ static char *without_thinking(char *s)
     return s;
 }
 
+/* Start of the next line beginning with word, or NULL */
+static char *find_line(char *s, const char *word)
+{
+    while (s != NULL) {
+        s += strspn(s, " \t\n");
+        if (strncmp(s, word, strlen(word)) == 0) {
+            return s;
+        }
+        s = strchr(s, '\n');
+    }
+    return NULL;
+}
+
+static int run_call(struct mj call)
+{
+    static char result[1024];
+    char name[32];
+
+    if (call.s == NULL || mj_string(mj_get(call, "name"), name, sizeof(name)) < 0) {
+        strcpy(name, "CALL");
+        strcpy(result, "error: expected CALL {\"name\":\"...\",\"arguments\":{...}} with valid JSON");
+    }
+    else {
+        tools_call(name, mj_get(call, "arguments"), result, sizeof(result));
+    }
+    printk("  [%s] %s%s", name, result,
+        result[0] != '\0' && result[strlen(result) - 1] == '\n' ? "" : "\n");
+    return add_tool_result(name, result);
+}
+
 /* Returns the number of tool calls, 0 if this was the final answer, or an error */
 static int handle_response(int len)
 {
     struct mj choice = mj_at(mj_get(mj_parse(response, len), "choices"), 0);
     struct mj message = mj_get(choice, "message");
-    struct mj calls = mj_get(message, "tool_calls");
-    static char result[1024];
-    char name[32];
-    char *content = text;
+    char *content, *call, *invented;
     int n = 0;
     int ret;
 
@@ -213,35 +257,38 @@ static int handle_response(int len)
     }
 
     mj_string(mj_get(message, "content"), text, sizeof(text));
-    content = without_thinking(content);
-    if (content[0] != '\0') {
-        printk("%s\n", content);
+    content = without_thinking(text);
+    if (content[0] == '\0') {
+        printk("（LLM 沒有回答，請換個說法再試一次）\n");
+        return -ENODATA;
     }
 
-    if (mj_at(calls, 0).s == NULL) {
-        if (content[0] == '\0') {
-            printk("（LLM 沒有回答，請換個說法再試一次）\n");
-            return -ENODATA;
-        }
+    call = find_line(content, "CALL");
+    if (call == NULL) {
+        printk("%s\n", content);
         return add_text_message("assistant", content);
     }
 
-    ret = add_tool_calls(content, calls);
-    for (struct mj call; ret == 0 && (call = mj_at(calls, n)).s != NULL; n++) {
-        struct mj function = mj_get(call, "function");
-        struct mj args = mj_get(function, "arguments");
+    /* Results the LLM made up itself, and everything it concluded from them */
+    invented = find_line(call, "RESULT");
+    if (invented != NULL) {
+        *invented = '\0';
+    }
+    if (call > content) {
+        printk("%.*s", (int)(call - content), content);
+    }
 
-        /* Normally a string containing JSON, but some servers send an object */
-        if (mj_is_string(args)) {
-            int args_len = mj_string(args, text, sizeof(text));
+    ret = add_text_message("assistant", content);
+    while (ret == 0 && call != NULL) {
+        char *json = call + strlen("CALL");
+        struct mj value;
 
-            args = mj_parse(text, MAX(args_len, 0));
-        }
-        mj_string(mj_get(function, "name"), name, sizeof(name));
-        tools_call(name, args, result, sizeof(result));
-        printk("  [%s] %s%s", name, result,
-            result[0] != '\0' && result[strlen(result) - 1] == '\n' ? "" : "\n");
-        ret = add_tool_result(mj_get(call, "id"), result);
+        json += strspn(json, ": \t");
+        value = mj_parse(json, json[0] == '{' ? strlen(json) : 0);
+        ret = run_call(value);
+        n++;
+        /* Skip the arguments: they may contain anything */
+        call = find_line(value.s != NULL ? (char *)value.s + value.len : strchr(json, '\n'), "CALL");
     }
     return ret != 0 ? ret : n;
 }
@@ -258,7 +305,7 @@ void agent_chat(const char *user_text)
     }
 
     begin_turn();
-    ret = add_text_message("user", user_text);
+    ret = add_user_message(user_text);
     for (int round = 0; ret == 0; round++) {
         if (round == MAX_ROUNDS) {
             printk("已嘗試 %d 次仍未完成，先停下來。請換個說法或分成幾步。\n", MAX_ROUNDS);
@@ -297,19 +344,22 @@ void agent_list_models(void)
     int len = llm_request("/models", NULL, response, sizeof(response));
     struct mj data = mj_get(mj_parse(response, MAX(len, 0)), "data");
     char id[sizeof(chat_config.model)];
-    int i;
+    int usable = 0;
 
     if (len < 0) {
         return;
     }
-    for (i = 0; mj_string(mj_get(mj_at(data, i), "id"), id, sizeof(id)) > 0; i++) {
-        if (i == 0 && chat_config.model[0] == '\0' && mj_at(data, 1).s == NULL) {
-            strcpy(chat_config.model, id);
-            chat_config_save();
+    for (int i = 0; mj_string(mj_get(mj_at(data, i), "id"), id, sizeof(id)) > 0; i++) {
+        bool installed;
+
+        /* FLM also lists models that are not downloaded */
+        if (mj_bool(mj_get(mj_at(data, i), "installed"), &installed) && !installed) {
+            continue;
         }
+        usable++;
         printk("%s %s\n", strcmp(id, chat_config.model) == 0 ? "*" : " ", id);
     }
-    if (i == 0) {
+    if (usable == 0) {
         printk("伺服器沒有列出模型\n");
     }
     if (chat_config.model[0] == '\0') {

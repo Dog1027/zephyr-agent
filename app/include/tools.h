@@ -6,7 +6,7 @@
 
 #include "minijson.h"
 
-/* "tools" array for the OpenAI API */
+/* Definitions for the system prompt: names, descriptions and JSON schemas */
 extern const char tools_json[];
 
 /* Runs a tool and writes the result for the LLM as text. Asks the user first

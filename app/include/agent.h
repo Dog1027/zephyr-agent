@@ -8,7 +8,7 @@ void agent_chat(const char *text);
 /* Forgets the conversation; loaded functions are not affected */
 void agent_reset(void);
 
-/* Prints the models the server offers. If there is only one, selects it. */
+/* Prints the models the server offers. */
 void agent_list_models(void);
 
 #endif

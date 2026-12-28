@@ -58,7 +58,7 @@ LLM 伺服器（OpenAI 相容 API，例如電腦上的 FLM）
 
 ## 2. 工具
 
-提供給 LLM 的工具（tool calling），全部在 MCU 上執行：
+提供給 LLM 的工具，全部在 MCU 上執行：
 
 | 工具 | 參數 | 執行前需使用者同意 |
 | --- | --- | --- |
@@ -71,6 +71,10 @@ LLM 伺服器（OpenAI 相容 API，例如電腦上的 FLM）
 * 使用**需確認**的輸出時，不論哪個工具都要先問使用者。
 * 「開」與「關」依腳位的安全值換算成高低電位，LLM 不需要知道 LED 是低電位動作。
 * `set_pin` 不能操作已被函式使用的腳位，會回報是哪個函式。
+* 工具以文字寫在系統提示詞中，LLM 用一行 `CALL {"name":…,"arguments":…}` 呼叫，結果以 `RESULT`
+  交回。不使用 API 的 `tools` 欄位：有些伺服器會對部分模型直接忽略它（例如 FLM 的
+  `deepseek-r1`），模型不知道有工具，就會謊稱已完成。
+* 使用者的每句話都會附上當時的溫度、腳位與函式狀態，LLM 不必先查詢。
 * 使用者同意由韌體直接在終端機詢問 y/n，不交給 LLM 判斷。
 * 程式碼在 `app/src/tools.c`。
 
@@ -330,18 +334,18 @@ error: line 7: REG_MASK: GPIO_OUT_W1TS: bit 12 not allowed
 | --- | --- |
 | `/wifi <名稱>` | 設定 Wi-Fi，接著輸入密碼（畫面只顯示 `*`） |
 | `/server <網址>` | 設定 LLM，例如 `http://192.168.1.10:52625/v1` |
-| `/models`、`/model <名稱>` | 列出、選擇模型；只有一個時自動選擇 |
+| `/models`、`/model <名稱>` | 列出、選擇模型 |
 | `/status` | 連線、溫度、腳位與函式 |
 | `/remove <名稱>` | 移除函式，不經過 LLM，斷線時也能用 |
 | `/clear`、`/help` | 清除對話記憶、顯示說明 |
 
 其他輸入都會交給 LLM。
 
-* 使用 `POST /chat/completions`（`tools`、`stream: false`）與 `GET /models`。
+* 使用 `POST /chat/completions`（`stream: false`）與 `GET /models`。
 * 設定存在 Flash 的 storage 分割區，重新燒錄後仍保留。**Wi-Fi 密碼以明文儲存。**
 * 目前是未加密的 HTTP，沒有金鑰，只適合可信任的區域網路。TLS 與金鑰之後再加。
 * LLM 伺服器必須接受區域網路的連線（不能只聽 `localhost`），電腦防火牆也要開放該 port。
-* 對話記憶與單次回應各 16 KB；記憶滿了就捨棄最舊的一輪對話。失敗的一輪不會留在記憶中。
+* 對話記憶 16 KB，單次回應最多 40 KB（文字 16 KB）；記憶滿了就捨棄最舊的一輪對話。失敗的一輪不會留在記憶中。
 * Wi-Fi 斷線會自動重連，執行中的函式不受影響。
 * 程式碼：`agent.c`（對話）、`llm_http.c`（HTTP）、`minijson.c`（JSON）、`chat_wifi.c`、
   `chat_config.c`、`console.c`（終端機輸入）。

@@ -16,9 +16,9 @@
 #define MAX_SOURCE 4096
 
 #define TOOL(_name, _description, _properties, _required)                                         \
-    "{\"type\":\"function\",\"function\":{\"name\":\"" _name "\",\"description\":\"" _description \
-    "\",\"parameters\":{\"type\":\"object\",\"properties\":{" _properties                         \
-    "},\"required\":[" _required "]}}}"
+    "{\"name\":\"" _name "\",\"description\":\"" _description                             \
+    "\",\"parameters\":{\"type\":\"object\",\"properties\":{" _properties                 \
+    "},\"required\":[" _required "]}}"
 #define PROP(_name, _type, _description)                                                          \
     "\"" _name "\":{\"type\":\"" _type "\",\"description\":\"" _description "\"}"
 
@@ -224,14 +224,14 @@ static void describe_error(enum runtime_err err, struct text *out)
     }
 }
 
-/* source holds the program. description is NULL for templates. */
-static void load(const char *description, struct text *out)
+/* source holds the program. description is NULL for templates. Returns true if it runs now. */
+static bool load(const char *description, struct text *out)
 {
     enum runtime_err err = runtime_check(source, strlen(source), &as);
 
     if (err != RUNTIME_OK) {
         describe_error(err, out);
-        return;
+        return false;
     }
 
     /* The facts come from the program itself, not from the LLM */
@@ -249,16 +249,17 @@ static void load(const char *description, struct text *out)
         }
         if (!console_confirm("要載入嗎？")) {
             append(out, "The user refused. Ask what should be different.");
-            return;
+            return false;
         }
     }
 
     err = runtime_load(source, strlen(source), &as);
     if (err != RUNTIME_OK) {
         describe_error(err, out);
-        return;
+        return false;
     }
     append(out, "ok: function %s is running every %u ms", as.name, (unsigned int)as.period_ms);
+    return true;
 }
 
 static void load_function(struct mj args, struct text *out)
@@ -318,7 +319,9 @@ static void add_rule(struct mj args, struct text *out)
             "li t1, 0x%x\nbeq t0, zero, off\nsw t1, %s\nret\n"
             "off:\nli t1, 0x%x\nsw t1, %s\nret\n",
             name, (int)period, mask, on_reg, mask, off_reg);
-        load(NULL, out);
+        if (load(NULL, out)) {
+            append(out, ": %s toggles", pin->name);
+        }
         return;
     }
 
@@ -360,7 +363,11 @@ static void add_rule(struct mj args, struct text *out)
         "off:\nli t3, 0x%x\nsw t3, %s\nret\n",
         name, (int)period, input, (int)on_value, (int)off_value, above ? "t1, t0" : "t0, t1",
         above ? "t0, t2" : "t2, t0", mask, on_reg, mask, off_reg);
-    load(NULL, out);
+    /* What the rule really does, in case the LLM tells the user something else */
+    if (load(NULL, out)) {
+        append(out, ": %s on when %s %c %d, off when %s %c %d", pin->name, input,
+            above ? '>' : '<', (int)on_value, input, above ? '<' : '>', (int)off_value);
+    }
 }
 
 static void remove_function(struct mj args, struct text *out)
