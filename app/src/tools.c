@@ -220,10 +220,34 @@ static void set_pin(struct mj args, struct text *out)
     out->status = TOOLS_DONE;
 }
 
+/* "error: line 5 "li t6, 3": ". LLMs are bad at counting lines, so quote it. */
+static void append_error_line(struct text *out, unsigned int line)
+{
+    const char *s = source;
+    int len;
+
+    if (line == 0) {
+        append(out, "error: ");
+        return;
+    }
+    for (unsigned int i = 1; i < line; i++) {
+        const char *next = strchr(s, '\n');
+
+        if (next == NULL) {
+            break;
+        }
+        s = next + 1;
+    }
+    s += strspn(s, " \t");
+    len = (int)strcspn(s, "\r\n");
+    append(out, "error: line %u \"%.*s\": ", line, MIN(len, 80), s);
+}
+
 static void describe_error(enum runtime_err err, struct text *out)
 {
     if (err == RUNTIME_E_ASM) {
-        append(out, "error: line %u: %s: %s", as.err_line, rvasm_err_name(as.err), as.err_msg);
+        append_error_line(out, as.err_line);
+        append(out, "%s: %s", rvasm_err_name(as.err), as.err_msg);
     }
     else if (err == RUNTIME_E_FULL) {
         append(out, "error: all %d places are used, remove a function first", RUNTIME_MAX_FUNCS);
@@ -272,7 +296,8 @@ static bool run_tests(struct text *out)
         return true;
     }
 
-    append(out, "error: line %u: TEST: ", as.tests[f.test].line);
+    append_error_line(out, as.tests[f.test].line);
+    append(out, "TEST: ");
     if (f.ret != 0) {
         append(out, "the function returned fail %d in call %u", (int)f.ret, (unsigned int)f.call);
     }

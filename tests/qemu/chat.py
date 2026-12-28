@@ -174,7 +174,7 @@ def test(b):
         ("add_rule", {**rule, "period_ms": 15}), ("remove_function", {"name": "nope"}),
         ("remove_function", {"name": "hot"}), ("magic", {})), reply("好")])
     parts = ["must be higher", "unknown pin. Available: led", "unknown input. Available: time_ms temp",
-             "name must be", "line 2: RANGE", "no function", "ok: hot removed", "unknown tool"]
+             "name must be", 'line 2 ".period 15": RANGE', "no function", "ok: hot removed", "unknown tool"]
     results = last_results(req[1])
     assert len(results) == len(parts), results
     for text, part in zip(results, parts):
@@ -194,7 +194,7 @@ def test(b):
     good = {"source": COUNTER, "description": "每 10 ms 計數"}
     out, req = b.say("計數", [call(("load_function", bad)),
                              call(("load_function", good)), reply("完成")], ["y"])
-    assert "line 3: NAME: unknown name 'ctx.nope'" in last_results(req[1])[0], req[1]
+    assert 'line 3 "lw t0, ctx.nope": NAME: unknown name \'ctx.nope\'' in last_results(req[1])[0], req[1]
     assert last_results(req[2]) == ["ok: function count is running every 10 ms"]
     assert "函式 count，每 10 ms" in out and "控制腳位：無" in out and "說明：每 10 ms 計數" in out, out
     assert "function count: running" in b.say("/status")[0]
@@ -218,12 +218,29 @@ def test(b):
                             for s in sources] + [reply("好")], ["y"])
     results = [last_results(r)[0] for r in req[1:]]
     assert ".test lines are missing" in results[0] and "checks the pin led" in results[1], results
+    assert 'error: line 20 ".test ctx.temp=60 x4 -> led=on": TEST: ' in results[2], results
     assert "TEST: after this line led=off, expected led=on. State: time_ms=4000 temp=60 s0=4." \
         in results[2], results
     assert results[3] == "ok: function hot5 is running every 1000 ms", results
     assert "1. temp=60 執行 4 次（4.00 秒） → led=off\n" in out and "2. temp=60 執行 1 次" in out, out
     b.say("/remove hot5")
     yield ".test lines"
+
+    # The same mistake again: not tried, then stopped, but remembered for a hint of the user
+    out, req = b.say("計數", [call(("load_function", bad)),
+                             call(("load_function", {**bad, "description": "other"})),
+                             call(("load_function", bad), ("set_pin", {"pin": "led", "on": True}))])
+    assert "exactly the same" in last_results(req[2])[0] and "一直重複" in out, out
+    assert "[set_pin]" not in out and "沒有操作板子" in out, out
+    messages = b.say("改用 ctx.s0", [reply("好")])[1][0]["messages"]
+    assert "一直重複" in messages[-2]["content"] and "ctx.nope" in messages[-3]["content"] + messages[-7]["content"]
+    # Not a mistake if something changed in between
+    rule = {"type": "blink", "name": "b", "pin": "led"}
+    off = ("set_pin", {"pin": "led", "on": False})
+    b.say("閃", [call(("add_rule", rule)), reply("好")])
+    out, req = b.say("關燈", [call(off), call(("remove_function", {"name": "b"}), off), reply("好")])
+    assert last_results(req[2]) == ["ok: b removed, its pins are off", "ok: led is off"], req[2]
+    yield "repeated mistakes"
 
     # Text around calls, invented results, invalid JSON, line breaks inside strings
     out, req = b.say("狀態", [call(("remove_function", {"name": "a"}), before="我看看\n",

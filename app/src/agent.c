@@ -18,6 +18,7 @@
 #define MAX_TURNS     32
 #define MAX_ROUNDS    10 /* LLM requests per message of the user */
 #define MAX_BAD       2 /* empty or cut off answers in a row */
+#define MAX_REPEATED  2 /* times a failed call is made again unchanged */
 /* Part of the history that only the note at the end of a turn may use */
 #define HISTORY_RESERVE 256
 
@@ -373,20 +374,66 @@ struct turn {
     bool changed; /* a tool changed the board */
     bool refused; /* the user refused a tool */
     int bad; /* empty or cut off answers in a row */
+    /* Calls that failed since the board was last changed */
+    uint32_t failed[8];
+    size_t num_failed;
+    int repeated; /* how often one of them was made again */
 };
+
+/* FNV-1a */
+static uint32_t hash(uint32_t h, const char *s, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        h = (h ^ (uint8_t)s[i]) * 16777619U;
+    }
+    return h;
+}
+
+/* Identifies a call. For functions only the source counts: the description
+ * changes nothing.
+ */
+static uint32_t call_id(const char *name, struct mj args)
+{
+    struct mj source = mj_get(args, "source");
+
+    args = source.s != NULL ? source : args;
+    return hash(hash(2166136261U, name, strlen(name)), args.s, args.len);
+}
+
+static bool failed_before(const struct turn *turn, uint32_t id)
+{
+    for (size_t i = 0; i < MIN(turn->num_failed, ARRAY_SIZE(turn->failed)); i++) {
+        if (turn->failed[i] == id) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static int run_call(struct turn *turn, struct mj call)
 {
     static char result[1024];
     enum tools_status status = TOOLS_NO_CHANGE;
+    struct mj args = mj_get(call, "arguments");
     char name[32];
 
     if (call.s == NULL || mj_string(mj_get(call, "name"), name, sizeof(name)) < 0) {
         strcpy(name, "CALL");
         strcpy(result, "error: expected CALL {\"name\":\"...\",\"arguments\":{...}} with valid JSON");
     }
+    else if (failed_before(turn, call_id(name, args))) {
+        turn->repeated++;
+        strcpy(result, "error: this is exactly the same as a call that failed before, so it was not "
+                       "tried again. Read that error and change the part it names");
+    }
     else {
-        status = tools_call(name, mj_get(call, "arguments"), result, sizeof(result));
+        status = tools_call(name, args, result, sizeof(result));
+        if (status == TOOLS_DONE) {
+            turn->num_failed = 0; /* the same call may work now */
+        }
+        else if (strncmp(result, "error", 5) == 0) {
+            turn->failed[turn->num_failed++ % ARRAY_SIZE(turn->failed)] = call_id(name, args);
+        }
     }
     turn->changed |= status == TOOLS_DONE;
     turn->refused |= status == TOOLS_REFUSED;
@@ -461,7 +508,7 @@ static int handle_response(struct turn *turn, int len, bool last)
     }
 
     ret = add_text_message("assistant", content);
-    while (ret == 0 && call != NULL && !turn->refused) {
+    while (ret == 0 && call != NULL && !turn->refused && turn->repeated < MAX_REPEATED) {
         char *json = call + strlen("CALL");
         struct mj value;
 
@@ -477,6 +524,13 @@ static int handle_response(struct turn *turn, int len, bool last)
         /* No further request: the LLM would only ask for the same again */
         printk("%s\n", question);
         return add_text_message("assistant", question);
+    }
+    if (ret == 0 && turn->repeated >= MAX_REPEATED) {
+        static const char stuck[] = "同樣的錯誤一直重複，我先停下來。可以換個說法，或告訴我要改哪裡。";
+
+        /* Kept in the history, so that the user can give a hint */
+        printk("%s\n", stuck);
+        return add_text_message("assistant", stuck);
     }
     return ret != 0 ? ret : 1;
 }

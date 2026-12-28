@@ -15,7 +15,7 @@ enum tools_status {
     TOOLS_REFUSED, /* by the user */
 };
 
-/* Runs a tool and writes the result for the LLM as text. Asks the user first
+/* Runs a tool and writes the result for the LLM as text; errors start with "error". Asks the user first
  * where that is required.
  */
 enum tools_status tools_call(const char *name, struct mj args, char *result, size_t cap);
