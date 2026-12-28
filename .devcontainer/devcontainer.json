@@ -1,0 +1,35 @@
+// Dev container reference: https://containers.dev/implementors/json_reference/
+{
+	"name": "Zephyr",
+	"build": {
+		"dockerfile": "Dockerfile"
+	},
+
+	// /workdir is this project's west workspace (zephyr + modules), kept in a
+	// per-project named volume so it survives container rebuilds.
+	// This repo is the manifest repository, bind-mounted as /workdir/<repo>.
+	"workspaceMount": "source=${localWorkspaceFolder},target=/workdir/${localWorkspaceFolderBasename},type=bind",
+	"workspaceFolder": "/workdir/${localWorkspaceFolderBasename}",
+	"mounts": [
+		"source=${localWorkspaceFolderBasename}-west,target=/workdir,type=volume",
+		"source=${localEnv:HOME}/.ssh,target=/tmp/host-ssh,type=bind,readonly"
+	],
+
+	// Serial ports for `just flash` / `just monitor` (port is set in justfile).
+	// The host's /dev is mounted live at /host/dev, so boards can be plugged in after the
+	// container starts and USB-native ports (ttyACM*) that re-enumerate on reset keep working.
+	// Note: this exposes all host device nodes; access is limited to what the host user
+	// can open (rootless Podman).
+	// --group-add=keep-groups is Podman-only: it passes the host user's groups
+	// (dialout/uucp) through so the serial port is accessible. Docker rejects it.
+	"runArgs": [
+		"--volume=/dev:/host/dev",
+		"--group-add=keep-groups"
+	],
+
+	// west init -l (first time) + west update + blobs fetch
+	"postCreateCommand": {
+		"setup-west": ".devcontainer/setup-west.sh",
+		"setup-ssh": ".devcontainer/setup-ssh.sh"
+	}
+}
