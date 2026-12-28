@@ -12,9 +12,11 @@
 
 #include "chat_config.h"
 #include "chat_wifi.h"
+#include "console.h"
 
 /* Local models may think for a long time before the first byte arrives */
 #define TIMEOUT_MS (600 * MSEC_PER_SEC)
+#define CANCEL_POLL K_MSEC(50)
 
 struct url {
     char host[64];
@@ -86,6 +88,52 @@ static int open_socket(const struct url *url)
     return sock;
 }
 
+/* http_client_req() blocks, so Ctrl-C is checked on the work queue: closing the
+ * receiving side of the socket ends the wait.
+ */
+static struct {
+    struct k_work_delayable work;
+    int sock;
+    volatile bool cancelled;
+} canceller;
+
+static void cancel_work_fn(struct k_work *work)
+{
+    ARG_UNUSED(work);
+
+    if (console_cancelled()) {
+        canceller.cancelled = true;
+        zsock_shutdown(canceller.sock, ZSOCK_SHUT_RD);
+        return;
+    }
+    k_work_schedule(&canceller.work, CANCEL_POLL);
+}
+
+static void cancel_start(int sock)
+{
+    k_work_init_delayable(&canceller.work, cancel_work_fn);
+    canceller.sock = sock;
+    canceller.cancelled = false;
+    k_work_schedule(&canceller.work, CANCEL_POLL);
+}
+
+/* Returns true if the user pressed Ctrl-C */
+static bool cancel_stop(void)
+{
+    struct k_work_sync sync;
+
+    k_work_cancel_delayable_sync(&canceller.work, &sync);
+    return canceller.cancelled;
+}
+
+/* Overload and problems of the server itself; other codes mean that the request
+ * is wrong and would fail again.
+ */
+static bool is_temporary(int status)
+{
+    return status == 408 || status == 429 || status >= 500;
+}
+
 static int send_all(void *arg, const char *data, size_t len)
 {
     const struct transfer *t = arg;
@@ -150,7 +198,7 @@ int llm_request(const char *path, llm_body_t body, char *response, size_t cap)
 
     if (!chat_wifi_is_connected()) {
         printk("Wi-Fi 尚未連線，請用 /wifi 設定，或用 /status 查看狀態。\n");
-        return -ENETDOWN;
+        return chat_config.ssid[0] != '\0' ? LLM_E_TEMPORARY : -ENETDOWN;
     }
     if (!parse_server(chat_config.server, path, &url)) {
         printk("請先設定伺服器，例如：/server http://192.168.1.10:52625/v1\n");
@@ -172,19 +220,30 @@ int llm_request(const char *path, llm_body_t body, char *response, size_t cap)
 
     t.sock = open_socket(&url);
     if (t.sock < 0) {
-        return t.sock;
+        return LLM_E_TEMPORARY;
     }
+    cancel_start(t.sock);
     ret = http_client_req(t.sock, &req, TIMEOUT_MS, &t);
+    if (cancel_stop()) {
+        ret = LLM_E_CANCELLED;
+    }
     zsock_close(t.sock);
     response[t.len] = '\0';
 
+    if (ret == LLM_E_CANCELLED) {
+        return ret;
+    }
+    if (ret == -ETIMEDOUT) {
+        printk("LLM 超過 %d 秒沒有回答\n", (int)(TIMEOUT_MS / MSEC_PER_SEC));
+        return ret;
+    }
     if (ret < 0 || t.status == 0) {
-        printk("連線中斷或逾時（錯誤 %d）\n", ret);
-        return ret < 0 ? ret : -EIO;
+        printk("連線中斷（錯誤 %d）\n", ret);
+        return LLM_E_TEMPORARY;
     }
     if (t.status != 200) {
         printk("伺服器回應 HTTP %d：%.200s\n", t.status, response);
-        return -EIO;
+        return is_temporary(t.status) ? LLM_E_TEMPORARY : -EIO;
     }
     if (t.too_long) {
         printk("LLM 的回應太長\n");

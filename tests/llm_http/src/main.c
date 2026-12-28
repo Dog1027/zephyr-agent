@@ -5,6 +5,7 @@
 
 #include "chat_config.h"
 #include "chat_wifi.h"
+#include "console.h"
 #include "llm.h"
 #include "nsi_main.h"
 
@@ -13,6 +14,11 @@ struct chat_config chat_config;
 bool chat_wifi_is_connected(void)
 {
     return true;
+}
+
+bool console_cancelled(void)
+{
+    return false;
 }
 
 /* Longer than all buffers on the way; the server compares it */
@@ -55,6 +61,7 @@ int main(void)
     request(base, "/slow", body);
     request(base, "/close", body);
     request(base, "/error", body);
+    request(base, "/busy", body);
     request(base, "/large", body);
     request(base, "/drop", body);
     request("http://127.0.0.1:18081", "/refused", body);

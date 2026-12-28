@@ -7,6 +7,7 @@
 #include <zephyr/sys/util.h>
 
 #include "chat_config.h"
+#include "console.h"
 #include "minijson.h"
 #include "llm.h"
 #include "tools.h"
@@ -16,6 +17,9 @@
 #define TEXT_SIZE     16384
 #define MAX_TURNS     32
 #define MAX_ROUNDS    10 /* LLM requests per message of the user */
+#define MAX_BAD       2 /* empty or cut off answers in a row */
+/* Part of the history that only the note at the end of a turn may use */
+#define HISTORY_RESERVE 256
 
 static const char system_prompt[] =
     "You control a small ESP32-C3 board for the user through a serial terminal. Answer in the "
@@ -99,6 +103,8 @@ static const char asm_prompt[] =
 static struct {
     char data[HISTORY_SIZE];
     size_t len;
+    size_t msg; /* where the message being added starts */
+    size_t limit;
     size_t turns[MAX_TURNS]; /* where each message of the user starts */
     size_t num_turns;
 } history;
@@ -112,6 +118,7 @@ static void drop_oldest_turn(void)
     size_t n = history.turns[1];
 
     history.len -= n;
+    history.msg -= n;
     memmove(history.data, history.data + n, history.len);
     history.num_turns--;
     for (size_t i = 0; i < history.num_turns; i++) {
@@ -123,7 +130,7 @@ static int history_write(void *arg, const char *data, size_t len)
 {
     ARG_UNUSED(arg);
 
-    while (history.len + len > sizeof(history.data)) {
+    while (history.len + len > history.limit) {
         if (history.num_turns <= 1) {
             return -ENOMEM;
         }
@@ -147,17 +154,36 @@ static void cancel_turn(void)
     history.len = history.turns[--history.num_turns];
 }
 
+static void begin_message(struct mj_out *out, const char *role)
+{
+    history.msg = history.len;
+    history.limit = sizeof(history.data) - HISTORY_RESERVE;
+    mj_out_init(out, history_write, NULL);
+    mj_raw(out, ",{\"role\":\"");
+    mj_raw(out, role);
+    mj_raw(out, "\",\"content\":\"");
+}
+
+/* On an error, nothing is left of the message */
+static int end_message(struct mj_out *out)
+{
+    int ret;
+
+    mj_raw(out, "\"}");
+    ret = mj_out_finish(out);
+    if (ret != 0) {
+        history.len = history.msg;
+    }
+    return ret;
+}
+
 static int add_text_message(const char *role, const char *content)
 {
     struct mj_out out;
 
-    mj_out_init(&out, history_write, NULL);
-    mj_raw(&out, ",{\"role\":\"");
-    mj_raw(&out, role);
-    mj_raw(&out, "\",\"content\":");
-    mj_quoted(&out, content);
-    mj_raw(&out, "}");
-    return mj_out_finish(&out);
+    begin_message(&out, role);
+    mj_text(&out, content);
+    return end_message(&out);
 }
 
 /* With the state of the board: saves a request, and models that do not think of
@@ -169,26 +195,41 @@ static int add_user_message(const char *content)
     struct mj_out out;
 
     tools_status(status, sizeof(status));
-    mj_out_init(&out, history_write, NULL);
-    mj_raw(&out, ",{\"role\":\"user\",\"content\":\"[");
+    begin_message(&out, "user");
+    mj_text(&out, "[");
     mj_text_n(&out, status, strlen(status) - 1); /* without the last line break */
     mj_text(&out, "]\n\n");
     mj_text(&out, content);
-    mj_raw(&out, "\"}");
-    return mj_out_finish(&out);
+    return end_message(&out);
 }
 
 static int add_tool_result(const char *name, const char *result)
 {
     struct mj_out out;
 
-    mj_out_init(&out, history_write, NULL);
-    mj_raw(&out, ",{\"role\":\"user\",\"content\":\"RESULT ");
+    begin_message(&out, "user");
+    mj_text(&out, "RESULT ");
     mj_text(&out, name);
     mj_text(&out, ": ");
     mj_text(&out, result);
-    mj_raw(&out, "\"}");
-    return mj_out_finish(&out);
+    return end_message(&out);
+}
+
+/* Ends a turn without an answer of the LLM. If the board was changed, the LLM
+ * must still know about it later; otherwise the turn is forgotten.
+ */
+static void abandon_turn(bool changed)
+{
+    struct mj_out out;
+
+    if (!changed) {
+        cancel_turn();
+        return;
+    }
+    begin_message(&out, "assistant");
+    history.limit = sizeof(history.data);
+    mj_text(&out, "(Stopped here without an answer. Everything with RESULT ok was done.)");
+    end_message(&out);
 }
 
 static void write_body(struct mj_out *out)
@@ -327,9 +368,16 @@ static char *find_line(char *s, const char *word)
     return NULL;
 }
 
-static int run_call(struct mj call)
+struct turn {
+    bool changed; /* a tool changed the board */
+    bool refused; /* the user refused a tool */
+    int bad; /* empty or cut off answers in a row */
+};
+
+static int run_call(struct turn *turn, struct mj call)
 {
     static char result[1024];
+    enum tools_status status = TOOLS_NO_CHANGE;
     char name[32];
 
     if (call.s == NULL || mj_string(mj_get(call, "name"), name, sizeof(name)) < 0) {
@@ -337,20 +385,42 @@ static int run_call(struct mj call)
         strcpy(result, "error: expected CALL {\"name\":\"...\",\"arguments\":{...}} with valid JSON");
     }
     else {
-        tools_call(name, mj_get(call, "arguments"), result, sizeof(result));
+        status = tools_call(name, mj_get(call, "arguments"), result, sizeof(result));
     }
+    turn->changed |= status == TOOLS_DONE;
+    turn->refused |= status == TOOLS_REFUSED;
     printk("  [%s] %s%s", name, result,
         result[0] != '\0' && result[strlen(result) - 1] == '\n' ? "" : "\n");
     return add_tool_result(name, result);
 }
 
-/* Returns the number of tool calls, 0 if this was the final answer, or an error */
-static int handle_response(int len)
+/* Nothing of an incomplete answer may be executed. Returns 1 to ask again. */
+static int handle_bad_answer(struct turn *turn, bool cut_off)
+{
+    int ret;
+
+    turn->bad++;
+    printk(cut_off ? "（LLM 的回答太長被截斷，沒有執行其中的動作）\n" : "（LLM 沒有回答）\n");
+    if (turn->bad == MAX_BAD) {
+        printk("請換個說法再試一次。\n");
+        return -ENODATA;
+    }
+    ret = add_text_message("user", cut_off
+            ? "Your answer was cut off at the length limit and nothing of it was executed. Think "
+              "less and answer shorter."
+            : "Your answer was empty. Answer the user or CALL a tool.");
+    return ret != 0 ? ret : 1;
+}
+
+/* Returns 1 to continue with another request, 0 if the turn is finished, or an
+ * error. In the last round tools are not allowed any more.
+ */
+static int handle_response(struct turn *turn, int len, bool last)
 {
     struct mj choice = mj_at(mj_get(mj_parse(response, len), "choices"), 0);
     struct mj message = mj_get(choice, "message");
     char *content, *call, *invented;
-    int n = 0;
+    char reason[16];
     int ret;
 
     if (message.s == NULL) {
@@ -358,12 +428,18 @@ static int handle_response(int len)
         return -EBADMSG;
     }
 
+    /* Not every server gives a reason, but if it does, it must be a normal end */
+    mj_string(mj_get(choice, "finish_reason"), reason, sizeof(reason));
+    if (reason[0] != '\0' && strcmp(reason, "stop") != 0) {
+        return handle_bad_answer(turn, true);
+    }
+
     mj_string(mj_get(message, "content"), text, sizeof(text));
     content = without_thinking(text);
     if (content[0] == '\0') {
-        printk("（LLM 沒有回答，請換個說法再試一次）\n");
-        return -ENODATA;
+        return handle_bad_answer(turn, false);
     }
+    turn->bad = 0;
 
     call = find_line(content, "CALL");
     if (call == NULL) {
@@ -379,25 +455,56 @@ static int handle_response(int len)
     if (call > content) {
         printk("%.*s", (int)(call - content), content);
     }
+    if (last) {
+        return -ELOOP;
+    }
 
     ret = add_text_message("assistant", content);
-    while (ret == 0 && call != NULL) {
+    while (ret == 0 && call != NULL && !turn->refused) {
         char *json = call + strlen("CALL");
         struct mj value;
 
         json += strspn(json, ": \t");
         value = mj_parse(json, json[0] == '{' ? strlen(json) : 0);
-        ret = run_call(value);
-        n++;
+        ret = run_call(turn, value);
         /* Skip the arguments: they may contain anything */
         call = find_line(value.s != NULL ? (char *)value.s + value.len : strchr(json, '\n'), "CALL");
     }
-    return ret != 0 ? ret : n;
+    if (ret == 0 && turn->refused) {
+        static const char question[] = "已取消。想怎麼改？";
+
+        /* No further request: the LLM would only ask for the same again */
+        printk("%s\n", question);
+        return add_text_message("assistant", question);
+    }
+    return ret != 0 ? ret : 1;
+}
+
+/* Trying again is safe: tools only run after a complete response */
+static int request(void)
+{
+    static const int wait_s[] = { 2, 5, 10 };
+    int ret;
+
+    for (size_t i = 0;; i++) {
+        ret = llm_request("/chat/completions", write_body, response, sizeof(response));
+        if (ret != LLM_E_TEMPORARY || i == ARRAY_SIZE(wait_s)) {
+            return ret;
+        }
+        printk("%d 秒後重試（%d/%d），按 Ctrl-C 取消\n", wait_s[i], (int)i + 1,
+            (int)ARRAY_SIZE(wait_s));
+        for (int ms = 0; ms < wait_s[i] * 1000; ms += 50) {
+            if (console_cancelled()) {
+                return LLM_E_CANCELLED;
+            }
+            k_msleep(50);
+        }
+    }
 }
 
 void agent_chat(const char *user_text)
 {
-    bool used_tool = false;
+    struct turn turn = { 0 };
     int64_t start;
     int ret;
 
@@ -410,43 +517,55 @@ void agent_chat(const char *user_text)
 
     begin_turn();
     ret = add_user_message(user_text);
-    for (int round = 0; ret == 0; round++) {
-        if (round == MAX_ROUNDS) {
-            printk("已嘗試 %d 次仍未完成，先停下來。請換個說法或分成幾步。\n", MAX_ROUNDS);
-            ret = -ELOOP;
-            break;
+    ret = ret != 0 ? ret : 1;
+    for (int round = 1; ret > 0; round++) {
+        bool last = round == MAX_ROUNDS;
+
+        if (last) {
+            ret = add_text_message("user",
+                "This is the last step: CALL is not possible any more. Tell the user what was done "
+                "and what was not.");
+            if (ret != 0) {
+                break;
+            }
         }
         if (debug != AGENT_DEBUG_OFF) {
             debug_request();
         }
         printk("...\r");
         start = k_uptime_get();
-        ret = llm_request("/chat/completions", write_body, response, sizeof(response));
+        ret = request();
         if (ret < 0) {
             break;
         }
         if (debug != AGENT_DEBUG_OFF) {
             debug_response(ret, k_uptime_get() - start);
         }
-        ret = handle_response(ret);
-        if (ret == 0) {
-            /* Models may claim to have done something without calling a tool */
-            if (!used_tool) {
-                printk("（這次沒有操作板子）\n");
-            }
-            return;
-        }
-        if (ret > 0) {
-            used_tool = true;
-            ret = 0;
+        ret = handle_response(&turn, ret, last);
+        if (last && ret > 0) {
+            ret = -ELOOP;
         }
     }
 
-    if (ret == -ENOMEM) {
-        printk("這次對話太長，放不下了。\n");
+    if (ret == 0) {
+        /* Models may claim to have done something without calling a tool */
+        if (!turn.changed && !turn.refused) {
+            printk("（這次沒有操作板子）\n");
+        }
+        return;
     }
-    /* Never leave half a turn: tool calls without results are invalid */
-    cancel_turn();
+
+    if (ret == LLM_E_CANCELLED) {
+        printk("已取消。");
+    }
+    else if (ret == -ELOOP) {
+        printk("已嘗試 %d 次仍未完成，先停下來。請換個說法或分成幾步。", MAX_ROUNDS);
+    }
+    else if (ret == -ENOMEM) {
+        printk("這次對話太長，放不下了。");
+    }
+    printk(turn.changed ? "先前成功的動作仍然有效，可用 /status 查看。\n" : "板子沒有變更。\n");
+    abandon_turn(turn.changed);
 }
 
 void agent_reset(void)

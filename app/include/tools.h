@@ -9,10 +9,16 @@
 /* Definitions for the system prompt: names, descriptions and JSON schemas */
 extern const char tools_json[];
 
+enum tools_status {
+    TOOLS_NO_CHANGE = 0, /* read something, or an error */
+    TOOLS_DONE, /* changed the board */
+    TOOLS_REFUSED, /* by the user */
+};
+
 /* Runs a tool and writes the result for the LLM as text. Asks the user first
  * where that is required.
  */
-void tools_call(const char *name, struct mj args, char *result, size_t cap);
+enum tools_status tools_call(const char *name, struct mj args, char *result, size_t cap);
 
 /* Inputs, pins and functions, as shown by /status and get_status */
 void tools_status(char *out, size_t cap);

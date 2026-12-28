@@ -8,6 +8,29 @@
 
 static const struct device *const uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
 
+/* Typed while console_cancelled() was looking for Ctrl-C */
+static struct {
+    uint8_t data[128];
+    size_t head;
+    size_t count;
+} pending;
+
+bool console_cancelled(void)
+{
+    unsigned char c;
+
+    while (uart_poll_in(uart, &c) == 0) {
+        if (c == CONSOLE_CTRL_C) {
+            pending.count = 0;
+            return true;
+        }
+        if (pending.count < sizeof(pending.data)) {
+            pending.data[(pending.head + pending.count++) % sizeof(pending.data)] = c;
+        }
+    }
+    return false;
+}
+
 /* Polling is enough: the hardware buffers input and makes the sender wait when
  * its buffer is full (USB), so nothing is lost between two polls.
  */
@@ -15,6 +38,12 @@ uint8_t console_getc(void)
 {
     unsigned char c;
 
+    if (pending.count > 0) {
+        c = pending.data[pending.head];
+        pending.head = (pending.head + 1) % sizeof(pending.data);
+        pending.count--;
+        return c;
+    }
     while (uart_poll_in(uart, &c) != 0) {
         k_msleep(2);
     }
@@ -60,7 +89,7 @@ int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden)
             printk("\n");
             return (int)n;
         }
-        if (c == 0x03) {
+        if (c == CONSOLE_CTRL_C) {
             buf[0] = '\0';
             printk("^C\n");
             return -1;

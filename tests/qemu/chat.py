@@ -13,6 +13,7 @@ import time
 from run import find_qemu
 
 TIMEOUT = 20  # seconds per step
+CANCEL = b"\x03"  # instead of an answer: Ctrl-C while waiting
 
 
 class Board:
@@ -60,7 +61,11 @@ class Board:
                 assert len(body.encode()) == int(length), "Content-Length is wrong"
                 requests.append(json.loads(body) if body else path)
                 assert llm, f"unexpected request to the LLM after: {out[-300:]}"
-                body = llm.pop(0).encode()
+                body = llm.pop(0)
+                if body == CANCEL:
+                    self.send(body)
+                    continue
+                body = body.encode()
                 self.send(f"{len(body)}\n".encode() + body)
             elif i == 1:
                 assert user, f"unexpected question: {out[-300:]}"
@@ -70,8 +75,8 @@ class Board:
                 return out, requests
 
 
-def reply(text):
-    return json.dumps({"choices": [{"message": {"role": "assistant", "content": text}}]})
+def reply(text, reason="stop"):
+    return json.dumps({"choices": [{"finish_reason": reason, "message": {"role": "assistant", "content": text}}]})
 
 
 def call(*calls, before="", after=""):
@@ -177,8 +182,14 @@ def test(b):
     assert "函式 count，每 10 ms" in out and "控制腳位：無" in out and "說明：每 10 ms 計數" in out, out
     assert "function count: running" in b.say("/status")[0]
     b.say("/remove count")
-    out, req = b.say("計數", [call(("load_function", good)), reply("那就不載入")], ["n"])
-    assert "refused" in last_results(req[1])[0] and "no functions" in b.say("/status")[0]
+    out, req = b.say("計數", [call(("load_function", good), ("set_pin", {"pin": "led", "on": True}))], ["n"])
+    # Nothing after a refusal, not even another request
+    assert "已取消。想怎麼改？" in out and "[set_pin]" not in out and "沒有操作" not in out, out
+    assert "led (GPIO8): off" in b.say("/status")[0]
+    req = b.say("算了", [reply("好")])[1]
+    assert [m["content"] for m in req[0]["messages"]][-3:-1] == [
+        "RESULT load_function: The user refused.", "已取消。想怎麼改？"], req
+    assert "no functions" in b.say("/status")[0]
     yield "load_function: correction, permission, refusal"
 
     # .test lines: missing, not covering the pin, failing; the example of the prompt must pass
@@ -232,16 +243,43 @@ def test(b):
 
     # Failures must not leave half a turn behind
     before = len(b.say("嗨", [reply("嗨")])[1][0]["messages"])
-    assert "連線中斷" in b.say("壞掉", [""])[0]
+    out, _ = b.say("壞掉", ["", reply("嗨")])
+    assert "連線中斷" in out and "2 秒後重試（1/3）" in out and "嗨" in out, out
+    before += 2
+    assert "3/3" in b.say("壞掉", ["", "", "", ""])[0]
+    out, _ = b.say("壞掉", [CANCEL])
+    assert "已取消。板子沒有變更" in out, out
     assert "看不懂" in b.say("壞掉", ['{"error":"x"}'])[0]
     assert "看不懂" in b.say("壞掉", ["<html>"])[0]
     assert "太長" in b.say("壞掉", [reply("x" * 45000)])[0]
-    assert "沒有回答" in b.say("壞掉", [reply("")])[0]
+    out, req = b.say("壞掉", [reply(""), reply("")])
+    assert out.count("沒有回答") == 2 and "請換個說法" in out, out
+    assert "was empty" in req[1]["messages"][-1]["content"]
+    # A cut off answer: not even its complete calls are executed
+    cut_off = reply('CALL {"name":"set_pin","arguments":{"pin":"led","on":true}}\nCALL {"na', "length")
+    out, req = b.say("壞掉", [cut_off, cut_off])
+    assert "截斷" in out and "[set_pin]" not in out and "cut off" in req[1]["messages"][-1]["content"], out
+    assert "led (GPIO8): off" in b.say("/status")[0]
     b.say("壞掉", [call(("get_status", {})), "{}"])
     out, req = b.say("嗨", [reply("<think>想想\n</think>\n\n好了")])
     assert "想想" not in out and "好了" in out
     assert len(req[0]["messages"]) == before + 2, "failed turns must be dropped"
-    assert "已嘗試 10 次" in b.say("一直試", [call(("get_status", {}))] * 10)[0]
+    # Limit of rounds: a report without tools, or stop
+    status = call(("get_status", {}))
+    out, req = b.say("一直試", [status] * 9 + [reply("沒有完成")])
+    assert "last step" in req[-1]["messages"][-1]["content"] and "沒有完成" in out, out
+    b.say("/clear")
+    out, _ = b.say("一直試", [status] * 9 + [call(("set_pin", {"pin": "led", "on": True}))])
+    assert "已嘗試 10 次" in out and "[set_pin]" not in out and "板子沒有變更" in out, out
+    # What was done is remembered, although the turn failed
+    led = call(("set_pin", {"pin": "led", "on": True}))
+    out, _ = b.say("開燈", [led, CANCEL])
+    assert "已取消。先前成功的動作仍然有效" in out, out
+    messages = b.say("剛剛做了什麼", [reply("開燈")])[1][0]["messages"]
+    assert [m["role"] for m in messages] == ["system", "user", "assistant", "user", "assistant", "user"]
+    assert messages[3]["content"] == "RESULT set_pin: ok: led is on"
+    assert messages[4]["content"].startswith("(Stopped here"), messages[4]
+    b.say("關燈", [call(("set_pin", {"pin": "led", "on": False})), reply("好")])
     yield "failures, reasoning text, round limit"
 
     # Editing: backspace over Chinese, arrow keys, Ctrl-C, CR LF

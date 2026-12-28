@@ -1,5 +1,6 @@
 /* llm_request() for QEMU, which has no Wi-Fi: tests/qemu/chat.py reads the
- * request from the serial port and writes back "<length>\n<body>".
+ * request from the serial port and writes back "<length>\n<body>". Length 0 stands
+ * for a broken connection, Ctrl-C cancels.
  */
 #include "llm.h"
 
@@ -36,6 +37,9 @@ int llm_request(const char *path, llm_body_t body, char *response, size_t cap)
     printk("\n@@END\n");
 
     while ((c = console_getc()) != '\n') {
+        if (c == CONSOLE_CTRL_C) {
+            return LLM_E_CANCELLED;
+        }
         len = len * 10 + (c - '0');
     }
     for (size_t i = 0; i < len; i++) {
@@ -47,7 +51,7 @@ int llm_request(const char *path, llm_body_t body, char *response, size_t cap)
     response[MIN(len, cap - 1)] = '\0';
     if (len == 0) {
         printk("連線中斷\n");
-        return -EIO;
+        return LLM_E_TEMPORARY;
     }
     if (len >= cap) {
         printk("LLM 的回應太長\n");

@@ -56,6 +56,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"0\r\n\r\n")
         elif kind == "error":
             self.reply(b'{"error":"model not found"}', 404)
+        elif kind == "busy":
+            self.reply(b"loading", 503)
         elif kind == "large":
             self.reply(b"x" * 20000)
         elif kind == "drop":
@@ -76,7 +78,10 @@ def main():
     for name in ("models", "length", "chunked", "slow", "close"):
         if results.get(name) != good:
             failed.append(f"{name}: {results.get(name)}, expected {good}")
-    for name, message in (("error", "HTTP 404：{\"error\":\"model not found\"}"), ("large", "太長"),
+    temporary = {name for name, r in results.items() if r == "-11"}  # LLM_E_TEMPORARY
+    if temporary != {"busy", "drop", "refused"}:
+        failed.append(f"wrong errors are temporary: {temporary}")
+    for name, message in (("busy", "HTTP 503：loading"), ("error", "HTTP 404：{\"error\":\"model not found\"}"), ("large", "太長"),
                           ("drop", "連線中斷"), ("refused", "無法連到 127.0.0.1:18081"),
                           ("tls", "請先設定伺服器")):
         if not results.get(name, "").startswith("-") or message not in out:
@@ -85,7 +90,7 @@ def main():
         print(out)
     for f in failed:
         print(f"[FAIL] {f}")
-    print("[FAIL] llm_http" if failed else "[PASS] llm_http: 10 requests")
+    print("[FAIL] llm_http" if failed else "[PASS] llm_http: 11 requests")
     return 1 if failed else 0
 
 

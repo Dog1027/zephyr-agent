@@ -67,6 +67,7 @@ struct text {
     char *s;
     size_t cap;
     size_t len;
+    enum tools_status status;
 };
 
 __attribute__((format(printf, 2, 3))) static void append(struct text *t, const char *fmt, ...)
@@ -201,6 +202,7 @@ static void set_pin(struct mj args, struct text *out)
         printk("即將開啟 %s（GPIO%u）。", pin->name, pin->gpio);
         if (!console_confirm("要繼續嗎？")) {
             append(out, "The user refused.");
+            out->status = TOOLS_REFUSED;
             return;
         }
     }
@@ -210,6 +212,7 @@ static void set_pin(struct mj args, struct text *out)
         return;
     }
     append(out, "ok: %s is %s", pin->name, on ? "on" : "off");
+    out->status = TOOLS_DONE;
 }
 
 static void describe_error(enum runtime_err err, struct text *out)
@@ -344,7 +347,8 @@ static bool load(const char *description, struct text *out)
             print_tests();
         }
         if (!console_confirm("要載入嗎？")) {
-            append(out, "The user refused. Ask what should be different.");
+            append(out, "The user refused.");
+            out->status = TOOLS_REFUSED;
             return false;
         }
     }
@@ -355,6 +359,7 @@ static bool load(const char *description, struct text *out)
         return false;
     }
     append(out, "ok: function %s is running every %u ms", as.name, (unsigned int)as.period_ms);
+    out->status = TOOLS_DONE;
     return true;
 }
 
@@ -476,9 +481,10 @@ static void remove_function(struct mj args, struct text *out)
         return;
     }
     append(out, "ok: %s removed, its pins are off", name);
+    out->status = TOOLS_DONE;
 }
 
-void tools_call(const char *name, struct mj args, char *result, size_t cap)
+enum tools_status tools_call(const char *name, struct mj args, char *result, size_t cap)
 {
     struct text out = { .s = result, .cap = cap };
 
@@ -501,4 +507,5 @@ void tools_call(const char *name, struct mj args, char *result, size_t cap)
     else {
         append(&out, "error: unknown tool");
     }
+    return out.status;
 }
