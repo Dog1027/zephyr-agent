@@ -12,6 +12,7 @@ serial terminal and an LLM server.
 > turn on the LED when it gets above 65 degrees, off below 60
   $ rule led on temp -gt 65 off temp -lt 60
   ok: function led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
+  Not saved. If the user wants it to survive a restart, run: save led_rule
 Done. The LED switches on above 65 °C and off below 60 °C.
 ```
 
@@ -84,7 +85,8 @@ and U-Boot, because LLMs know them.
 | `i2c direct_read ADDR [COUNT]` | Read without sending a register first |
 | `sleep SECONDS` | Wait up to 60 s, for example for a measurement |
 | `load <<EOF` … `EOF` | Run an assembly program. **Always asks the user first** |
-| `kill NAME` | Remove a rule or function |
+| `save NAME` | Start a rule or function again after every restart |
+| `kill NAME` | Remove a rule or function, also a saved one |
 | `remember [NAME TEXT]`, `forget NAME` | Long-term memory; `remember` alone lists it |
 | `help`, `man asm` | List of commands, assembly manual |
 
@@ -101,6 +103,19 @@ and U-Boot, because LLMs know them.
 
 `notify`, `call notify` in assembly, and functions that were stopped after errors report by themselves. The
 user sees it at once, or after the current answer of the LLM; the LLM sees it with the next message. Notifications do **not** start the LLM.
+
+### Saved functions
+
+After a restart, only rules and functions that were saved start again. Save them yourself, or tell the LLM to keep
+them:
+
+```
+! save led_rule
+```
+
+Functions written by the LLM, and those that use a `confirm` pin, need a yes to be saved, because nobody is asked
+at boot. If a function crashed or hung, or the supply voltage was too low, the board starts none of them the next
+time and says so. Up to 8 can be saved.
 
 ### Long-term memory
 
@@ -166,7 +181,8 @@ See [Assembly functions](docs/assembly.md) for the format, the checks and how fu
 * **HTTP only**, without encryption or API key: use it only in a network you trust. Others in it could read the
   chat or pretend to be the LLM. For cloud models, run a proxy such as LiteLLM, Caddy or nginx in the local
   network that adds HTTPS and the API key.
-* **After a restart, no functions or rules are loaded.** They go on while the LLM or Wi-Fi is down.
+* **After a restart, rules and functions are gone unless you saved them.** They go on while the LLM or Wi-Fi is
+  down.
 * I2C is tested with a simulated EEPROM, not yet with a real sensor.
 * Not done yet: a library of functions in flash, notifications that start the LLM, streaming answers.
 

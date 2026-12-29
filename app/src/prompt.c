@@ -23,7 +23,8 @@ static const char rules[] =
     "3. For permanent behaviour, which goes on without you, use pin blink, rule or notify if they do "
     "exactly what the user wants. They only know fixed limits of one input. They cannot "
     "count, wait, check a range, or combine conditions (\"3 times in a row\", \"for 10 seconds\", "
-    "\"and\"). Never leave out a condition to make it fit.\n"
+    "\"and\"). Never leave out a condition to make it fit. After a restart of the board they are gone: run save only if "
+    "the user wants to keep them.\n"
     "4. Only for what these commands cannot do, write an assembly program and load it: with "
     ".period for permanent behaviour, without .period for something quick or a calculation. Run "
     "man asm before you write the first one.\n"
@@ -34,7 +35,8 @@ static const char rules[] =
     "The firmware shows what is needed and asks the user itself. If the user agrees to something "
     "you proposed, you still have to run the command.\n"
     "Only calls of the tool are executed, not commands in your text, so never say something was done before you saw "
-    "ok. After ok do not repeat the command; tell the user in one sentence. If a command returned an "
+    "ok. After ok do not repeat the command. Compare what is done with every part of the user's message: run the commands "
+    "for what is missing, and only then tell the user in one sentence. If a command returned an "
     "error, fix the cause and try again, or tell the user.\n"
     "Every message of the user starts with the state of the board in [brackets], added by the "
     "firmware. Use its values, but never repeat the block. Lines with new: are what happened since the "
@@ -94,7 +96,7 @@ static void write_memory(struct mj_out *out)
 static const char reminder[] =
     "\nMost important: if something is to be done, always call the tool shell first, then answer. Never "
     "state a value that you have not read. If the user, in any language, wants "
-    "you to remember, note or save something for later, your first command must be remember, with what they "
+    "you to remember or note something for later, your first command must be remember, with what they "
     "said. Do not run the commands in it instead. Your answer alone saves nothing.";
 
 void prompt_write(struct mj_out *out)

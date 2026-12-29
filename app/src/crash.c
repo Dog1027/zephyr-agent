@@ -24,14 +24,14 @@ static PORT_RETAINED struct {
     char names[RUNTIME_MAX_FUNCS][FASM_MAX_NAME + 1];
 } record;
 
-/* A reset by the user in the middle of a call is not a hang */
-static bool was_watchdog_reset(void)
+static bool was_reset_by(uint32_t expected)
 {
 #ifdef CONFIG_HWINFO
     uint32_t cause = 0;
 
-    return hwinfo_get_reset_cause(&cause) == 0 && (cause & RESET_WATCHDOG) != 0;
+    return hwinfo_get_reset_cause(&cause) == 0 && (cause & expected) != 0;
 #else
+    ARG_UNUSED(expected);
     return false;
 #endif
 }
@@ -46,13 +46,17 @@ void crash_boot(struct crash_info *info)
             info->pc = record.pc;
             info->cause = record.cause;
         }
-        else if (was_watchdog_reset()) {
+        else if (was_reset_by(RESET_WATCHDOG)) { /* not by the user in the middle of a call */
             info->kind = CRASH_HANG;
         }
         if (info->kind != CRASH_NONE && record.running >= 1
             && record.running <= RUNTIME_MAX_FUNCS) {
             memcpy(info->name, record.names[record.running - 1], sizeof(info->name) - 1);
         }
+    }
+
+    if (info->kind == CRASH_NONE && was_reset_by(RESET_BROWNOUT)) {
+        info->kind = CRASH_BROWNOUT;
     }
 
     memset(&record, 0, sizeof(record));

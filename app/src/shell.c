@@ -39,7 +39,9 @@ static const struct allowed {
     { "notify", "INPUT -gt N",
         "permanent: tell the user each time INPUT gets above N, or below N with -lt", true },
     { "load", "<<EOF", "run the assembly program in the next lines, up to EOF: once, or permanently if it has .period", true },
-    { "kill", "NAME", "stop and remove a rule or function", true },
+    { "kill", "NAME", "stop and remove a rule or function, also if it is saved", true },
+    { "save", "NAME", "start a rule or function again after every restart of the board. Without this it is lost then. "
+        "NAME is the one after \"ok: function\", for rule and blink PIN_rule", true },
     { "remember", "[NAME TEXT]", "only if the user asks: remember TEXT for later conversations, in one line. "
         "Replaces what has the same NAME. Without arguments: show everything", true },
     { "forget", "NAME", "the opposite of remember", true },

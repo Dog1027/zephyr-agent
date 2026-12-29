@@ -65,4 +65,5 @@ program before agreeing to it. Protect dangerous hardware with hardware.
   functions as well.
 * A function that fails 3 times in a row is stopped and its pins are switched off. The others go on.
 * After a crash or a hang (watchdog, about 1 s) the board restarts and says which function it was.
-* Functions are only in RAM: **after a restart, none are loaded**.
+* Functions run from RAM. `save NAME` stores the source, without comments and at most 2 KB, and it is checked and
+  assembled again at every boot. The machine code is never stored.

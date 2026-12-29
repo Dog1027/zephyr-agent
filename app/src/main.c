@@ -16,6 +16,7 @@
 #include "memory_store.h"
 #include "menu.h"
 #include "runtime.h"
+#include "saved.h"
 #include "selftest.h"
 
 int main(void)
@@ -58,12 +59,20 @@ int main(void)
     if (ret != 0) {
         printk("Cannot read the settings (error %d)\n", ret);
     }
-    if (crash.kind != CRASH_NONE) {
-        printk("Restarted after a %s (%s, pc 0x%08x, cause %u). All functions were removed\n",
+    if (crash.kind == CRASH_BROWNOUT) {
+        printk("Restarted because the supply voltage was too low\n");
+    }
+    else if (crash.kind != CRASH_NONE) {
+        printk("Restarted after a %s (%s, pc 0x%08x, cause %u).\n",
             crash.kind == CRASH_FAULT ? "fault" : "hang",
             crash.name[0] != '\0' ? crash.name : "the firmware itself", (unsigned int)crash.pc,
             (unsigned int)crash.cause);
     }
+
+    /* Not again what may have caused the restart, or it would never end. By now the inputs are
+     * read as well.
+     */
+    saved_restore(crash.kind == CRASH_BROWNOUT || crash.name[0] != '\0');
 
     while (true) {
         if (console_read_line("> ", line, sizeof(line), false) <= 0) {

@@ -4,6 +4,7 @@
 #include "commands.h"
 #include "console.h"
 #include "runtime.h"
+#include "saved.h"
 
 static struct fasm as;
 
@@ -97,8 +98,12 @@ int command_load(const struct shell *sh, const char *source, size_t len, bool as
     if (once) {
         return print_result(sh, &result);
     }
+    saved_keep(as.name, source, len, ask);
     shell_print(sh, "ok: function %s is running every %u ms%s", as.name, (unsigned int)as.period_ms,
         note);
+    /* LLMs forget this part of a request once the function runs */
+    shell_print(sh, "%s. If the user wants it to survive a restart, run: save %s",
+        saved_state(as.name) == SAVED_NO ? "Not saved" : "Only an older version is saved", as.name);
     return 0;
 }
 
@@ -129,15 +134,93 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
     return command_load(sh, start, (size_t)(last - start), true, "");
 }
 
+static int no_function(const struct shell *sh, const char *name)
+{
+    struct runtime_info info;
+    size_t n = 0;
+
+    shell_fprintf(sh, SHELL_NORMAL, "error: there is no function '%s'", name);
+    for (size_t i = 0; i < RUNTIME_MAX_FUNCS; i++) {
+        if (runtime_get(i, &info)) {
+            shell_fprintf(sh, SHELL_NORMAL, "%s %s", n++ == 0 ? ", only:" : "", info.name);
+        }
+    }
+    shell_print(sh, "");
+    return -ENOENT;
+}
+
 static int cmd_kill(const struct shell *sh, size_t argc, char **argv)
 {
-    if (runtime_remove(argv[1]) != RUNTIME_OK) {
-        shell_print(sh, "error: there is no function '%s'", argv[1]);
-        return -ENOENT;
+    const char *name = argv[1];
+    bool loaded = runtime_remove(name) == RUNTIME_OK;
+    int ret = saved_remove(name);
+
+    if (ret != 0 && ret != -ENOENT) {
+        shell_print(sh, "error: cannot write to the flash (%d), so %s will start again after a restart", ret, name);
+        return ret;
     }
-    shell_print(sh, "ok: %s removed, its pins are off", argv[1]);
+    if (!loaded && ret == -ENOENT) {
+        return no_function(sh, name);
+    }
+    shell_print(sh, "ok: %s removed, its pins are off", name);
+    return 0;
+}
+
+/* Nobody is asked when it starts at boot, so ask now if starting it needs a yes */
+static bool user_agrees_to_save(const struct shell *sh, const struct runtime_info *info)
+{
+    bool ask = saved_is_custom(info->name);
+
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        ask |= pins[i].confirm && (info->gpio_used & BIT(pins[i].gpio)) != 0;
+    }
+    if (!ask) {
+        return true;
+    }
+    printk("%s will start at every boot without asking. ", info->name);
+    if (!console_confirm("Save it?")) {
+        shell_print(sh, "The user refused.");
+        return false;
+    }
+    return true;
+}
+
+static int cmd_save(const struct shell *sh, size_t argc, char **argv)
+{
+    struct runtime_info info;
+    int ret;
+
+    if (!runtime_find(argv[1], &info)) {
+        return no_function(sh, argv[1]);
+    }
+    if (info.disabled) {
+        shell_print(sh, "error: %s was stopped after failures, so it is not saved", info.name);
+        return -EPERM;
+    }
+    if (!saved_fits(info.name)) {
+        shell_print(sh, "error: the program is too long to be saved, make it shorter");
+        return -E2BIG;
+    }
+    if (saved_state(info.name) != SAVED_YES) {
+        if (!user_agrees_to_save(sh, &info)) {
+            return -ECANCELED;
+        }
+        ret = saved_save(info.name);
+        if (ret == -ENOSPC) {
+            shell_print(sh, "error: there are already %d saved functions, see status. Remove one with kill",
+                RUNTIME_MAX_FUNCS);
+        }
+        else if (ret != 0) {
+            shell_print(sh, "error: cannot write to the flash (%d)", ret);
+        }
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    shell_print(sh, "ok: %s is saved, it starts again after every restart", info.name);
     return 0;
 }
 
 SHELL_CMD_ARG_REGISTER(load, NULL, "loads a function", cmd_load, 1, 1);
 SHELL_CMD_ARG_REGISTER(kill, NULL, "removes a function", cmd_kill, 2, 0);
+SHELL_CMD_ARG_REGISTER(save, NULL, "starts a function at boot", cmd_save, 2, 0);

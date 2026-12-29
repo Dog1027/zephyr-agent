@@ -25,7 +25,7 @@ must be 32-bit RISC-V, unless you add an instruction set. If something is missin
 * Lost connections and temporary server errors are retried 3 times. Commands run only after a complete answer,
   so a retry never repeats an action.
 * The conversation has 20 KB; the oldest turns are dropped.
-* HTTPS on the board would need an estimated 40–50 KB of RAM, of which about 60 KB are free. A proxy saves this
+* HTTPS on the board would need an estimated 40–50 KB of RAM, of which about 50 KB are free. A proxy saves this
   and keeps the API key off the board. Open it only to the local network and set a spending limit.
 
 ## Rating an LLM

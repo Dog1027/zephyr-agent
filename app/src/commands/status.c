@@ -2,6 +2,7 @@
 #include "commands.h"
 #include "inputs.h"
 #include "runtime.h"
+#include "saved.h"
 
 static void print_function(const struct shell *sh, const struct runtime_info *info)
 {
@@ -10,6 +11,16 @@ static void print_function(const struct shell *sh, const struct runtime_info *in
         (unsigned int)info->runs, (unsigned int)info->fails);
     if (info->last_fail != 0) {
         shell_fprintf(sh, SHELL_NORMAL, ", last failure code %d", (int)info->last_fail);
+    }
+    switch (saved_state(info->name)) {
+    case SAVED_YES:
+        shell_fprintf(sh, SHELL_NORMAL, ", saved");
+        break;
+    case SAVED_OLDER:
+        shell_fprintf(sh, SHELL_NORMAL, ", an older version is saved");
+        break;
+    default:
+        break;
     }
     shell_print(sh, "");
 }
@@ -42,6 +53,13 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
     }
     if (functions == 0) {
         shell_print(sh, "no functions loaded");
+    }
+    for (size_t i = 0; i < RUNTIME_MAX_FUNCS; i++) {
+        const char *name = saved_name(i);
+
+        if (name != NULL && !runtime_find(name, &info)) {
+            shell_print(sh, "saved function %s: not loaded", name);
+        }
     }
     return 0;
 }

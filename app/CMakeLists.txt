@@ -47,6 +47,7 @@ target_sources(app PRIVATE
   src/names.c
   src/prompt.c
   src/runtime.c
+  src/saved.c
   src/shell.c
 )
 

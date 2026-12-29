@@ -13,6 +13,7 @@ struct crash_info {
         CRASH_NONE,
         CRASH_FAULT, /* CPU exception or kernel error */
         CRASH_HANG, /* watchdog reset while a function was running */
+        CRASH_BROWNOUT, /* the supply voltage was too low */
     } kind;
     char name[FASM_MAX_NAME + 1]; /* empty: not inside a function */
     uint32_t pc;

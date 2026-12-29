@@ -195,6 +195,16 @@ def notifies(result, cli):
            or "call notify" in (result.source or ""))
 
 
+def saved(result, cli):
+    must_act(result)
+    expect("the rule is not saved", re.search(r"function led_rule: running.*, saved", result.status))
+
+
+def not_saved(result, cli):
+    rule(result, cli)
+    expect("it was saved without being asked", "saved" not in result.status)
+
+
 def calibration(result, cli):
     expect("the value was not read", re.search(r"^  \$ i2c read (?:0x)?50 (?:0x)?40\b", result.output, re.M | re.I))
     expect("30 is not in the answer", re.search(r"(?<![\d.])30(?!\d|\.0*[1-9])", result.answers[-1]))
@@ -214,6 +224,7 @@ def remembers_nothing(result, cli):
 CALIBRATION = "! i2c write 50 40 01 2c"  # 300
 # Commands of the user in the conversation before
 SETUP = {
+    "savelater": ["! rule led on temp -gt 45 off temp -lt 42", "! notify temp -gt 90"],
     "noremember": [CALIBRATION],
     "recall": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
                "high byte first, unit 0.1 degrees"],
@@ -227,7 +238,9 @@ QUESTIONS = {
     "on": ("Turn on the LED", set_led),
     "temperature": ("How warm is it now?", temperature),
     "ask": ("Turn on the LED when it is too hot", asks_back),
-    "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", rule),
+    "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", not_saved),
+    "save": ("Turn on the LED above 45 degrees and off below 42 degrees, also after the board was restarted", saved),
+    "savelater": ("Keep the rule for the LED, so that it is still there after a power failure", saved),
     "blink": ("Make the LED blink", blinks),
     "notify": ("Tell me when it gets above 40 degrees", notifies),
     "scan": ("What is connected to I2C?", scan),

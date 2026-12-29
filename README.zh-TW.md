@@ -10,6 +10,7 @@
 > 超過 65 度開燈，低於 60 度關
   $ rule led on temp -gt 65 off temp -lt 60
   ok: function led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
+  Not saved. If the user wants it to survive a restart, run: save led_rule
 設定好了，超過 65 度開燈，低於 60 度關燈。
 ```
 
@@ -77,7 +78,8 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | `i2c direct_read ADDR [COUNT]` | 不送暫存器，直接讀 |
 | `sleep SECONDS` | 等待，例如等量測完成，最多 60 秒 |
 | `load <<EOF` … `EOF` | 執行組語程式，**一定會先問使用者** |
-| `kill NAME` | 移除規則或函式 |
+| `save NAME` | 重開機後自動啟動規則或函式 |
+| `kill NAME` | 移除規則或函式，包含已保存的 |
 | `remember [NAME TEXT]`、`forget NAME` | 長期記憶；只輸入 `remember` 會列出全部 |
 | `help`、`man asm` | 指令清單、組語手冊 |
 
@@ -91,6 +93,17 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 
 `notify` 指令、組語的 `call notify`，以及因錯誤而停用的函式都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
 通知**不會**自動觸發 LLM。
+
+### 保存函式
+
+重開機後，只有保存過的規則與函式會自動啟動。可以自己保存，或叫 LLM 保留：
+
+```
+! save led_rule
+```
+
+LLM 寫的函式，以及使用 `confirm` 腳位的函式，保存時要使用者同意，因為開機時不會再問。
+若上次是因為函式當機、卡死，或電壓不足而重開機，這次就全部不啟動，並顯示原因。最多保存 8 個。
 
 ### 長期記憶
 
@@ -147,7 +160,7 @@ agent-pins {
 
 * **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
   要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
-* **重開機後不會載入任何函式與規則。** LLM 或 Wi-Fi 斷線時，它們仍會繼續執行。
+* **重開機後，沒有保存的規則與函式會消失。** LLM 或 Wi-Fi 斷線時，它們仍會繼續執行。
 * I2C 只以模擬的 EEPROM 測試過，還沒接過真的感測器。
 * 尚未完成：Flash 中的函式庫、由通知觸發 LLM、逐字顯示回答。
 
