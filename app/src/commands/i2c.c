@@ -13,6 +13,7 @@
 #ifdef BOARD_I2C
 
 #define MAX_BYTES 32
+#define MAX_DECIMAL 8 /* longer data is rarely numbers */
 
 static const struct device *const bus = DEVICE_DT_GET(BOARD_I2C);
 
@@ -90,6 +91,37 @@ static int cmd_scan(const struct shell *sh, size_t argc, char **argv)
     return 0;
 }
 
+static void print_number(const struct shell *sh, uint32_t value, uint32_t bits)
+{
+    shell_fprintf(sh, SHELL_NORMAL, " %u", (unsigned int)value);
+    if ((value >> (bits - 1)) != 0) {
+        shell_fprintf(sh, SHELL_NORMAL, " (signed %d)", (int)value - (1 << bits));
+    }
+}
+
+/* LLMs often make mistakes when they convert hexadecimal numbers. Only the LLM knows the order of
+ * the bytes and what belongs together.
+ */
+static void print_decimal(const struct shell *sh, const uint8_t *data, size_t n)
+{
+    shell_fprintf(sh, SHELL_NORMAL, "decimal:");
+    if (n == 2) {
+        print_number(sh, (uint32_t)data[0] << 8 | data[1], 16);
+        shell_fprintf(sh, SHELL_NORMAL, " if the high byte is first,");
+        print_number(sh, (uint32_t)data[1] << 8 | data[0], 16);
+        shell_fprintf(sh, SHELL_NORMAL, " if the low byte is first");
+    }
+    else if (n == 1) {
+        print_number(sh, data[0], 8);
+    }
+    else {
+        for (size_t i = 0; i < n; i++) {
+            shell_fprintf(sh, SHELL_NORMAL, " %u", data[i]);
+        }
+    }
+    shell_print(sh, "");
+}
+
 /* Sends reg first, unless reg_len is 0. count is NULL for one byte. */
 static int read(const struct shell *sh, uint32_t address, const uint8_t *reg, size_t reg_len,
     const char *count)
@@ -110,6 +142,9 @@ static int read(const struct shell *sh, uint32_t address, const uint8_t *reg, si
         shell_fprintf(sh, SHELL_NORMAL, "%s%02x", i > 0 ? " " : "", data[i]);
     }
     shell_print(sh, "");
+    if (n <= MAX_DECIMAL) {
+        print_decimal(sh, data, n);
+    }
     return 0;
 }
 

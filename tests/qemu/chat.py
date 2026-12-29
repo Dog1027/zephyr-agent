@@ -297,7 +297,9 @@ def test(b):
         "i2c write 50 4 92 34 56\nsleep 0.1\ni2c read 50 4 3", "i2c write 0x50 0x05\ni2c direct_read 50 2\ni2c read 50 6"),
         reply("好")])
     assert outputs(req[1]) == ["1 device found: 50"], req[1]
-    assert outputs(req[2]) == ["ok\nok\n92 34 56", "ok\n34 56\n56"], req[2]
+    assert outputs(req[2]) == [
+        "ok\nok\n92 34 56\ndecimal: 146 52 86", "ok\n34 56\ndecimal: 13398 if the high byte is first, "
+        "22068 if the low byte is first\n56\ndecimal: 86"], req[2]
     # It may not be ready yet, so the same command may be tried again
     absent = call("i2c read 51 0 1")
     out, req = b.say("讀", [absent, absent, absent, reply("好"), reply("好")])
@@ -315,6 +317,14 @@ def test(b):
     b.say("! i2c write 50 4 " + "0 " * 32)  # the longest one
     out, req = b.say("寫", [call(load(EEPROM)), reply("好")], ["y"])
     assert outputs(req[1]) == [f"ok: eeprom ran once, result: s0=0 s1={0x923456} s2={0x3456} s3=-1 s4=-1 s5=-1"], req[1]
+    b.say("! i2c write 50 40 01 2c ff fe 85")
+    for args, expected in {
+            "40 2": "01 2c\ndecimal: 300 if the high byte is first, 11265 if the low byte is first",
+            "42 2": "ff fe\ndecimal: 65534 (signed -2) if the high byte is first, 65279 (signed -257) if the low byte is first",
+            "44": "85\ndecimal: 133 (signed -123)", "41": "2c\ndecimal: 44",
+            "40 3": "01 2c ff\ndecimal: 1 44 255"}.items():
+        assert b.say(f"! i2c read 50 {args}")[0].endswith("\n" + expected), (args, expected)
+    assert "decimal" not in b.say("! i2c read 50 40 9")[0]
     yield "I2C"
 
     start = time.time()
