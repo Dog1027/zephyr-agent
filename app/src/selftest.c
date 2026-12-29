@@ -251,6 +251,42 @@ static void test_loops(void)
     runtime_stop("busy");
 }
 
+#if defined(BOARD_ANALOG) && !defined(CONFIG_ADC_EMUL)
+#include <zephyr/drivers/gpio.h>
+
+/* The first analog input, on its GPIO: the internal resistors change its voltage */
+static int32_t measure(gpio_flags_t pull)
+{
+    static const struct device *const port = DEVICE_DT_GET(DT_NODELABEL(gpio0));
+    int32_t mv = -1;
+
+    gpio_pin_configure(port, 0, GPIO_INPUT | pull);
+    k_msleep(5);
+    mv = board_sample_analog(0);
+    printk("  analog input: %d mV\n", (int)mv);
+    return mv;
+}
+
+static void test_analog(void)
+{
+    int32_t high = measure(GPIO_PULL_UP), low = measure(GPIO_PULL_DOWN);
+    int us;
+
+    check("analog input at GPIO0 (nothing may be connected)", low >= 0 && low < 300 && high > 2500 && high < 3600);
+    gpio_pin_configure(DEVICE_DT_GET(DT_NODELABEL(gpio0)), 0, GPIO_DISCONNECTED);
+    /* s1: the highest of 1000 samples */
+    us = run(HEAD("samples") "li t0, 1000\nli t2, 0\ncall time_us\nmv t1, a0\nagain:\nli a0, 0\ncall adc_read\n"
+                             "ble a0, t2, less\nmv t2, a0\nless:\naddi t0, t0, -1\nbnez t0, again\ncall time_us\n"
+                             "sub t1, a0, t1\nsw t1, ctx.s0\nsw t2, ctx.s1\nret\n");
+    printk("  1000 times adc_read: %d us\n", us);
+    check("1000 times adc_read", us > 0 && us < 100000);
+}
+#else
+static void test_analog(void)
+{
+}
+#endif
+
 static void test_reject(void)
 {
     uint32_t runs;
@@ -438,6 +474,7 @@ void selftest_run(const struct crash_info *crash)
         test_calls();
         test_shared_values();
         test_loops();
+    test_analog();
         test_run();
         test_reject();
         test_replace();

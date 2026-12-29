@@ -8,6 +8,7 @@
 #define PORT_NAME "ESP32-C3"
 
 #define PORT_GPIO_USABLE(n) ((n) < 22)
+#define PORT_ADC_GPIO(ch)   (ch)
 #define PORT_EXEC_ADDR(ptr) ((uintptr_t)(ptr))
 #define PORT_RETAINED       __noinit
 

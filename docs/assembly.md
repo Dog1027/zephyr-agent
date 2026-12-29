@@ -53,6 +53,7 @@ cool:
 | `i2c_direct_read` | device, bytes to skip, 1–3 bytes | as `i2c_read`, without sending a register |
 | `delay_us` | microseconds | |
 | `pulse_us` | pin, 1 or 0, longest wait in µs | how long the next pulse is on (1) or off (0) in µs; -1 if there is none |
+| `adc_read` | GPIO number of an analog input | its voltage right now in mV, -1 if there is no such input |
 | `time_us` | | time in microseconds, for differences |
 
 For 16-bit commands, use the high byte as the register and the low byte as the value: `0x2400` is

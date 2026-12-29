@@ -55,6 +55,8 @@ SCENARIOS = {
               at("2026-12-31 05:59:59"), 0.2, "on", 1.3, "off"],
     "clock and a pin": ["rule x when clock -ge 18:00 and button on do pin led on; sleep 1; pin led off", ZONE, "/sim button on", at("2026-12-30 17:00:00"),
                         0.3, "off", at("2026-12-30 18:30:00"), 0.3, "on"],
+    "analog": ["rule x when analog0 -gt 2000 do pin led on else when analog0 -lt 1500 do pin led off", "/sim analog0 1000", 0.4, "off",
+               "/sim analog0 2100", 0.4, "on", "/sim analog0 1700", 0.4, "on", "/sim analog0 1400", 0.4, "off"],
     "toggle": ["rule x when button do pin led toggle", "off", "/sim button on", 0.1, "on", 0.3, "on", "/sim button off", 0.1, "on",
                "/sim button on", 0.1, "off", "/sim button off", 0.1, "off"],
     "two rules for one pin": ["rule x when button do pin led on", "! rule y when temp -gt 40 do pin led off", "/sim button on", 0.1, "on",
@@ -66,7 +68,7 @@ SETUP = {"a value that gets lost": ["! input level pin_get button"]}
 
 ERRORS = {
     "rule x when": "there is no input ''", "rule x when temp": "after temp, '' must be -gt", "rule x when temp do pin led on": "after temp, 'do' must be -gt", "rule x when temp -gt": "'' must be a whole number",
-    "rule x when temp -gt 4x do pin led on": "'4x' must be a whole number", "rule x when hum -gt 4 do pin led on": "there is no input 'hum', only temp clock led",
+    "rule x when temp -gt 4x do pin led on": "'4x' must be a whole number", "rule x when hum -gt 4 do pin led on": "there is no input 'hum', only temp analog0 clock led",
     "rule x when temp -gt 4 pin led on": "'pin' comes where do", "rule x when temp -gt 4 for x do pin led on": "'x' must be a time for for",
     "rule x when temp -gt 4 do pin lamp on": "there is no pin 'lamp'", "rule x when temp -gt 4 do pin button on": "button is an input",
     "rule x when temp -gt 4 do pin led maybe": "'maybe' must be on, off, toggle or blink", "rule x when temp -gt 4 do pin led blink 5": "at least 20",
@@ -82,6 +84,7 @@ ERRORS = {
     "rule x": "After it comes when CONDITION", "rule a.b every 1 do pin led on": "may only have letters", "rule " + "x" * 32 + " every 1 do pin led on": "1 to 31",
     "rule x at": "'' must be a time of the day", "rule x at 7 do pin led on": "'7' must be a time", "rule x at 24:00 do pin led on": "'24:00' must be",
     "rule x at 07:00,08:00 once do pin led on": "once needs a single time", "rule x at 07:00 foo do pin led on": "'foo' comes where do", "rule x at 07:00 1:00 2:00 3:00 4:00 do pin led on": "more than 4 times",
+    "rule x every 1 do when temp -gt 30 do pin led on": "a rule with when is checked all the time",
     "rule x every 1 do call": "call needs the name", "rule x every 1 do call nope": "there is no 'nope' to call", "rule x every 1 do call i2c_read 1": "needs 3 numbers",
     "rule x every 1 do call i2c_read a 1 2": "'a' is not a number", "rule x every 1 do call pin_get led; call pin_get led; call pin_get led": "more than 2 call",
 }

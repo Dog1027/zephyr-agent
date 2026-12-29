@@ -1,0 +1,23 @@
+description: |
+  Analog inputs. Each child node is one; the node name is the name of the value in
+  conditions, in programs (ctx.<name>) and in the chat. The value is in millivolts.
+
+compatible: "agent,analog"
+
+child-binding:
+  description: One analog input
+
+  properties:
+    io-channels:
+      type: phandle-array
+      required: true
+      description: |
+        The ADC and its channel, which needs a channel@N node in the ADC. The GPIO
+        of the channel must not be an agent pin as well.
+
+    description:
+      type: string
+      required: true
+      description: |
+        For the LLM, in a few English words: the pin, what is connected, and what the
+        voltage means

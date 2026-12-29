@@ -1,4 +1,5 @@
 /* Simulated pins and I2C for the tests: see app/src/port/sim */
+#include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 
 / {
@@ -32,6 +33,24 @@
         status = "okay";
     };
 
+    adc0: adc {
+        compatible = "zephyr,adc-emul";
+        nchannels = <1>;
+        ref-internal-mv = <1100>;
+        #io-channel-cells = <1>;
+        status = "okay";
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        channel@0 {
+            reg = <0>;
+            zephyr,gain = "ADC_GAIN_1_4";
+            zephyr,reference = "ADC_REF_INTERNAL";
+            zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+            zephyr,resolution = <12>;
+        };
+    };
+
     agent-pins {
         compatible = "agent,pins";
 
@@ -50,6 +69,16 @@
             gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
             description = "Push button, on while it is pressed";
             input;
+        };
+    };
+
+    /* Voltages that the LLM may use, see dts/bindings/agent,analog.yaml. Never more than 3.3 V! */
+    agent-analog {
+        compatible = "agent,analog";
+
+        analog0 {
+            io-channels = <&adc0 0>;
+            description = "voltage at pin D0 (GPIO0) in mV, 0 to 3300, only useful if something is connected";
         };
     };
 };

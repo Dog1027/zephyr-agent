@@ -8,6 +8,7 @@
 
 /* GPIO12-13 are USB, GPIO24-30 are the flash */
 #define PORT_GPIO_USABLE(n) ((n) < 12 || ((n) > 13 && (n) < 24))
+#define PORT_ADC_GPIO(ch)   (ch)
 
 /* Code and data use the same address. Zephyr's memory protection covers it, but only for data
  * accesses: see PMP_NO_LOCK_GLOBAL.

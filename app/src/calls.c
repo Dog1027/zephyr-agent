@@ -50,6 +50,15 @@ static int32_t call_delay_us(const int32_t *a)
     return 0;
 }
 
+#ifdef BOARD_ANALOG
+static int32_t call_adc_read(const int32_t *a)
+{
+    int32_t mv = a[0] >= 0 && a[0] < 32 ? board_sample_analog((uint8_t)a[0]) : -1;
+
+    return MAX(mv, -1);
+}
+#endif
+
 static int32_t call_time_us(const int32_t *a)
 {
     ARG_UNUSED(a);

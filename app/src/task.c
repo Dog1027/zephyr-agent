@@ -361,6 +361,10 @@ static bool actions(struct parser *ps, size_t branch)
                 return false;
             }
         }
+        else if (is(ps, "when")) {
+            return fail(ps, "a rule with when is checked all the time, so do not use '%s' after do: rule NAME when CONDITION "
+                            "[for SECONDS] do ACTIONS [else ACTIONS]", ps->word);
+        }
         else {
             return fail(ps, "'%s' is not possible here. The actions are pin PIN on|off|toggle, pin PIN blink MS, sleep "
                             "SECONDS, notify TEXT and call PROGRAM, separated by ;", ps->word);

@@ -129,7 +129,7 @@ static void debug(const char *arg)
 }
 
 #ifdef CONFIG_GPIO_EMUL
-/* For the tests in QEMU: "button on", "temp 45", "time 1767081595" */
+/* For the tests in QEMU: "button on", "temp 45", "analog0 1500", "time 1767081595" */
 static void simulate(const char *arg)
 {
     char name[24];
@@ -142,6 +142,9 @@ static void simulate(const char *arg)
     if (strcmp(name, "time") == 0) {
         clock_set(strtoll(arg + strlen(name), NULL, 10));
     }
+#ifdef CONFIG_ADC_EMUL
+    board_simulate_analog(name, (int32_t)strtol(arg + strlen(name), NULL, 10));
+#endif
     pin = names_find_pin(name);
     if (pin != NULL) {
         board_simulate_input(pin->gpio, strstr(arg, " on") != NULL);
@@ -167,7 +170,7 @@ static const struct {
     { "/debug", "on|raw|off  show what goes to and comes from the LLM, raw: as JSON", debug },
     { "/help", "           this help", help },
 #ifdef CONFIG_GPIO_EMUL
-    { "/sim", "PIN on|off, temp N   simulate an input", simulate },
+    { "/sim", "PIN on|off, temp N, analog0 N   simulate an input", simulate },
 #endif
 };
 

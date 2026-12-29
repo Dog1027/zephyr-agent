@@ -3,7 +3,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
 
-#define PERIOD K_SECONDS(1)
+#define PERIOD K_MSEC(100)
 
 #define INPUT(_name, _unit, _description, _read) { #_name, _unit, _description, _read },
 const struct input inputs[NUM_INPUTS] = { INPUTS(INPUT) };

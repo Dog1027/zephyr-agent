@@ -30,6 +30,15 @@
 #define CALLS_I2C(X)
 #endif
 
+#ifdef BOARD_ANALOG
+#define CALLS_ANALOG(X)                                                                           \
+    X(adc_read, 1, 0,                                                                             \
+        "for signals that change fast: a0 = GPIO number of an analog input; result: its voltage " \
+        "right now in mV, or -1")
+#else
+#define CALLS_ANALOG(X)
+#endif
+
 /* X(name, number of arguments, flags, help). Up to 7 arguments, in a0, a1, ... */
 #define CALLS(X)                                                                                  \
     X(pin_set, 2, FASM_CALL_USES_PIN | FASM_CALL_NO_RESULT, "a0 = pin, a1 = 1 on or 0 off")       \
@@ -43,6 +52,7 @@
     X(delay_us, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                  \
         "waits: a0 = microseconds. A run may take 100 ms in all")                                 \
     X(time_us, 0, 0, "result: time in microseconds, to measure a duration as the difference of two")  \
+    CALLS_ANALOG(X)                                                                               \
     CALLS_I2C(X)
 
 #define CALL_INDEX(_name, _args, _flags, _help) CALL_##_name,

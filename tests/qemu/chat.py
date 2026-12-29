@@ -88,7 +88,7 @@ def test(b):
         assert line in body["messages"][0]["content"], line
     # The manual is only sent on request
     system = body["messages"][0]["content"]
-    assert "Inputs that are always there: temp (chip temperature, degrees Celsius), clock (time of the day, for example 18:30)." in system, system
+    assert "Inputs that are always there: temp (chip temperature, degrees Celsius), analog0 (voltage at pin D0 (GPIO0) in mV, 0 to 3300, only useful if something is connected), clock (time of the day, for example 18:30)." in system, system
     tool = body["tools"][0]["function"]
     assert tool["name"] == "shell" and tool["parameters"]["required"] == ["command"], tool
     assert "\nload <<EOF - " in tool["description"] and "\nman asm  - " in tool["description"], tool
@@ -176,6 +176,13 @@ def test(b):
     assert messages[1]["content"] == "(I ran this command myself)\n$ pin led on\nok: led is on", messages[1]
     yield "commands of the user"
 
+    # Analog inputs
+    b.say("/sim analog0 1234")
+    b.say("! sleep 0.3")
+    mv = int(re.search(r"analog0: (\d+) mV", b.say("/status")[0])[1])
+    now = int(re.search(r"adc_read returned (\d+)", b.say("! call adc_read 0")[0])[1])
+    assert abs(mv - 1234) < 5 and abs(now - 1234) < 5, (mv, now)
+    assert "adc_read returned -1" in b.say("! call adc_read 1")[0]
     # Input pins: read by rules and programs, but never switched. More about rules in rules.py
     assert "pin button (GPIO9): off" in b.say("/status")[0]
     assert "error: button is an input and cannot be switched. It is off now" in b.say("! pin button on")[0]
@@ -362,7 +369,7 @@ def test(b):
     b.say("! i2c write 50 20 41")
     out, req = b.say("fan", [call("man asm"), call(fan), call(load(sensor) + f"\ncall sensor\nrule read every 100ms do call sensor\n{fan}\nsleep 0.5\nstatus"),
                              reply("fine")], ["y"])
-    assert "no input 'humidity', only temp clock led water_pump button. Others are provided with the command input" in outputs(req[2])[0], req[2]
+    assert "no input 'humidity', only temp analog0 clock led water_pump button. Others are provided with the command input" in outputs(req[2])[0], req[2]
     out = outputs(req[3])[0]
     assert "ok: sensor returned s0=0 humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write 50 20 50")

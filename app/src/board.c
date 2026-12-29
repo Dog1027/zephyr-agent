@@ -16,6 +16,8 @@
 #define SPEC(node) GPIO_DT_SPEC_GET(node, gpios),
 static const struct gpio_dt_spec specs[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, SPEC) };
 
+static int init_analog(void);
+
 static const struct gpio_dt_spec *find_spec(uint8_t gpio, bool output)
 {
     for (size_t i = 0; i < NUM_PINS; i++) {
@@ -37,7 +39,7 @@ int board_init(void)
             return ret;
         }
     }
-    return 0;
+    return init_analog();
 }
 
 void board_pin_set(uint8_t gpio, bool on)
@@ -76,6 +78,99 @@ void board_simulate_input(uint8_t gpio, bool on)
         gpio_emul_input_set_dt(spec, on != ((spec->dt_flags & GPIO_ACTIVE_LOW) != 0));
     }
 }
+#endif
+
+/* --- Analog inputs --- */
+
+#ifdef BOARD_ANALOG
+#include <zephyr/drivers/adc.h>
+
+#define NUM_SAMPLES 16
+
+#define CHECK_ANALOG(node)                                                                        \
+    BUILD_ASSERT((PINS_MASK & BIT(PORT_ADC_GPIO(DT_IO_CHANNELS_INPUT(node)))) == 0,               \
+        "agent-analog: this GPIO is an agent pin as well");
+DT_FOREACH_CHILD(BOARD_ANALOG, CHECK_ANALOG)
+
+#define ANALOG_SPEC(node) ADC_DT_SPEC_GET(node),
+static const struct adc_dt_spec analog[] = { DT_FOREACH_CHILD(BOARD_ANALOG, ANALOG_SPEC) };
+
+static int init_analog(void)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(analog); i++) {
+        int ret = adc_is_ready_dt(&analog[i]) ? adc_channel_setup_dt(&analog[i]) : -ENODEV;
+
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    return 0;
+}
+
+static int read_analog(const struct adc_dt_spec *spec, size_t samples, int32_t *mv)
+{
+    uint32_t sum = 0;
+    uint16_t raw;
+    struct adc_sequence sequence = { .buffer = &raw, .buffer_size = sizeof(raw) };
+    int ret = adc_sequence_init_dt(spec, &sequence);
+
+    for (size_t i = 0; ret == 0 && i < samples; i++) {
+        ret = adc_read_dt(spec, &sequence);
+        sum += raw;
+    }
+    if (ret == 0) {
+        *mv = (int32_t)(sum / samples);
+        ret = adc_raw_to_millivolts_dt(spec, mv);
+    }
+    return ret;
+}
+
+#define DEFINE_ANALOG(node)                                                                       \
+    int BOARD_READ_ANALOG(node)(int32_t *mv)                                                      \
+    {                                                                                             \
+        return read_analog(&analog[DT_NODE_CHILD_IDX(node)], NUM_SAMPLES, mv);                    \
+    }
+DT_FOREACH_CHILD(BOARD_ANALOG, DEFINE_ANALOG)
+
+int32_t board_sample_analog(uint8_t gpio)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(analog); i++) {
+        if (PORT_ADC_GPIO(analog[i].channel_id) == gpio) {
+            int32_t mv = 0;
+            int ret = read_analog(&analog[i], 1, &mv);
+
+            return ret != 0 ? ret : mv;
+        }
+    }
+    return -ENOENT;
+}
+
+#ifdef CONFIG_ADC_EMUL
+#include <string.h>
+
+#include <zephyr/drivers/adc/adc_emul.h>
+
+bool board_simulate_analog(const char *name, int32_t mv)
+{
+#define ANALOG_NAME(node) STRINGIFY(DT_NODE_FULL_NAME_TOKEN(node)),
+    static const char *const names[] = { DT_FOREACH_CHILD(BOARD_ANALOG, ANALOG_NAME) };
+
+    for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+        if (strcmp(names[i], name) == 0) {
+            return adc_emul_const_value_set(analog[i].dev, analog[i].channel_id, (uint32_t)mv) == 0;
+        }
+    }
+    return false;
+}
+#endif
+
+#else
+
+static int init_analog(void)
+{
+    return 0;
+}
+
 #endif
 
 /* --- Temperature --- */

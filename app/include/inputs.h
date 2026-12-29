@@ -1,7 +1,7 @@
 /* Values that the firmware reads regularly, for functions (ctx.<name>), rules and the LLM.
  *
  * To add one, write a function that reads it and add a line to INPUTS; everything else,
- * including what the LLM is told, follows from that.
+ * including what the LLM is told, follows from that. The analog inputs come from the devicetree.
  */
 #ifndef INPUTS_H
 #define INPUTS_H
@@ -13,7 +13,18 @@
 #include "board.h"
 
 /* X(name, unit, description, read function). Whole numbers only: scale smaller units. */
-#define INPUTS(X) X(temp, "C", "chip temperature, degrees Celsius", board_read_temp)
+#define INPUTS(X)                                                                                 \
+    X(temp, "C", "chip temperature, degrees Celsius", board_read_temp)                            \
+    INPUTS_ANALOG(X)
+
+#ifdef BOARD_ANALOG
+#define INPUTS_ANALOG(X) DT_FOREACH_CHILD_VARGS(BOARD_ANALOG, INPUT_ANALOG, X)
+#define INPUT_ANALOG(node, X)                                                                     \
+    INPUT_EXPAND(X, DT_NODE_FULL_NAME_TOKEN(node), "mV", DT_PROP(node, description), BOARD_READ_ANALOG(node))
+#define INPUT_EXPAND(X, ...) X(__VA_ARGS__)
+#else
+#define INPUTS_ANALOG(X)
+#endif
 
 #define INPUT_INDEX(_name, _unit, _description, _read) INPUT_##_name,
 enum { INPUTS(INPUT_INDEX) NUM_INPUTS };
@@ -26,7 +37,7 @@ struct input {
 };
 extern const struct input inputs[NUM_INPUTS];
 
-/* Starts reading, once per second */
+/* Starts reading, 10 times per second */
 void inputs_start(void);
 
 /* The last value; false if the last attempt to read it failed */

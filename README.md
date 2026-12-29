@@ -17,10 +17,10 @@ Done. The LED turns on after 10 seconds above 40 °C, and off below 35 °C.
 
 Runs on Zephyr RTOS. The LLM is told to answer in the language of the user. Tested boards:
 
-| `chip` | Zephyr board | `led` | `button` (BOOT) | I2C SDA, SCL | Not usable |
-| --- | --- | --- | --- | --- | --- |
-| `esp32c6` (default) | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO22, GPIO23 | GPIO12–13, 24–30 |
-| `esp32c3` | `esp32c3_devkitc/esp32c3`, also for modules with an LED on GPIO8 | GPIO8 | GPIO9 | GPIO1, GPIO3 | GPIO12–19 |
+| `chip` | Zephyr board | `led` | `button` (BOOT) | `analog0` | I2C SDA, SCL | Not usable |
+| --- | --- | --- | --- | --- | --- | --- |
+| `esp32c6` (default) | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO0 (D0) | GPIO22, GPIO23 | GPIO12–13, 24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`, also for modules with an LED on GPIO8 | GPIO8 | GPIO9 | GPIO0 | GPIO1, GPIO3 | GPIO12–19 |
 
 ## Quick start
 
@@ -135,14 +135,17 @@ rule dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led of
 * **`at`** runs every day, on the given days, or `once`. `clock` is the time of the day in conditions. Both wait until the
   time is known: the board gets it over Wi-Fi (`pool.ntp.org`), and you set the time zone once with `/timezone +8`. There
   is no daylight saving time. Times that pass while the board is off are skipped.
-* Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but `temp` and the
-  values of `input` are only read once per second.
+* Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but `temp` and
+  analog inputs are only read every 100 ms, and the values of `input` once per second.
 * **Several rules may use the same pin: the last action counts.** The same name replaces a rule.
 * `rm` deletes a rule and switches its pins off. A rule with `after` or `once` ends by itself and cannot be saved.
 
 ### Sensor values
 
-The chip temperature `temp` is always an input. `input` adds others. The board then reads the value every second:
+The chip temperature `temp` in °C and the voltage `analog0` in mV are always there, for example for a light or soil
+moisture sensor: `rule dark when analog0 -gt 2000 do pin led on`. **Never connect more than 3.3 V.**
+
+`input` adds values of I2C devices. The board then reads them every second:
 
 ```
 ! input humidity i2c_read 0x50 0x20 1
@@ -210,6 +213,22 @@ agent-pins {
 All outputs are off at boot. An input is 1 while it is on, otherwise 0, in conditions and programs; conditions
 check it every 10 ms. By default, only the LED and the button are available. The pins that cannot be used are for
 flash and USB.
+
+**Analog inputs** are in the same file, in millivolts from 0 to about 3300:
+
+```dts
+agent-analog {
+    compatible = "agent,analog";
+
+    light {
+        io-channels = <&adc0 1>;                /* also needs channel@1 in &adc0 */
+        description = "light sensor at pin D1 (GPIO1) in mV, higher when it is dark";
+    };
+};
+```
+
+On both chips, channel N is GPIO N. Possible are GPIO0–6 on the ESP32-C6 (D0–D2 are free on the XIAO, GPIO3 is for its antenna) and GPIO0–4 on the
+ESP32-C3, except the I2C pins. The value is the average of 16 samples; `call adc_read` takes a single one in about 33 µs.
 
 **I2C**: 100 kHz, 3.3 V, on the pins in the table above. The bus is chosen in the same file. The internal pull-ups are only enough
 for short wires.

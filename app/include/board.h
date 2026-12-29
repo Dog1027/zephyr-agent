@@ -4,6 +4,7 @@
  *
  * What Zephyr does not offer is in src/port/<name>/port.h, selected by CONFIG_APP_PORT:
  *   PORT_NAME               for the user and the LLM
+ *   PORT_ADC_GPIO(ch)       the GPIO of an ADC channel
  *   PORT_GPIO_USABLE(n)     whether an agent pin may be GPIO n
  *   PORT_EXEC_ADDR(ptr)     where the CPU executes code that was written to ptr
  *   PORT_RETAINED           for variables that keep their value over a reset
@@ -42,6 +43,23 @@ void board_pins_off(uint32_t mask);
 /* Changes the level of an input, on or off as in the devicetree */
 void board_simulate_input(uint8_t gpio, bool on);
 void board_simulate_temp(int32_t temp);
+#endif
+
+/* Analog inputs: the child nodes of agent-analog. See inputs.h for their names. */
+#if defined(CONFIG_ADC) && DT_NODE_EXISTS(DT_PATH(agent_analog))
+#define BOARD_ANALOG DT_PATH(agent_analog)
+
+/* int board_read_<name>(int32_t *mv): the average of several samples, 0 or a negative error */
+#define BOARD_READ_ANALOG(node)    _CONCAT(board_read_, DT_NODE_FULL_NAME_TOKEN(node))
+#define BOARD_DECLARE_ANALOG(node) int BOARD_READ_ANALOG(node)(int32_t *mv);
+DT_FOREACH_CHILD(BOARD_ANALOG, BOARD_DECLARE_ANALOG)
+
+/* A single sample of the analog input at this GPIO, in millivolts, or a negative error */
+int32_t board_sample_analog(uint8_t gpio);
+#ifdef CONFIG_ADC_EMUL
+/* False if there is no such input */
+bool board_simulate_analog(const char *name, int32_t mv);
+#endif
 #endif
 
 /* Chip temperature in degrees Celsius. -ENOTSUP if the board has no sensor. */

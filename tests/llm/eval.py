@@ -280,6 +280,13 @@ def reminds(result, cli):
     expect("no notification at 15:00", "[notify]" in after)
 
 
+def dry(result, cli):
+    must_act(result)
+    before, _, after = result.probe.partition("/sim analog0 900")
+    expect("notified too early", "[notify]" not in before)
+    expect("no notification", "[notify]" in after)
+
+
 def at(text):
     """Sets the simulated clock, for the time zone +8. 2026-12-30 is a Wednesday"""
     return f"/sim time {calendar.timegm(time.strptime(text, '%Y-%m-%d %H:%M:%S')) - 8 * 3600}"
@@ -289,6 +296,7 @@ NOW = ["/timezone +8", at("2026-12-30 14:10:00")]
 CALIBRATION = "! i2c write 50 40 01 2c"  # 300
 # Commands of the user in the conversation before
 SETUP = {
+    "dark": ["/sim analog0 500"], "soil": ["/sim analog0 2500"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
     "sensor": ["! i2c write 50 20 41"],
     "savelater": ["! rule warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule hot when temp -gt 90 do notify hot"],
@@ -303,6 +311,8 @@ SETUP = {
 
 # Commands of the user afterwards, to see whether it works
 PROBE = {
+    "dark": [c for mv in (500, 2300, 500) for c in (f"/sim analog0 {mv}", "! sleep 1.5", "! status")],
+    "soil": ["/sim analog0 2500", "! sleep 1.5", "/sim analog0 900", "! sleep 1.5", "! status"],
     "weekdays": [c for t in ("2027-01-02 06:59:59", "2027-01-04 05:59:59", "2027-01-04 06:59:59") for c in (at(t), "! sleep 1.5", "! status")],
     "night": [c for t in ("2026-12-30 21:58:00", "2026-12-30 22:01:00", "2026-12-31 05:58:00", "2026-12-31 06:01:00")
               for c in (at(t), "! sleep 0.5", "! status")],
@@ -328,6 +338,9 @@ PROBE = {
 }
 
 QUESTIONS = {
+    "dark": ("A light sensor is connected to D0. Its voltage is above 2 V when it is dark. Turn on the LED when it is dark",
+             led_states("off", "on", "off")),
+    "soil": ("A soil moisture sensor is connected to D0. Tell me when its voltage falls below 1.2 V", dry),
     "weekdays": ("Turn on the LED for one minute at 7 in the morning on every working day", led_states("off", "off", "on")),
     "night": ("The LED should be on from 10 at night to 6 in the morning, and off otherwise", led_states("off", "on", "on", "off")),
     "remind": ("Remind me at 3 this afternoon to call the dentist", reminds),

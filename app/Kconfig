@@ -23,6 +23,10 @@ endmenu
 
 # What all chips of this family have, so that a board only needs an overlay. Before
 # Kconfig.zephyr, because the first default counts.
+# Analog inputs
+configdefault ADC
+	default y
+
 if SOC_FAMILY_ESPRESSIF_ESP32
 
 configdefault HWINFO

@@ -26,6 +26,16 @@
             input;
         };
     };
+
+    /* Voltages that the LLM may use, see dts/bindings/agent,analog.yaml. Never more than 3.3 V! */
+    agent-analog {
+        compatible = "agent,analog";
+
+        analog0 {
+            io-channels = <&adc0 0>;
+            description = "voltage at pin D0 (GPIO0) in mV, 0 to 3300, only useful if something is connected";
+        };
+    };
 };
 
 &coretemp {
@@ -37,4 +47,21 @@
  */
 &i2c0 {
     clock-frequency = <I2C_BITRATE_STANDARD>;
+};
+
+/* The ADC can measure 0 to about 3300 mV with this gain. Add a channel@N here for every further
+ * analog input. On this chip, channel N is GPIO N.
+ */
+&adc0 {
+    status = "okay";
+    #address-cells = <1>;
+    #size-cells = <0>;
+
+    channel@0 {
+        reg = <0>;
+        zephyr,gain = "ADC_GAIN_1_4";
+        zephyr,reference = "ADC_REF_INTERNAL";
+        zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+        zephyr,resolution = <12>;
+    };
 };

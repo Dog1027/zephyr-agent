@@ -15,10 +15,10 @@
 
 使用 Zephyr RTOS。韌體訊息為英文，提示詞要求 LLM 以使用者的語言回答。測試過的板子：
 
-| `chip` | Zephyr 板子 | `led` | `button`（BOOT） | I2C SDA、SCL | 不能使用 |
-| --- | --- | --- | --- | --- | --- |
-| `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO22、GPIO23 | GPIO12–13、24–30 |
-| `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO9 | GPIO1、GPIO3 | GPIO12–19 |
+| `chip` | Zephyr 板子 | `led` | `button`（BOOT） | `analog0` | I2C SDA、SCL | 不能使用 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO0（D0） | GPIO22、GPIO23 | GPIO12–13、24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO9 | GPIO0 | GPIO1、GPIO3 | GPIO12–19 |
 
 ## 快速開始
 
@@ -121,13 +121,17 @@ rule dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led of
 * **`until`** 是返回時使用的另一個條件。
 * **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
   板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
-* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但 `temp` 與 `input` 的數值每秒才讀取一次。
+* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但 `temp` 與類比輸入每 100 ms
+  才讀取一次，`input` 的數值則是每秒一次。
 * **好幾條規則可以使用同一支腳，以最後的動作為準。** 名稱相同就取代舊規則。
 * `rm` 會刪除規則並關閉它的腳位。`after` 與 `once` 的規則做完就自動結束，不能保存。
 
 ### 感測器數值
 
-晶片溫度 `temp` 是固定的輸入，其他輸入用 `input` 加入，之後板子每秒讀取一次：
+晶片溫度 `temp`（°C）與電壓 `analog0`（mV）是固定的輸入，後者可接光線或土壤濕度感測器：
+`rule dark when analog0 -gt 2000 do pin led on`。**電壓絕不能超過 3.3 V。**
+
+I2C 裝置的數值用 `input` 加入，之後板子每秒讀取一次：
 
 ```
 ! input humidity i2c_read 0x50 0x20 1
@@ -190,6 +194,22 @@ agent-pins {
 
 輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，條件與程式都能使用；條件每 10 ms 檢查一次。
 預設只開放 LED 與按鈕。不能使用的腳位是給 Flash 與 USB 用的。
+
+**類比輸入**也寫在同一個檔案，單位是 mV，範圍約 0 到 3300：
+
+```dts
+agent-analog {
+    compatible = "agent,analog";
+
+    light {
+        io-channels = <&adc0 1>;                /* &adc0 中也要有 channel@1 */
+        description = "light sensor at pin D1 (GPIO1) in mV, higher when it is dark";
+    };
+};
+```
+
+兩種晶片的通道 N 都是 GPIO N。ESP32-C6 可用 GPIO0–6（XIAO 上空著的是 D0–D2，GPIO3 給天線使用），ESP32-C3 可用 GPIO0–4，
+但不能和 I2C 的腳位重複。數值是 16 次取樣的平均；`call adc_read` 只取樣一次，約 33 µs。
 
 **I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
 
