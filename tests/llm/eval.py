@@ -183,9 +183,16 @@ QUESTIONS = {
 
 # --- Conversation ---
 
+def command_of(call):
+    try:
+        return json.loads(call["function"]["arguments"])["command"]
+    except (KeyError, TypeError, ValueError):
+        return "? " + json.dumps(call)
+
+
 def source_of(answer):
     """The program in an answer"""
-    m = re.search(r"^\s*(\.func.*?)(?:```|^\s*END\b|\Z)", answer, re.M | re.S)
+    m = re.search(r"^\s*(\.func.*?)(?:```|^\s*(?:EOF|END)\b|\Z)", answer, re.M | re.S)
     return m and m[1]
 
 
@@ -211,7 +218,9 @@ def converse(board, url, question):
         if i == 0:
             assert time.time() < end, f"not finished after {MAX_SECONDS} s"
             answer = ask_llm(url, m[3])
-            content = answer["choices"][0]["message"].get("content") or ""
+            message = answer["choices"][0]["message"]
+            content = "\n".join([message.get("content") or ""] + [
+                "$ " + command_of(c) for c in message.get("tool_calls") or []])
             result.answers.append(content)
             candidate = source_of(content) or candidate
             data = json.dumps(answer, ensure_ascii=False).encode()

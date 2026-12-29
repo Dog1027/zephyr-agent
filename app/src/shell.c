@@ -21,12 +21,13 @@ static const struct allowed {
 } allowed[] = {
     { "status", "", "inputs, pins and functions" },
     { "pin", "PIN on|off", "switch an output pin once, right now", true },
-    { "rule", "PIN on INPUT>N off INPUT<N", "permanent: switch the pin at limits, for example rule led on temp>70 off temp<65, "
+    { "pin", "PIN blink MS", "permanent: toggle the pin every MS", true },
+    { "rule", "PIN on INPUT -gt N off INPUT -lt N",
+        "permanent: switch the pin at limits, for example rule led on temp -gt 70 off temp -lt 65, "
         "or the other way round", true },
-    { "rule", "PIN blink MS", "permanent: toggle the pin every MS", true },
-    { "func load", "<<END", "load the assembly function in the next lines, up to END", true },
-    { "func rm", "NAME", "stop and remove a rule or function", true },
-    { "help asm", "", "the assembly manual, read it before func load" },
+    { "load", "<<EOF", "load and start the assembly function in the next lines, up to EOF", true },
+    { "kill", "NAME", "stop and remove a rule or function", true },
+    { "man asm", "", "the assembly manual, read it before load" },
     { "help", "", "this list" },
 #ifdef CONFIG_I2C_SHELL
     { "i2c scan", "BUS", "find devices" },
@@ -36,24 +37,11 @@ static const struct allowed {
 #endif
 };
 
-/* --- Finding commands in an answer --- */
+/* --- Finding commands --- */
 
 static const char *line_end(const char *s)
 {
     return s + strcspn(s, "\n");
-}
-
-/* Start of the next line beginning with word, or NULL */
-static const char *find_line(const char *s, const char *word)
-{
-    while (s != NULL) {
-        s += strspn(s, " \t\r\n");
-        if (strncmp(s, word, strlen(word)) == 0) {
-            return s;
-        }
-        s = strchr(s, '\n');
-    }
-    return NULL;
 }
 
 const char *shell_find(const char *s, size_t *len)
@@ -61,8 +49,12 @@ const char *shell_find(const char *s, size_t *len)
     const char *end, *mark;
     size_t mark_len;
 
-    s = find_line(s, "$");
-    if (s == NULL) {
+    s += strspn(s, " \t\r\n");
+    while (*s == '#') {
+        s = line_end(s);
+        s += strspn(s, " \t\r\n");
+    }
+    if (*s == '\0') {
         return NULL;
     }
     end = line_end(s);
@@ -75,28 +67,14 @@ const char *shell_find(const char *s, size_t *len)
 
             line += strspn(line, " \t");
             end = line_end(line);
-            if ((mark_len > 0 && strncmp(line, mark, mark_len) == 0
-                    && strspn(line + mark_len, " \t\r") == (size_t)(end - line) - mark_len)
-                || strncmp(line, "```", 3) == 0) {
+            if (mark_len > 0 && strncmp(line, mark, mark_len) == 0
+                && strspn(line + mark_len, " \t\r") == (size_t)(end - line) - mark_len) {
                 break;
             }
         }
     }
     *len = (size_t)(end - s);
     return s;
-}
-
-const char *shell_find_program(const char *s, size_t *len)
-{
-    const char *start = find_line(s, ".func");
-    const char *end;
-
-    if (start == NULL || find_line(start, ".period") == NULL) {
-        return NULL;
-    }
-    end = strstr(start, "```");
-    *len = end != NULL ? (size_t)(end - start) : strlen(start);
-    return start;
 }
 
 /* --- Running them --- */
@@ -124,7 +102,8 @@ void command_print_list(const struct shell *sh)
 
 static int cmd_unknown(const struct shell *sh, size_t argc, char **argv)
 {
-    shell_print(sh, "error: no such command. This is not Linux, there are only:");
+    shell_print(sh, "error: %s: command not found. This is not Linux, there are only:",
+        command_input.name);
     command_print_list(sh);
     return -ENOEXEC;
 }
@@ -157,6 +136,15 @@ static const struct allowed *find_allowed(const char *line)
         }
     }
     return NULL;
+}
+
+bool shell_is_command(const char *s)
+{
+    char line[32];
+
+    s += strspn(s, "$ \t");
+    snprintf(line, sizeof(line), "%.*s", (int)strcspn(s, "\r\n"), s);
+    return find_allowed(line) != NULL;
 }
 
 /* What the shell printed, without \r and empty lines around it. With usage_of, followed by the
@@ -196,32 +184,31 @@ static const char *output(const struct shell *sh, bool failed, const char *usage
 struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
 {
     const struct shell *sh = shell_backend_dummy_get_ptr();
-    char line[CONFIG_SHELL_CMD_BUFF_SIZE] = "func load"; /* for a program alone */
+    const char *start = cmd + strspn(cmd, "$ \t"); /* some write the prompt as well */
+    size_t n = MIN(strcspn(start, "\r\n"), len - (size_t)(start - cmd));
+    char line[CONFIG_SHELL_CMD_BUFF_SIZE];
     struct shell_result result = { 0 };
     const struct allowed *entry;
+    char *comment;
     int ret;
 
-    command_input = (struct command_input){ .body = cmd, .len = len, .knows_manual = knows_manual };
-    if (*cmd == '$') {
-        const char *start = cmd + strspn(cmd, "$ \t");
-        size_t n = MIN(strcspn(start, "\r\n"), len - (size_t)(start - cmd));
-        char *comment;
-
-        if (n >= sizeof(line)) {
-            result.output = "error: the command line is too long";
-            result.failed = true;
-            return result;
-        }
-        memcpy(line, start, n);
-        line[n] = '\0';
-        comment = strstr(line, " #");
-        if (comment != NULL) {
-            *comment = '\0';
-        }
-        command_input.body = start + n;
-        command_input.len = len - (size_t)(start + n - cmd);
+    if (n >= sizeof(line)) {
+        result.output = "error: the command line is too long";
+        result.failed = true;
+        return result;
     }
-
+    memcpy(line, start, n);
+    line[n] = '\0';
+    comment = strstr(line, " #");
+    if (comment != NULL) {
+        *comment = '\0';
+    }
+    command_input = (struct command_input){
+        .body = start + n,
+        .len = len - (size_t)(start + n - cmd),
+        .knows_manual = knows_manual,
+    };
+    snprintf(command_input.name, sizeof(command_input.name), "%.*s", (int)strcspn(line, " \t"), line);
     entry = find_allowed(line);
     shell_backend_dummy_clear_output(sh);
     ret = shell_execute_cmd(sh, entry != NULL ? line : "unknown");

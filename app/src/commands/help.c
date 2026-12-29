@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <string.h>
 
 #include "commands.h"
@@ -11,14 +12,20 @@ void command_print_manual(const struct shell *sh)
     shell_print(sh, "%s%s", isa_manual, isa_example);
 }
 
-static int cmd_help(const struct shell *sh, size_t argc, char **argv)
+static int cmd_man(const struct shell *sh, size_t argc, char **argv)
 {
-    if (argc == 2 && strcmp(argv[1], "asm") == 0) {
-        command_print_manual(sh);
+    if (strcmp(argv[1], "asm") != 0) {
+        shell_print(sh, "error: no manual entry for %s", argv[1]);
+        return -EINVAL;
     }
-    else {
-        command_print_list(sh);
-    }
+    command_print_manual(sh);
     return SHELL_CMD_HELP_PRINTED;
 }
-SHELL_CMD_ARG_REGISTER(help, NULL, "help, or help asm", cmd_help, 1, 1);
+SHELL_CMD_ARG_REGISTER(man, NULL, "man asm", cmd_man, 2, 0);
+
+static int cmd_help(const struct shell *sh, size_t argc, char **argv)
+{
+    command_print_list(sh);
+    return SHELL_CMD_HELP_PRINTED;
+}
+SHELL_CMD_ARG_REGISTER(help, NULL, "help", cmd_help, 1, 1);

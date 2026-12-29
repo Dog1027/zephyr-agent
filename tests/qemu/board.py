@@ -73,5 +73,13 @@ class Board:
                 return out, requests
 
 
+def call(*commands, text=None, reason="tool_calls"):
+    """An answer that calls the tool once per command"""
+    calls = [{"index": i, "id": f"call_{i}", "type": "function", "function": {
+        "name": "shell", "arguments": json.dumps({"command": c}, ensure_ascii=False)}} for i, c in enumerate(commands)]
+    return json.dumps({"choices": [{"finish_reason": reason, "message": {
+        "role": "assistant", "content": text, "tool_calls": calls}}]})
+
+
 def reply(text, reason="stop"):
     return json.dumps({"choices": [{"finish_reason": reason, "message": {"role": "assistant", "content": text}}]})

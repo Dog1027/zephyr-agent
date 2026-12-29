@@ -29,6 +29,7 @@ target_sources(app PRIVATE
   src/history.c
   src/inputs.c
   src/llm_debug.c
+  src/llm_tool.c
   src/menu.c
   src/minijson.c
   src/main.c

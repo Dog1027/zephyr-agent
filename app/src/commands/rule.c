@@ -8,35 +8,29 @@
 #include "inputs.h"
 #include "isa.h"
 
-#define THRESHOLD_MS 100
-#define BLINK_MS     500
+#define PERIOD_MS 100
 
 struct limit {
-    char input[16];
+    const char *input;
     bool above;
-    long value;
+    int value;
 };
 
-/* "temp>45", also with >= or <=. Returns what follows, or NULL. */
-static const char *parse_limit(const char *s, struct limit *limit)
+/* INPUT -gt N, with the operators of the shell's test command */
+static bool parse_limit(char **argv, struct limit *limit)
 {
-    size_t n = strcspn(s, "<>=");
-    bool or_equal;
+    const char *op = argv[1];
+    bool or_equal = strcmp(op, "-ge") == 0 || strcmp(op, "-le") == 0;
     char *end;
 
-    if (n == 0 || n >= sizeof(limit->input) || (s[n] != '<' && s[n] != '>')) {
-        return NULL;
-    }
-    memcpy(limit->input, s, n);
-    limit->input[n] = '\0';
-    limit->above = s[n] == '>';
-    or_equal = s[n + 1] == '=';
-    s += n + 1 + or_equal;
-    limit->value = strtol(s, &end, 10);
+    limit->input = argv[0];
+    limit->above = op[0] == '-' && op[1] == 'g';
+    limit->value = (int)strtol(argv[2], &end, 10);
     if (or_equal) {
         limit->value += limit->above ? -1 : 1;
     }
-    return end == s ? NULL : end;
+    return end != argv[2] && *end == '\0'
+        && (or_equal || strcmp(op, "-gt") == 0 || strcmp(op, "-lt") == 0);
 }
 
 static bool known_input(const struct shell *sh, const char *name)
@@ -57,33 +51,20 @@ static bool known_input(const struct shell *sh, const char *name)
     return false;
 }
 
-static int blink(const struct shell *sh, const struct fasm_pin *pin, struct isa_rule *rule, const char *ms)
+/* argv: on INPUT -gt N off INPUT -lt N */
+static int threshold(const struct shell *sh, const struct fasm_pin *pin, size_t argc,
+    char **argv)
 {
-    char source[256], note[MAX_PIN_NAME + 12];
-    char *end;
-
-    rule->period_ms = (int)strtol(ms, &end, 10);
-    if (end == ms || (*end != '\0' && strcmp(end, "ms") != 0)) {
-        shell_print(sh, "error: '%s' must be a number of milliseconds", ms);
-        return -EINVAL;
-    }
-    isa_write_blink(source, sizeof(source), rule);
-    snprintf(note, sizeof(note), ": %s toggles", pin->name);
-    return command_load(sh, source, strlen(source), false, note);
-}
-
-static int threshold(const struct shell *sh, const struct fasm_pin *pin, struct isa_rule *rule,
-    const char *text)
-{
+    struct isa_rule rule = command_rule(pin);
     struct limit on, off;
     char source[384], note[128];
-    const char *s = strncmp(text, "on", 2) == 0 ? parse_limit(text + 2, &on) : NULL;
 
-    s = s != NULL && strncmp(s, "off", 3) == 0 ? parse_limit(s + 3, &off) : NULL;
-    if (s == NULL || *s != '\0' || strcmp(on.input, off.input) != 0 || on.above == off.above) {
-        shell_print(sh, "error: '%s' must be one limit for on and one for off, of the same input and "
-                        "in opposite directions, for example: rule %s on temp>45 off temp<42. For "
-                        "anything else write a function, see help asm", text, pin->name);
+    if (argc != 8 || strcmp(argv[0], "on") != 0 || !parse_limit(&argv[1], &on)
+        || strcmp(argv[4], "off") != 0 || !parse_limit(&argv[5], &off)
+        || strcmp(on.input, off.input) != 0 || on.above == off.above) {
+        shell_print(sh, "error: rule needs one limit for on and one for off, of the same input and in "
+                        "opposite directions (-gt and -lt), for example: rule %s on temp -gt 45 off "
+                        "temp -lt 42. For anything else write a function, see man asm", pin->name);
         return -EINVAL;
     }
     if (!known_input(sh, on.input)) {
@@ -91,45 +72,39 @@ static int threshold(const struct shell *sh, const struct fasm_pin *pin, struct 
     }
     if (on.above ? off.value > on.value + 1 : off.value < on.value - 1) {
         shell_print(sh, "error: the ranges for on and off overlap. If the pin should be on between two "
-                        "limits, rule cannot do it: write a function, see help asm");
+                        "limits, rule cannot do it: write a function, see man asm");
         return -EINVAL;
     }
 
-    rule->period_ms = THRESHOLD_MS;
-    rule->input = on.input;
-    rule->above = on.above;
-    rule->on_value = (int)on.value;
-    rule->off_value = (int)off.value;
-    isa_write_threshold(source, sizeof(source), rule);
+    rule.period_ms = PERIOD_MS;
+    rule.input = on.input;
+    rule.above = on.above;
+    rule.on_value = on.value;
+    rule.off_value = off.value;
+    isa_write_threshold(source, sizeof(source), &rule);
     /* What the rule really does, in case the LLM tells the user something else */
     snprintf(note, sizeof(note), ": %s on when %s %c %d, off when %s %c %d", pin->name, on.input,
-        on.above ? '>' : '<', rule->on_value, on.input, on.above ? '<' : '>', rule->off_value);
+        on.above ? '>' : '<', rule.on_value, on.input, on.above ? '<' : '>', rule.off_value);
     return command_load(sh, source, strlen(source), false, note);
+}
+
+struct isa_rule command_rule(const struct fasm_pin *pin)
+{
+    static char name[MAX_PIN_NAME + 6];
+
+    snprintf(name, sizeof(name), "%s_rule", pin->name);
+    return (struct isa_rule){
+        .name = name,
+        .on_reg = pin->safe_level ? "GPIO_OUT_W1TC" : "GPIO_OUT_W1TS",
+        .off_reg = pin->safe_level ? "GPIO_OUT_W1TS" : "GPIO_OUT_W1TC",
+        .mask = BIT(pin->gpio),
+    };
 }
 
 static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
 {
     const struct fasm_pin *pin = command_find_pin(sh, argv[1]);
-    char name[MAX_PIN_NAME + 6];
-    struct isa_rule rule = { .name = name };
-    char text[80] = "";
 
-    if (pin == NULL) {
-        return -EINVAL;
-    }
-    /* Only one function can use a pin, so its name is enough. A new rule replaces the old one. */
-    snprintf(name, sizeof(name), "%s_rule", pin->name);
-    rule.on_reg = pin->safe_level ? "GPIO_OUT_W1TC" : "GPIO_OUT_W1TS";
-    rule.off_reg = pin->safe_level ? "GPIO_OUT_W1TS" : "GPIO_OUT_W1TC";
-    rule.mask = BIT(pin->gpio);
-
-    if (strcmp(argv[2], "blink") == 0 && argc <= 4) {
-        return blink(sh, pin, &rule, argc == 4 ? argv[3] : STRINGIFY(BLINK_MS));
-    }
-    /* Spaces make no difference: "on temp > 45" */
-    for (size_t i = 2; i < argc; i++) {
-        strncat(text, argv[i], sizeof(text) - 1 - strlen(text));
-    }
-    return threshold(sh, pin, &rule, text);
+    return pin != NULL ? threshold(sh, pin, argc - 2, argv + 2) : -EINVAL;
 }
-SHELL_CMD_ARG_REGISTER(rule, NULL, "switches a pin at limits, or blinks", cmd_rule, 3, 8);
+SHELL_CMD_ARG_REGISTER(rule, NULL, "switches a pin at limits", cmd_rule, 3, 7);

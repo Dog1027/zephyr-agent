@@ -16,10 +16,10 @@
 #include "menu.h"
 #include "runtime.h"
 #include "selftest.h"
-#include "shell.h"
 
 int main(void)
 {
+    static const char wide_mark[] = "！"; /* from a Chinese keyboard */
     static char line[512];
     struct crash_info crash;
     int ret;
@@ -70,8 +70,11 @@ int main(void)
         if (line[0] == '/') {
             menu_run(line);
         }
-        else if (line[0] == '$') {
-            printk("%s\n", shell_run(line, strlen(line), true).output);
+        else if (line[0] == '!') {
+            agent_run_command(line + 1);
+        }
+        else if (strncmp(line, wide_mark, strlen(wide_mark)) == 0) {
+            agent_run_command(line + strlen(wide_mark));
         }
         else {
             agent_chat(line);

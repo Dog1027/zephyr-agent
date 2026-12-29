@@ -12,24 +12,26 @@
 #include "history.h"
 #include "llm.h"
 #include "llm_debug.h"
+#include "llm_tool.h"
 #include "minijson.h"
 #include "prompt.h"
 #include "shell.h"
 
 #define RESPONSE_SIZE 40960 /* FLM lists all its models: 32 KB */
 #define TEXT_SIZE     16384
+#define MAX_TOKENS    2048 /* per answer; the longest program needs about 1500 */
 #define MAX_ROUNDS    10 /* LLM requests per message of the user */
-#define MAX_BAD       2 /* empty or cut off answers in a row */
+#define MAX_BAD       2 /* answers without effect in a row: empty, cut off, ... */
 #define MAX_REPEATED  2 /* times a failed command is run again unchanged */
 
 static char response[RESPONSE_SIZE];
-/* Decoded text of the current response */
+/* Decoded text or command of the current response */
 static char text[TEXT_SIZE];
 
 struct turn {
     bool changed; /* a command changed the board */
     bool refused; /* the user refused a command */
-    int bad; /* empty or cut off answers in a row */
+    int bad; /* answers without effect in a row */
     /* Commands that failed since the board was last changed */
     uint32_t failed[8];
     size_t num_failed;
@@ -45,8 +47,9 @@ static void write_body(struct mj_out *out)
 
     mj_raw(out, "{\"model\":");
     mj_quoted(out, chat_config.model);
-    mj_raw(out, ",\"stream\":false,\"temperature\":0.2,\"max_tokens\":4096,\"messages\":["
-                  "{\"role\":\"system\",\"content\":\"");
+    mj_raw(out, ",\"stream\":false,\"temperature\":0.2,\"max_tokens\":" STRINGIFY(MAX_TOKENS) ",\"tools\":");
+    llm_tool_describe(out);
+    mj_raw(out, ",\"messages\":[{\"role\":\"system\",\"content\":\"");
     prompt_write(out);
     mj_raw(out, "\"}");
     mj_raw_n(out, messages, len);
@@ -94,7 +97,7 @@ static int request(void)
  */
 static int add_user_message(const char *content)
 {
-    static const char status[] = "$ status";
+    static const char status[] = "status";
     struct shell_result result = shell_run(status, strlen(status), false);
     struct mj_out *out = history_begin("user");
 
@@ -105,7 +108,7 @@ static int add_user_message(const char *content)
     return history_end();
 }
 
-/* --- Commands in the answer --- */
+/* --- Commands --- */
 
 /* FNV-1a */
 static uint32_t hash(uint32_t h, const char *s, size_t len)
@@ -126,24 +129,20 @@ static bool failed_before(const struct turn *turn, uint32_t id)
     return false;
 }
 
-/* Runs a command, or a program without one, and adds the output to the conversation */
-static int run_command(struct turn *turn, const char *cmd, size_t len)
+static struct shell_result run_command(struct turn *turn, const char *cmd, size_t len, bool knows_manual)
 {
     static const char repeated[] =
         "error: this is exactly the same as a command that failed before, so it was not tried again. "
         "Read that error and change the part it names";
-    struct shell_result result = { .output = repeated };
+    struct shell_result result = { .output = repeated, .failed = true };
     uint32_t id = hash(2166136261U, cmd, len);
-    const char *line = *cmd == '$' ? cmd : "$ func load";
-    size_t line_len = *cmd == '$' ? MIN(len, strcspn(cmd, "\r\n")) : strlen(line);
-    struct mj_out *out;
 
-    printk("  %.*s\n", (int)line_len, line);
+    printk("  $ %.*s\n", (int)MIN(len, strcspn(cmd, "\r\n")), cmd);
     if (failed_before(turn, id)) {
         turn->repeated++;
     }
     else {
-        result = shell_run(cmd, len, history_contains(COMMAND_MANUAL_TITLE));
+        result = shell_run(cmd, len, knows_manual);
         if (result.changed) {
             turn->num_failed = 0; /* the same command may work now */
         }
@@ -153,30 +152,60 @@ static int run_command(struct turn *turn, const char *cmd, size_t len)
     }
     turn->changed |= result.changed;
     turn->refused |= result.refused;
-    printk("  %s\n", strstr(result.output, COMMAND_MANUAL_TITLE) != NULL ? "（組語手冊）" : result.output);
-
-    out = history_begin("user");
-    mj_text_n(out, line, line_len);
-    mj_text(out, "\n");
-    mj_text(out, result.output);
-    return history_end();
+    return result;
 }
 
-static int run_commands(struct turn *turn, const char *content)
+/* Runs the commands of one call, up to the first error, and writes their output. Returns false
+ * if the other calls must not be run.
+ */
+static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
 {
-    bool knew_manual = history_contains(COMMAND_MANUAL_TITLE);
+    bool knows_manual = history_contains(COMMAND_MANUAL_TITLE);
     size_t len = 0;
-    int ret = 0;
+    const char *cmd = llm_tool_command(call, text, sizeof(text)) > 0 ? shell_find(text, &len) : NULL;
 
-    for (const char *cmd = shell_find(content, &len); cmd != NULL;
-        cmd = shell_find(cmd + len, &len)) {
-        ret = run_command(turn, cmd, len);
-        if (ret != 0 || turn->refused || turn->repeated >= MAX_REPEATED) {
+    if (cmd == NULL) {
+        printk("  （空的指令）\n");
+        mj_text(out, "error: the argument command is missing");
+        return true;
+    }
+    while (cmd != NULL) {
+        struct shell_result result = run_command(turn, cmd, len, knows_manual);
+        bool manual = strstr(result.output, COMMAND_MANUAL_TITLE) != NULL;
+
+        printk("  %s\n", manual ? "（組語手冊）" : result.output);
+        mj_text(out, result.output);
+        cmd = shell_find(cmd + len, &len);
+        if (turn->refused || turn->repeated >= MAX_REPEATED || (manual && !knows_manual)) {
+            return false; /* the rest was written without the manual */
+        }
+        if (cmd != NULL) {
+            mj_text(out, result.failed ? "\n(The lines after it were not run.)" : "\n");
+        }
+        if (result.failed) {
             break;
         }
-        if (!knew_manual && history_contains(COMMAND_MANUAL_TITLE)) {
-            break; /* the rest was written without the manual */
+    }
+    return true;
+}
+
+/* Every call gets a result, as the API demands */
+static int run_calls(struct turn *turn, struct mj calls)
+{
+    bool go_on = true;
+    int ret = 0;
+
+    for (size_t i = 0; ret == 0 && mj_at(calls, i).s != NULL; i++) {
+        struct mj call = mj_at(calls, i);
+        struct mj_out *out = history_begin_result(mj_get(call, "id"));
+
+        if (go_on) {
+            go_on = run_call(turn, call, out);
         }
+        else {
+            mj_text(out, "Not run, because of the result before.");
+        }
+        ret = history_end();
     }
     return ret;
 }
@@ -186,21 +215,18 @@ static int run_commands(struct turn *turn, const char *content)
  * These return 1 to continue with another request, 0 if the turn is finished, or an error.
  */
 
-/* Nothing of an incomplete answer may be executed */
-static int handle_bad_answer(struct turn *turn, bool cut_off)
+/* Tells the LLM why its answer had no effect; nothing of it was executed */
+static int reject_answer(struct turn *turn, const char *for_user, const char *for_llm)
 {
     int ret;
 
     turn->bad++;
-    printk(cut_off ? "（LLM 的回答太長被截斷，沒有執行其中的動作）\n" : "（LLM 沒有回答）\n");
+    printk("（%s）\n", for_user);
     if (turn->bad == MAX_BAD) {
         printk("請換個說法再試一次。\n");
         return -ENODATA;
     }
-    ret = history_add("user", cut_off
-            ? "Your answer was cut off at the length limit and nothing of it was executed. Think "
-              "less and answer shorter."
-            : "Your answer was empty. Answer the user or run a command.");
+    ret = history_add("user", for_llm);
     return ret != 0 ? ret : 1;
 }
 
@@ -224,39 +250,6 @@ static int after_commands(const struct turn *turn)
     return history_add("assistant", answer);
 }
 
-/* In the last round, commands are not allowed any more */
-static int handle_content(struct turn *turn, char *content, bool last)
-{
-    size_t len = 0;
-    const char *first = shell_find(content, &len);
-    const char *program, *end = content;
-    int ret;
-
-    if (first == NULL) {
-        printk("%s\n", content);
-        ret = history_add("assistant", content);
-        program = last ? NULL : shell_find_program(content, &len);
-        if (ret != 0 || program == NULL) {
-            return ret;
-        }
-        ret = run_command(turn, program, len);
-        return ret != 0 ? ret : after_commands(turn);
-    }
-
-    printk("%.*s", (int)(first - content), content);
-    if (last) {
-        return -ELOOP;
-    }
-    /* Without what follows the last command: often output that the LLM made up */
-    for (const char *cmd = first; cmd != NULL; cmd = shell_find(end, &len)) {
-        end = cmd + len;
-    }
-    content[end - content] = '\0';
-    ret = history_add("assistant", content);
-    ret = ret != 0 ? ret : run_commands(turn, content);
-    return ret != 0 ? ret : after_commands(turn);
-}
-
 /* Some models put their reasoning into the answer */
 static char *without_thinking(char *s)
 {
@@ -275,8 +268,11 @@ static int handle_response(struct turn *turn, size_t len, bool last)
 {
     struct mj choice = mj_at(mj_get(mj_parse(response, len), "choices"), 0);
     struct mj message = mj_get(choice, "message");
+    struct mj calls = mj_get(message, "tool_calls");
+    bool has_calls = mj_at(calls, 0).s != NULL;
     char *content;
     char reason[16];
+    int ret;
 
     if (message.s == NULL) {
         printk("看不懂 LLM 的回應：%.200s\n", response);
@@ -285,16 +281,36 @@ static int handle_response(struct turn *turn, size_t len, bool last)
 
     /* Not every server gives a reason, but if it does, it must be a normal end */
     mj_string(mj_get(choice, "finish_reason"), reason, sizeof(reason));
-    if (reason[0] != '\0' && strcmp(reason, "stop") != 0) {
-        return handle_bad_answer(turn, true);
+    if (reason[0] != '\0' && strcmp(reason, "stop") != 0
+        && strcmp(reason, "tool_calls") != 0) {
+        return reject_answer(turn, "LLM 的回答太長被截斷，沒有執行其中的動作",
+            "Your answer was cut off at the length limit and nothing of it was executed. Think "
+            "less and answer shorter, with short comments in programs.");
     }
     mj_string(mj_get(message, "content"), text, sizeof(text));
     content = without_thinking(text);
-    if (content[0] == '\0') {
-        return handle_bad_answer(turn, false);
+    if (content[0] == '\0' && !has_calls) {
+        return reject_answer(turn, "LLM 沒有回答",
+            "Your answer was empty. Answer the user or run a command.");
+    }
+    if (content[0] != '\0') {
+        printk("%s\n", content);
+    }
+    if (!has_calls) {
+        ret = history_add("assistant", content);
+        if (ret == 0 && !last && shell_is_command(content)) {
+            return reject_answer(turn, "LLM 只寫出指令，沒有執行",
+                "This was only text, nothing was executed. Call the tool shell with this command.");
+        }
+        return ret;
     }
     turn->bad = 0;
-    return handle_content(turn, content, last);
+    if (last) {
+        return -ELOOP;
+    }
+    ret = history_add_calls(content, calls);
+    ret = ret != 0 ? ret : run_calls(turn, calls);
+    return ret != 0 ? ret : after_commands(turn);
 }
 
 /* --- Conversation --- */
@@ -357,10 +373,35 @@ void agent_chat(const char *user_text)
     if (turn.changed) {
         /* The LLM must still know about it later */
         printk("先前成功的動作仍然有效，可用 /status 查看。\n");
+        if (ret == -ENOMEM) {
+            /* Without the calls that have no result */
+            history_cancel_turn();
+            history_begin_turn();
+            history_add_note("user", "(My last request did not fit into the memory and was stopped. Some "
+                                     "of its commands were done.)");
+        }
         history_add_note("assistant", "(Stopped here without an answer. Every command with ok was done.)");
     }
     else {
         printk("板子沒有變更。\n");
+        history_cancel_turn();
+    }
+}
+
+void agent_run_command(const char *command)
+{
+    struct shell_result result = shell_run(command, strlen(command), true);
+    struct mj_out *out;
+
+    printk("%s\n", result.output);
+
+    history_begin_turn();
+    out = history_begin("user");
+    mj_text(out, "(I ran this command myself)\n$ ");
+    mj_text(out, command);
+    mj_text(out, "\n");
+    mj_text(out, result.output);
+    if (history_end() != 0) {
         history_cancel_turn();
     }
 }

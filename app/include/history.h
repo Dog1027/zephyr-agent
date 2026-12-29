@@ -21,6 +21,12 @@ struct mj_out *history_begin(const char *role);
 int history_end(void);
 int history_add(const char *role, const char *content);
 
+/* An answer with tool calls, given as JSON. Every call must be followed by its result:
+ * history_begin_result(), mj_text(), history_end().
+ */
+int history_add_calls(const char *content, struct mj calls);
+struct mj_out *history_begin_result(struct mj call_id);
+
 /* A last short message for which there is always room */
 void history_add_note(const char *role, const char *content);
 

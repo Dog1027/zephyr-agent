@@ -80,38 +80,34 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
 
     if (!command_input.knows_manual) {
         shell_print(sh, "Not loaded yet, because you have not read the manual. Here it is. Write the "
-                        "program according to it and use func load again.");
+                        "program according to it and use load again.");
         command_print_manual(sh);
         return SHELL_CMD_HELP_PRINTED;
     }
     if (start == NULL || start >= end) {
-        shell_print(sh, "error: no program. After func load <<END, write the lines of the program, "
-                        "starting with .func, then END");
+        shell_print(sh, "error: no program. After load <<EOF, write the lines of the program, "
+                        "starting with .func, then EOF");
         return -EINVAL;
     }
     /* Without the line of the end mark, which is the last one unless it was forgotten */
-    if (start != command_input.body) {
-        while (last > start && last[-1] != '\n') {
-            last--;
-        }
-        if (last == start || strncmp(last + strspn(last, " \t"), "ret", 3) == 0) {
-            last = end;
-        }
+    while (last > start && last[-1] != '\n') {
+        last--;
+    }
+    if (last == start || strncmp(last + strspn(last, " \t"), "ret", 3) == 0) {
+        last = end;
     }
     return command_load(sh, start, (size_t)(last - start), true, "");
 }
 
-static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
+static int cmd_kill(const struct shell *sh, size_t argc, char **argv)
 {
     if (runtime_remove(argv[1]) != RUNTIME_OK) {
-        shell_print(sh, "error: no function with this name");
+        shell_print(sh, "error: there is no function '%s'", argv[1]);
         return -ENOENT;
     }
     shell_print(sh, "ok: %s removed, its pins are off", argv[1]);
     return 0;
 }
 
-SHELL_STATIC_SUBCMD_SET_CREATE(func_commands,
-    SHELL_CMD_ARG(load, NULL, "func load <<END", cmd_load, 1, 1),
-    SHELL_CMD_ARG(rm, NULL, "func rm NAME", cmd_rm, 2, 0), SHELL_SUBCMD_SET_END);
-SHELL_CMD_REGISTER(func, &func_commands, "func load <<END, or func rm NAME", NULL);
+SHELL_CMD_ARG_REGISTER(load, NULL, "loads a function", cmd_load, 1, 1);
+SHELL_CMD_ARG_REGISTER(kill, NULL, "removes a function", cmd_kill, 2, 0);

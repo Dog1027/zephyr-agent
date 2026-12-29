@@ -72,7 +72,7 @@ static void model(const char *arg)
 
 static void status(const char *arg)
 {
-    static const char cmd[] = "$ status";
+    static const char cmd[] = "status";
 
     ARG_UNUSED(arg);
     if (IS_ENABLED(CONFIG_WIFI)) {
@@ -133,7 +133,7 @@ static void help(const char *arg)
     for (size_t i = 0; i < ARRAY_SIZE(items); i++) {
         printk("  %s %s\n", items[i].name, items[i].help);
     }
-    printk("  $ <指令>         直接執行 LLM 用的指令，$ help 列出全部\n");
+    printk("  ! <指令>         直接執行 LLM 用的指令，! help 列出全部\n");
 }
 
 void menu_run(char *line)

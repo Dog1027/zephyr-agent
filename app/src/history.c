@@ -89,6 +89,37 @@ int history_end(void)
     return ret;
 }
 
+int history_add_calls(const char *content, struct mj calls)
+{
+    int ret;
+
+    mj_text(history_begin("assistant"), content);
+    mj_raw(&out, "\",\"tool_calls\":");
+    mj_raw_n(&out, calls.s, calls.len);
+    mj_raw(&out, "}");
+    ret = mj_out_finish(&out);
+    if (ret != 0) {
+        used = msg_start;
+    }
+    return ret;
+}
+
+struct mj_out *history_begin_result(struct mj call_id)
+{
+    msg_start = used;
+    limit = SIZE - RESERVE;
+    mj_out_init(&out, append, NULL);
+    mj_raw(&out, ",{\"role\":\"tool\",\"tool_call_id\":");
+    if (mj_is_string(call_id)) {
+        mj_raw_n(&out, call_id.s, call_id.len);
+    }
+    else {
+        mj_raw(&out, "\"\"");
+    }
+    mj_raw(&out, ",\"content\":\"");
+    return &out;
+}
+
 int history_add(const char *role, const char *content)
 {
     mj_text(history_begin(role), content);

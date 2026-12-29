@@ -5,6 +5,7 @@
 #include <zephyr/kernel.h>
 
 #include "history.h"
+#include "llm_tool.h"
 
 static enum llm_debug_mode mode;
 
@@ -81,6 +82,7 @@ void llm_debug_response(const char *response, size_t len, int64_t ms, char *buf,
     struct mj root = mj_parse(response, len);
     struct mj choice = mj_at(mj_get(root, "choices"), 0);
     struct mj message = mj_get(choice, "message");
+    struct mj calls = mj_get(message, "tool_calls");
     struct mj usage = mj_get(root, "usage");
     int32_t in = 0, out = 0;
     char reason[16];
@@ -96,6 +98,9 @@ void llm_debug_response(const char *response, size_t len, int64_t ms, char *buf,
     else {
         print_text("思考", mj_get(message, "reasoning_content"), buf, cap);
         print_text("回答", mj_get(message, "content"), buf, cap);
+        for (size_t i = 0; mj_at(calls, i).s != NULL; i++) {
+            printk("--- 指令 ---\n%s\n", llm_tool_command(mj_at(calls, i), buf, cap) >= 0 ? buf : "?");
+        }
     }
     mj_int(mj_get(usage, "prompt_tokens"), &in);
     mj_int(mj_get(usage, "completion_tokens"), &out);

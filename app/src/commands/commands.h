@@ -22,13 +22,15 @@
 
 #include <zephyr/shell/shell.h>
 
+#include "isa.h"
 #include "names.h"
 
 /* What else a command may need besides its arguments */
 struct command_input {
     const char *body; /* the lines after the command, including the end mark */
     size_t len;
-    bool knows_manual; /* the LLM still sees the output of "help asm" */
+    bool knows_manual; /* the LLM still sees the output of "man asm" */
+    char name[16]; /* first word of the command */
 };
 extern struct command_input command_input;
 
@@ -44,6 +46,11 @@ const struct fasm_pin *command_find_pin(const struct shell *sh, const char *name
 
 /* Asks the user if one of the pins in mask requires it. False if refused: pin.c */
 bool command_confirm_pins(const struct shell *sh, uint32_t mask);
+
+/* Prepares a program that controls one pin. Only one function can use a pin, so its name is
+ * enough to identify the program, and a new one replaces the old one: rule.c
+ */
+struct isa_rule command_rule(const struct fasm_pin *pin);
 
 /* Checks and starts a program and prints the result, followed by note: func.c. Returns like a
  * command.
