@@ -131,7 +131,7 @@ tool_calls: shell {"command": "pin led on"} → 白名單 → Zephyr shell 執�
 | `pin PIN on\|off` | 開關腳位一次 |
 | `i2c scan` | 列出 I2C 上的裝置位址 |
 | `i2c read ADDR REG [COUNT]` | 讀暫存器，預設 1 個、最多 32 個位元組；8 個以內會附上十進位，因為 LLM 常換算錯。`i2c` 指令的數字都是十六進位 |
-| `i2c write ADDR REG [BYTE...]` | 寫暫存器；`REG` 可以是 16 位元命令，例如 `2400` |
+| `i2c write ADDR REG [BYTE...]` | 寫暫存器，不用填數量，並回報寫了什麼；`REG` 可以是 16 位元命令，例如 `2400` |
 | `i2c direct_read ADDR [COUNT]` | 不送暫存器直接讀，例如讀取命令的結果 |
 | `sleep SECONDS` | 等待，例如等感測器量測完；最多 60 秒，可用 Ctrl-C 停止 |
 | `pin PIN blink MS` | 閃爍 |

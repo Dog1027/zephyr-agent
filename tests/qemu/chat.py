@@ -298,7 +298,8 @@ def test(b):
         reply("好")])
     assert outputs(req[1]) == ["1 device found: 50"], req[1]
     assert outputs(req[2]) == [
-        "ok\nok\n92 34 56\ndecimal: 146 52 86", "ok\n34 56\ndecimal: 13398 if the high byte is first, "
+        "ok: device 50, register 04: wrote 3 bytes: 92 34 56\nok: waited 100 ms\n92 34 56\ndecimal: 146 52 86",
+        "ok: device 50, register 05: sent without data\n34 56\ndecimal: 13398 if the high byte is first, "
         "22068 if the low byte is first\n56\ndecimal: 86"], req[2]
     # It may not be ready yet, so the same command may be tried again
     absent = call("i2c read 51 0 1")
@@ -325,10 +326,11 @@ def test(b):
             "40 3": "01 2c ff\ndecimal: 1 44 255"}.items():
         assert b.say(f"! i2c read 50 {args}")[0].endswith("\n" + expected), (args, expected)
     assert "decimal" not in b.say("! i2c read 50 40 9")[0]
+    assert "ok: device 50, register 0040: wrote 1 byte: 07" in b.say("! i2c write 50 0040 7")[0]
     yield "I2C"
 
     start = time.time()
-    assert "ok" in b.say("! sleep 1.5")[0] and 1.4 < time.time() - start < 3
+    assert "ok: waited 1500 ms" in b.say("! sleep 1.5")[0] and 1.4 < time.time() - start < 3
     for bad in ("x", "-1", "61", "1.5m", "99999999999"):
         assert "must be a number of seconds up to 60\nusage: sleep SECONDS" in b.say(f"! sleep {bad}")[0], bad
     b.send("! sleep 30\r")

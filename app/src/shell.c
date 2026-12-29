@@ -27,7 +27,7 @@ static const struct allowed {
     { "i2c read", "ADDR REG [COUNT]",
         "read COUNT bytes from register REG on. In all i2c commands, all numbers are hexadecimal" },
     { "i2c write", "ADDR REG [BYTE...]",
-        "write to register REG. For devices with 16-bit commands, REG is the command, for example 2400", true },
+        "write every BYTE to register REG on, there is no COUNT. For devices with 16-bit commands, REG is the command, for example 2400", true },
     { "i2c direct_read", "ADDR [COUNT]",
         "read without sending a register first, for example the answer to a command" },
 #endif

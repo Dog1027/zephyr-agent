@@ -46,6 +46,7 @@ static int cmd_sleep(const struct shell *sh, size_t argc, char **argv)
         }
         k_msleep((int32_t)CLAMP(end - k_uptime_get(), 1, 50));
     }
+    shell_print(sh, "ok: waited %d ms", (int)ms);
     return 0;
 }
 SHELL_CMD_ARG_REGISTER(sleep, NULL, "waits", cmd_sleep, 2, 0);

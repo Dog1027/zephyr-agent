@@ -174,12 +174,13 @@ static int cmd_write(const struct shell *sh, size_t argc, char **argv)
 {
     uint8_t data[2 + MAX_BYTES];
     uint32_t address, byte;
-    size_t len;
+    size_t reg_len, len;
     int ret;
 
-    if (!parse_address(sh, argv[1], &address) || (len = parse_register(sh, argv[2], data)) == 0) {
+    if (!parse_address(sh, argv[1], &address) || (reg_len = parse_register(sh, argv[2], data)) == 0) {
         return -EINVAL;
     }
+    len = reg_len;
     for (size_t i = 3; i < argc; i++) {
         if (!parse(sh, argv[i], "one byte", 0, 0xFF, &byte)) {
             return -EINVAL;
@@ -190,7 +191,21 @@ static int cmd_write(const struct shell *sh, size_t argc, char **argv)
     if (ret != 0) {
         return failed(sh, ret, address);
     }
-    shell_print(sh, "ok");
+    /* With the bytes, so that the LLM sees if it wrote something else than it wanted */
+    shell_fprintf(sh, SHELL_NORMAL, "ok: device %02x, register ", (unsigned int)address);
+    for (size_t i = 0; i < reg_len; i++) {
+        shell_fprintf(sh, SHELL_NORMAL, "%02x", data[i]);
+    }
+    if (len == reg_len) {
+        shell_print(sh, ": sent without data");
+        return 0;
+    }
+    shell_fprintf(sh, SHELL_NORMAL, ": wrote %u byte%s:", (unsigned int)(len - reg_len),
+        len - reg_len == 1 ? "" : "s");
+    for (size_t i = reg_len; i < len; i++) {
+        shell_fprintf(sh, SHELL_NORMAL, " %02x", data[i]);
+    }
+    shell_print(sh, "");
     return 0;
 }
 
