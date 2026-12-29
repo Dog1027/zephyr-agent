@@ -1,243 +1,165 @@
-# ESP32-C3 LLM 硬體 agent 架構設計
+# ESP32-C3 LLM hardware agent
 
-使用者在序列埠終端機直接輸入想做的事，板子透過 Wi-Fi 詢問 LLM，由 LLM 選擇合適的指令來操作 **ESP32-C3**
-（單核 `RV32IMC`、約 400 KB SRAM、**Zephyr RTOS**）。現有指令做不到時，LLM 才自己寫一個
-組語函式，由 **MCU** 解析、檢查、組譯並寫入 RAM，執行一次，或註冊到迴圈中週期執行。
-不需要重新燒錄，也不需要外部編譯器。
+[繁體中文](README.zh-TW.md)
 
-設計核心：
-
-* **能用現成工具就不寫程式**，寫函式是最後手段。
-* **信任 LLM 的意圖，但不假設它不會寫錯**，所有組語都要經過 MCU 檢查。
-
----
-
-## 1. 整體架構
+Tell a microcontroller what you want in plain language, over its serial port. The board asks an LLM over
+Wi-Fi, and the LLM works through a small shell **on the board**: it switches pins, talks to I2C devices
+and sets up rules. If no command can do the job, it writes an assembly function, which the board itself
+checks, assembles and runs from RAM. No reflashing, no external compiler, no software on the PC except a
+serial terminal and an LLM server.
 
 ```
-終端機（任何序列埠程式）
-   │ USB serial：只有聊天文字
-ESP32-C3
-   ├─ 聊天介面、對話記憶、shell 指令、範本、使用者同意
-   ├─ parser、檢查、組譯 → RAM slot → 迴圈
-   │ Wi-Fi：HTTP
-LLM 伺服器（OpenAI 相容 API，例如電腦上的 FLM）
+> turn on the LED when it gets above 65 degrees, off below 60
+  $ rule led on temp -gt 65 off temp -lt 60
+  ok: function led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
+Done. The LED switches on above 65 °C and off below 60 °C.
 ```
 
-電腦端不需要安裝任何專用程式。安全檢查與使用者同意都在 MCU 上，不依賴 LLM 的行為。
+Runs on the ESP32-C3 (RV32IMC, about 400 KB SRAM) with Zephyr RTOS. The messages of the firmware are in
+Traditional Chinese; the LLM answers in the language of the user.
 
-### 模組
+## Quick start
+
+You need an ESP32-C3 board and an OpenAI-compatible LLM server **with tool calls** that accepts
+connections from the local network.
+
+1. Open the project in its dev container.
+2. Check the board, port and flash settings in `justfile`, then build, flash and open the chat: `just run`
+3. In the chat:
 
 ```
-main ─┬─ menu            使用者的 / 指令
-      └─ agent           一輪對話：請求 → 回答 → 執行指令 → 再請求
-           ├─ prompt     系統提示詞（由腳位、輸入與指令表產生）
-           ├─ history    對話記憶
-           ├─ llm_tool   唯一的工具 shell：定義與解析
-           ├─ llm        連線：llm_http（Wi-Fi）、llm_serial（QEMU）
-           └─ shell      白名單、用 Zephyr shell 執行
-                └─ commands/   每個指令一個檔案
-                     ├─ names          腳位與程式可用的名稱
-                     ├─ calls          程式可以呼叫的韌體函式
-                     ├─ events         板子主動回報的通知
-                     ├─ board、port/   硬體；port/ 是唯一與晶片有關的部分
-                     ├─ inputs         定期讀取的輸入
-                     └─ runtime        函式：fasm（組譯）、isa/（指令集）、crash
+/wifi MyNetwork
+/server http://192.168.1.10:52625/v1
+/models
+/model qwen3.5-dflash2:9b
 ```
 
-`commands/` 以下不知道 LLM 的存在，`agent` 也不知道有哪些指令，因此兩邊可以分開修改。
+These settings are kept in flash. **The Wi-Fi password is stored as plain text.**
 
-### 擴充
-
-| 想加入 | 要改的地方 |
+| Input | Effect |
 | --- | --- |
-| 輸出腳位 | devicetree 的 `agent-pins` 加一個節點（第 7 節） |
-| 輸入（感測器數值） | 寫一個讀取函式，在 `inputs.h` 的 `INPUTS` 加一行。`status`、`rule`、`ctx.<名稱>` 與提示詞都會跟著有 |
-| 組語可以呼叫的函式 | 在 `calls.c` 寫一個 `call_<名稱>()`，在 `calls.h` 的 `CALLS` 加一行（第 7 節） |
-| Zephyr 內建的指令 | 開啟它的 `CONFIG_`，在 `shell.c` 的 `allowed[]` 加一行 |
-| 自己的指令 | `commands/` 加一個檔案，再於 `allowed[]` 加一行，步驟寫在 `commands/commands.h` |
-| 使用者的 `/` 指令 | `menu.c` 的表加一行 |
-| LLM 連線方式（HTTPS、其他 API） | 實作 `llm.h` 的 `llm_request()` |
-| 其他 Zephyr 板子 | 設定檔與一個 `port.h`，見下方 |
-| CPU 指令集 | 實作 `isa.h`（第 8 節） |
-| 評估題目 | `tests/llm/eval.py` 加一個問題與判斷函式（第 9 節） |
+| `/wifi`, `/server`, `/models`, `/model` | Set up the connection |
+| `/status` | Connection, temperature, pins, functions |
+| `/clear` | Clear the conversation |
+| `/debug on`, `raw`, `off` | Show what is sent to and received from the LLM |
+| `! COMMAND` | Run a shell command yourself, also without a connection |
+| Ctrl-C | Cancel a request |
+| anything else | Goes to the LLM |
 
-### 換板子
+## How it works
 
-以 `just` 或 `west build -b <板子>` 選擇，程式其他部分不用改：
+```
+Serial terminal
+   │ USB: chat text only
+ESP32-C3: chat, shell, whitelist, assembler, function loop
+   │ Wi-Fi: HTTP
+LLM server (OpenAI-compatible)
+```
 
-| 步驟 | 內容 |
+1. If something necessary is missing, such as a switch-off threshold, the LLM asks. Otherwise it starts at once.
+2. For things to do now, it runs commands, looks at each result and decides on the next one.
+3. For permanent behaviour, it uses `pin blink`, `rule` or `notify`. These go on without the LLM.
+4. Only if that is not enough, it writes assembly and runs `load`.
+
+The LLM is trusted to mean well, but not to make no mistakes. All checks and questions to the user are in
+the firmware and do not depend on the LLM. Commands that only appear in the text of an answer are never
+run, and the firmware points out if an answer changed nothing on the board.
+
+## Commands
+
+The LLM has a single tool, `shell`, with a single argument, `command`. Names and syntax follow Unix shells
+and U-Boot, because LLMs know them.
+
+| Command | Purpose |
 | --- | --- |
-| 1. `app/boards/<板子>.overlay` | `agent-pins`、console；溫度與看門狗用 Zephyr 的標準別名 `die-temp0`、`watchdog0`，沒有也能運作 |
-| 2. `app/boards/<板子>.conf` | 開啟網路、感測器等驅動 |
-| 3. `app/src/port/<晶片>/port.h` | Zephyr 沒有提供的部分：名稱、可用的 GPIO、RAM 執行位址、重開機後保留的變數。說明在 `board.h` |
-| 4. `app/Kconfig` 的 `APP_PORT` | 加一行預設值 |
-| 5. `justfile` | `board`、序列埠與燒錄參數 |
+| `status` | Inputs, pins and functions |
+| `pin PIN on\|off` | Switch a pin once |
+| `pin PIN blink MS` | Blink |
+| `rule PIN on INPUT -gt N off INPUT -lt N` | Switch a pin at limits, also the other way round |
+| `notify INPUT -gt N` | Tell the user when an input gets above (`-gt`) or below (`-lt`) a limit |
+| `i2c scan` | List the connected devices |
+| `i2c read ADDR REG [COUNT]` | Read up to 32 bytes; up to 8 are also shown as decimal numbers |
+| `i2c write ADDR REG [BYTE...]` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
+| `i2c direct_read ADDR [COUNT]` | Read without sending a register first |
+| `sleep SECONDS` | Wait up to 60 s, for example for a measurement |
+| `load <<EOF` … `EOF` | Run an assembly program. **Always asks the user first** |
+| `kill NAME` | Remove a rule or function |
+| `remember [NAME TEXT]`, `forget NAME` | Long-term memory; `remember` alone lists it |
+| `help`, `man asm` | List of commands, assembly manual |
 
-同一顆晶片的其他板子只需要 1、2、5。缺少 `port.h` 或 CPU 指令集時，編譯會直接報錯並說明要加什麼。
+* All numbers in `i2c` commands are hexadecimal.
+* The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. The help and the
+  description for the LLM come from the same table.
+* A new rule for a pin replaces the old one.
+* Pins marked `confirm` in the devicetree always need a yes from the user, whatever command uses them.
+* A command that failed is not run again unchanged, except if the hardware did not answer.
 
-目前的前提：CPU 是 32 位元 RISC-V，且不同腳位的 GPIO 編號不重複。不符時也會在編譯時報錯。
+### Notifications
 
-### 決策流程
+`notify`, `call notify` in assembly, and functions that were stopped after errors report by themselves. The
+user sees it at once, the LLM with the next message. Notifications do **not** start the LLM.
+
+### Long-term memory
+
+Keeps how to use a device, so that the LLM need not find out again. Enter it yourself or tell the LLM to
+remember it; it does not do so unasked.
 
 ```
-使用者需求
-  → 1. 確認意圖        缺少必要資訊 → 詢問使用者
-  → 2. 現在就能做的事  → 下指令，看結果，再決定下一個指令 ──┐
-  → 3. 要持續執行的事                                      │
-       ├─ 閃爍、門檻   → pin blink、rule ─┐                │
-       └─ 其他         → 自己寫組語 load ─┤                │
-                                          ↓                │
-                              寫入 RAM slot，註冊到迴圈    │
-  → 4. 回報結果 ←──────────────────────────────────────────┘
+! remember sht31 at 44: i2c write 44 2400, sleep 0.02, i2c direct_read 44 6. temp = -45 + 175 * raw / 65535
 ```
 
-**指令是主體，組語只是其中一個指令（`load`）**，用在其他指令做不到的時候：LLM 不在時也要持續執行、
-反應要快，或需要準確計算。摸索新的裝置則用指令，因為每一步都能看到結果再修正。
+Up to 8 entries of 200 bytes, stored in flash and part of every request. If it is full, the oldest entry is
+forgotten and shown. Entries written by the LLM can be wrong: it really saved something only if you see
+`ok: remembered …`.
 
-| 使用者說 | 使用 |
+## Hardware
+
+**Pins** are defined only in the devicetree, `app/boards/esp32c3_devkitc.overlay`. Add a node, then build and
+flash:
+
+```dts
+agent-pins {
+    compatible = "agent,pins";
+
+    water-pump {                                /* water_pump in the chat */
+        gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
+        description = "Water pump";             /* for the LLM */
+        confirm;                                /* ask before switching it on */
+    };
+};
+```
+
+Only outputs are supported. All pins are off at boot. GPIO12–19 (flash and USB) cannot be used. By default,
+only the LED on GPIO8 is available.
+
+**I2C**: SDA = GPIO1, SCL = GPIO3, 100 kHz, 3.3 V, set in the same file. The internal pull-ups are only enough
+for short wires.
+
+### Extending
+
+| To add | Change |
 | --- | --- |
-| 「現在幾度？」 | `status`，或直接回答 |
-| 「開燈」 | `pin led on` |
-| 「讀取 I2C 上的感測器」 | `i2c scan` → 讀晶片 ID → `i2c write` 設定 → `sleep` → `i2c read` |
-| 「超過 65 度開燈，低於 60 度關」 | `rule led on temp -gt 65 off temp -lt 60` |
-| 「超過 50 度時告訴我」 | `notify temp -gt 50` |
-| 「溫度連續 5 次超過 65 度才開燈」 | 自己寫函式 |
+| Input, for example a sensor value | A read function and a line in `INPUTS` in `inputs.h` |
+| Command | A file in `app/src/commands/` and a line in `allowed[]`; see `commands/commands.h` |
+| Zephyr's own shell command | Its `CONFIG_` option and a line in `allowed[]` |
+| Function for assembly programs | `calls.c` and a line in `CALLS` in `calls.h` |
+| Other LLM API | `llm_request()` in `llm.h` |
+| Other CPU | A folder in `app/src/isa/` that implements `isa.h`, selected in `app/CMakeLists.txt` |
 
-### 確認意圖
+**Another board** needs an overlay and a `.conf` in `app/boards/`, and the settings in `justfile`. A new chip
+also needs `app/src/port/<chip>/port.h` (see `board.h`) and a default for `APP_PORT` in `app/Kconfig`. The CPU
+must be 32-bit RISC-V, unless you add an instruction set. If something is missing, the build says what.
 
-* 資訊足夠就直接做，不逐次詢問。
-* 缺少必要參數（例如關閉門檻）時才問，並附上建議值。
-* devicetree 中標示為 `confirm`（**需確認**）的輸出（例如馬達、加熱器），每次啟用前都由韌體詢問。
-
----
-
-## 2. 工具
-
-和 Claude Code、opencode 等 agent 一樣，LLM 透過 API 的工具呼叫（`tool_calls`）使用 shell。
-**工具只有一個 `shell`，參數是 `command`**；新功能是新指令，不是新工具。
-
-```
-tool_calls: shell {"command": "pin led on"} → 白名單 → Zephyr shell 執行 → role: tool 訊息交回 LLM
-```
-
-* 一次回答可以有多個呼叫，一個 `command` 也可以有多行；同一個 `command` 遇到錯誤就停止後面的行。
-* **寫在文字中的指令不會執行**。若整段回答只是一個指令，韌體會提醒 LLM 改用工具。
-* 伺服器與模型都必須支援工具呼叫。
-
-| 指令 | 用途 |
-| --- | --- |
-| `status` | 溫度、腳位與函式 |
-| `pin PIN on\|off` | 開關腳位一次 |
-| `i2c scan` | 列出 I2C 上的裝置位址 |
-| `i2c read ADDR REG [COUNT]` | 讀暫存器，預設 1 個、最多 32 個位元組；8 個以內會附上十進位，因為 LLM 常換算錯。`i2c` 指令的數字都是十六進位 |
-| `i2c write ADDR REG [BYTE...]` | 寫暫存器，不用填數量，並回報寫了什麼；`REG` 可以是 16 位元命令，例如 `2400` |
-| `i2c direct_read ADDR [COUNT]` | 不送暫存器直接讀，例如讀取命令的結果 |
-| `sleep SECONDS` | 等待，例如等感測器量測完；最多 60 秒，可用 Ctrl-C 停止 |
-| `pin PIN blink MS` | 閃爍 |
-| `rule PIN on INPUT -gt N off INPUT -lt N` | 依門檻持續控制，方向可以相反。名稱固定為 `<PIN>_rule`，同一支腳的新規則會取代舊的 |
-| `notify INPUT -gt N` | 輸入超過（`-gt`）或低於（`-lt`）門檻時通知使用者；離開門檻滿 1 分鐘後才會再通知 |
-| `load <<EOF` … `EOF` | 執行組語程式：一次，或有 `.period` 時持續執行。**執行前需使用者同意** |
-| `kill NAME` | 移除規則或函式 |
-| `remember [NAME TEXT]`、`forget NAME` | 記住、忘記，見第 11 節。`remember` 不加參數會列出全部 |
-| `help`、`man asm` | 指令清單、組語手冊 |
-
-* **白名單是所有指令共用的唯一一道檢查**，在 `app/src/shell.c` 的 `allowed[]`；不在表中的一律拒絕，
-  並回覆可用的指令。參數錯誤時，會自動附上該指令的用法。給 LLM 的說明與 `help` 也由這張表產生。
-* 不使用 Zephyr 內建的 `i2c` 指令，因為那是給人看的：實測 LLM 常看錯 `scan` 的表格，會把匯流排名稱寫成 `0`，
-  而且位元組數為負時會當機。接線見第 7 節。
-* 硬體沒有回應時（`-EIO`），同一個指令可以重試，因為裝置可能還沒準備好；其他錯誤則不會重試相同的指令。
-* **名稱與語法比照 LLM 已經熟悉的 shell 與 U-Boot**，例如 U-Boot 的 `led <名稱> on|off|blink`、shell 的 `<<EOF`、
-  `kill`、`man` 與 `-gt`。新增指令時也依此命名，不自創符號。
-* 你在終端機輸入 `! <指令>`，會直接執行同樣的指令，不經過 LLM。指令與輸出會加進對話，LLM 之後看得到。
-* 單次回答上限為 2048 tokens；太長被截斷時，其中的指令都不執行。
-* 手冊結尾會提醒「還沒有載入」。LLM 讀完手冊或指令失敗後，沒有再下指令就回答時，韌體會提醒它，但不連續提醒兩次。
-* 組語手冊不放在系統提示詞中，由 LLM 用 `man asm` 取得；沒看過就載入函式時，韌體會直接把手冊交給它。
-* 使用**需確認**的輸出時，不論哪個指令都要先問使用者，由韌體直接詢問 y/n，不交給 LLM 判斷。
-* 「開」與「關」由韌體依腳位極性換算成高低電位，LLM 不需要知道 LED 是低電位動作，在組語中也一樣。
-* `pin` 不能操作已被函式使用的腳位，會回報是哪個函式。
-* 使用者的每句話都會附上當時的溫度、腳位與函式狀態，LLM 不必先查詢。
-* 若 LLM 沒有執行任何指令，韌體會在回答後標示「這次沒有更改板子」，避免它謊稱已完成。
-* shell 使用 Zephyr 的虛擬終端（dummy backend），不占用聊天的序列埠。
-
----
-
-## 3. 組語範本
-
-`rule` 不需要規則引擎。範本是韌體內的組語，填入參數後走一般的載入路徑，
-因此只有一套執行機制，GPIO 衝突、錯誤處理與移除也都共用。每條規則占用一個 slot。
-
-`rule led on temp -gt 65 off temp -lt 60` 展開後：
+## Assembly functions
 
 ```asm
-.func led_rule
-.period 100
-        lw   t0, ctx.temp
-        li   t1, 65
-        li   t2, 60
-        blt  t1, t0, on             # 高於 on 的門檻
-        blt  t0, t2, off            # 低於 off 的門檻
-        ret                         # 兩者之間：維持現狀
-on:
-        li   a0, led
-        li   a1, 1
-        call pin_set
-        ret
-off:
-        li   a0, led
-        li   a1, 0
-        call pin_set
-        ret
-```
-
-使用兩個門檻，避免數值在門檻附近跳動時反覆開關。展開前會先檢查名稱、輸入、腳位與門檻的大小關係。
-若 LLM 常為同類需求寫函式，就把它整理成新範本。
-
----
-
-## 4. 自訂函式
-
-範本做不到時，LLM 才使用 `load`：
-
-```
-LLM 寫組語 → parser、檢查、組譯 → 使用者同意 → 寫入 RAM slot → 註冊到迴圈
-                            失敗：行號 + 原因 → LLM 修正，不打擾使用者
-```
-
-* 詢問同意時，函式名稱、執行週期與控制的腳位由韌體從組語中取出，並顯示程式內容。
-* 每次載入自訂函式都要同意，包含替換。
-* 每句話最多向 LLM 發出 20 次請求；最後一次不能再用工具，只能回報做了什麼、沒做什麼。
-* 使用者拒絕時立即停止，同一則回應中剩下的動作也不執行。
-* 錯誤訊息會附上出錯那一行的內容，因為 LLM 不擅長數行號。
-* 再次送出和先前失敗時完全相同的內容，不會重試，只提醒 LLM；第二次就停下來，由使用者決定怎麼改。
-* 任何一步失敗都不影響正在執行的函式。
-
-| 檢查能保證 | 檢查不能保證 |
-| --- | --- |
-| 只存取允許的記憶體，只呼叫允許的函式 | 邏輯正確 |
-| 不執行禁用指令 | 動作的時機恰當 |
-| 每次呼叫一定會結束 | |
-
-韌體不判斷邏輯對錯。那要在部署前以評估程式挑選合適的模型與提示詞（第 9 節），
-執行時則靠使用者確認，以及硬體本身的保護（限流、互鎖等）。
-
-### 函式庫（尚未實作）
-
-把使用者同意過的自訂函式存在 Flash，供日後重複使用。只存組語，每次載入都重新檢查與組譯；
-曾導致例外或卡死的函式不再載入。
-
----
-
-## 5. 組語格式
-
-```asm
-.func   fan_control             # 名稱，相同時視為替換
-.period 100                     # ms
+.func   fan_control             # replaces a function with the same name
+.period 100                     # ms, a multiple of 10. Without it, the program runs once
 
         lw   t0, ctx.temp
         li   t1, 60
         blt  t0, t1, cool
-        li   a0, fan            # 腳位名稱可以當作數字
+        li   a0, fan            # pin names are numbers
         li   a1, 1
         call pin_set
         ret
@@ -248,378 +170,93 @@ cool:
         ret
 ```
 
-`.func`、`.period`、名稱與標籤是通用的；指令與 CPU 暫存器則來自可抽換的指令集模組（第 8 節），
-目前是 RISC-V 的子集，加上少量自訂寫法：
+* **Instructions**: a subset of RV32IM, plus `call`, and `fail N` to report an error. No loops, stack or
+  subroutines.
+* **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
+* **Memory**: only by name. `ctx.time_ms`, `ctx.temp` and other inputs are read-only; `ctx.s0`–`ctx.s7` keep
+  their values between calls. All are 32-bit integers. A program that runs once returns its results in them.
+* **Hardware**: only through firmware functions.
 
-| 寫法 | 組譯結果 |
-| --- | --- |
-| `lw t0, ctx.temp` | `lw t0, 偏移(s2)` |
-| `call pin_set` | `li a7, 函式編號` + `jalr s4` |
-| `ret` | `li a0, 0` + `jr s3`（成功） |
-| `fail N` | `li a0, N` + `jr s3`（回報錯誤，N 為 1–255） |
+| Function | Arguments | Result |
+| --- | --- | --- |
+| `pin_set` | pin, 1 on or 0 off | |
+| `pin_get` | pin | 1 on, 0 off |
+| `notify` | number | |
+| `i2c_read` | device, register, 1–3 bytes | value, first byte highest; -1 on error |
+| `i2c_write` | device, register, value, 0–3 bytes | 0; -1 on error |
 
-* **位址只能用名稱表示**，不接受數字位址或 `偏移(暫存器)`。名稱表就是白名單。
-* 可用的 CPU 暫存器：`a0`–`a6`、`t0`–`t6`。
-  `zero` 可以讀取，不能寫入。`a7` 保留給組譯器，其餘不開放。
-* `call` 的參數依序放在 `a0`、`a1`…，結果在 `a0`。與一般慣例不同，**其他暫存器都維持原值**，LLM 不必存回再取出。
+### What is checked
 
-### 支援的指令
-
-| 類型 | 指令 |
-| --- | --- |
-| 運算 | `add` `sub` `and` `or` `xor` `sll` `srl` `sra` `slt` `sltu` |
-| 立即值運算 | `addi` `andi` `ori` `xori` `slli` `srli` `srai` `slti` `sltiu` |
-| | 寫成 `add t0, t1, 5` 也可以，和 GNU 組譯器一樣視為 `addi`；`and` `or` `xor` `sll` `srl` `sra` `slt` `sltu` 相同 |
-| 乘除 | `mul` `div` `divu` `rem` `remu` |
-| 存取 | `lw` `sw` |
-| 跳躍 | `beq` `bne` `blt` `bge` `bgt` `ble` `bltu` `bgeu` `bgtu` `bleu` `j` |
-| 與 0 比較 | `beqz` `bnez` `bltz` `bgez` `bgtz` `blez` |
-| 簡寫 | `li` `mv` `ret` `fail` |
-| 韌體函式 | `call`，可用的函式見第 7 節 |
-
-不支援堆疊、迴圈與自訂的副程式。清單以外的指令一律拒收。
-
----
-
-## 6. 檢查規則
-
-由 parser 逐行檢查，不需要反組譯。
-
-1. **名稱**：`ctx` 欄位、腳位與呼叫的函式必須在表中，且讀寫權限相符。
-2. **跳躍**：只能跳到後面的標籤，因此每次呼叫一定會結束。
-3. **結尾**：最後一條指令必須是 `ret`、`fail` 或 `j`，不能執行到程式碼之外。
-4. **先寫後讀**：CPU 暫存器在所有路徑上都必須先寫入才能讀取。
-5. **立即值**：超出指令範圍就拒收，不自動截斷。
-6. **呼叫**：函式的每個參數都要先設定。`pin_set` 的腳位必須是同一段程式碼中以 `li` 設定的腳位，
-   韌體才能在執行前知道會用到哪些腳位。遇到標籤時，先前已知的常數一律作廢。
-7. **輸出衝突**：不能控制已被其他函式使用的腳位；替換同名函式時，舊版不算衝突。
-8. **大小**：每個函式組譯後最多 512 bytes（128 條指令）。
-
-錯誤格式固定，直接交回 LLM：
+The board rejects a program with the line, the reason and a hint, and the LLM corrects it:
 
 ```
 error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not set
 ```
 
-| `code` | 意思 |
-| --- | --- |
-| `SYNTAX`、`DIRECTIVE`、`INSN` | 格式錯誤、`.func` 等宣告有誤、不支援的指令 |
-| `REG`、`NAME`、`PERM` | 不能使用的 CPU 暫存器、未知的名稱、讀寫權限不符 |
-| `RANGE`、`TOO_LARGE` | 數值超出範圍、程式太長 |
-| `LABEL`、`BACKWARD`、`NO_RET` | 標籤未定義或重複、往回跳、結尾不是 `ret` |
-| `UNINIT` | CPU 暫存器可能還沒寫入就被讀取，或少了參數 |
-| `PIN`、`GPIO_BUSY` | 不是腳位或不是常數、腳位已被其他函式使用 |
+* Only known names, instructions and registers, with values in range
+* Jumps only go forward, and the end is `ret`, `fail` or `j`, so every call ends
+* Registers are written before they are read, and all arguments of a call are set
+* A pin belongs to one function at a time
+* At most 128 instructions
 
----
+This guarantees that a program stays within its limits, **not that its logic is right**. The user sees the
+program before agreeing to it. Protect dangerous hardware with hardware.
 
-## 7. 名稱表
+### Running
 
-韌體內的靜態表。LLM 看到的腳位說明由同一份表產生，因此與實際檢查一致。
+* Up to 8 functions, 512 bytes each, called by one thread in rounds of 10 ms. Rules and blinking are such
+  functions as well.
+* A function that fails 3 times in a row is stopped and its pins are switched off. The others go on.
+* After a crash or a hang (watchdog, about 1 s) the board restarts and says which function it was.
+* Functions are only in RAM: **after a restart, none are loaded**.
 
-**可呼叫的函式**
+## Connection
 
-程式只能透過這些函式使用硬體，不能直接讀寫暫存器。底層是 Zephyr 驅動，因此換板子時程式不用改。
+* HTTP only, without encryption or API key: use it only in a network you trust. Others in it could read the
+  chat or pretend to be the LLM.
+* Lost connections and temporary server errors are retried 3 times. Commands run only after a complete
+  answer, so a retry never repeats an action.
+* The conversation has 20 KB; the oldest turns are dropped. Functions go on while Wi-Fi is down.
 
-| 函式 | 參數 | 結果 |
-| --- | --- | --- |
-| `pin_set` | 腳位、1 開或 0 關 | 無 |
-| `pin_get` | 腳位 | 1 開、0 關 |
-| `notify` | 數值 | 無。通知使用者與 LLM，見第 11 節 |
-| `i2c_read` | 裝置位址、暫存器、位元組數 1–3 | 讀到的數值，先收到的在高位；裝置沒有回應時為 -1 |
-| `i2c_write` | 裝置位址、暫存器、數值、位元組數 0–3 | 0；裝置沒有回應時為 -1 |
+**Cloud models** need a proxy in the local network, such as LiteLLM, Caddy or nginx, that adds HTTPS and the
+API key:
 
-* 表在 `app/include/calls.h`，`man asm` 的說明也由它產生。
-* 實測 ESP32-C3：裝置不存在時約 0.2 ms 就回報 -1；匯流排短路時每次呼叫會等 500 ms，迴圈會變慢，但不會重開機。
-* 函式與所有程式共用一個 thread，不能等待太久。需要等感測器量測時，把進度存在 `ctx.s0`，下次執行再讀取。
-* 限制：一次最多 3 個位元組，且暫存器編號為 8 位元。不符合的裝置（例如 SHT3x）目前只能用 `i2c` 指令。
-
-**I2C**
-
-`app/boards/esp32c3_devkitc.overlay` 以別名 `agent-i2c` 指定給 LLM 使用的匯流排，目前是 `i2c0`：**SDA = GPIO1、SCL = GPIO3**，
-100 kHz。要換腳位就改同一個檔案的 `i2c0_default`。感測器接 3.3 V；內建的上拉電阻只適合短線，多數模組自己有上拉電阻。
-拿掉別名就沒有 I2C。QEMU 中則是一顆模擬的 EEPROM（位址 `50`），測試與評估都使用它。
-
-**腳位**
-
-腳位只寫在 devicetree，也就是 `app/boards/esp32c3_devkitc.overlay` 的 `agent-pins`。
-組譯器的白名單、極性、指令與給 LLM 的說明都由它產生。新增一支腳只要加一個節點，再重新編譯、燒錄：
-
-```dts
-agent-pins {
-    compatible = "agent,pins";
-
-    led: led {
-        gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
-        description = "On-board LED";
-    };
-
-    water-pump {
-        gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
-        description = "Water pump";
-        confirm;
-    };
-};
+```
+board ──HTTP──> proxy ──HTTPS + key──> cloud LLM
 ```
 
-| 欄位 | 說明 |
-| --- | --- |
-| 節點名稱 | 聊天與指令中使用的名稱，`-` 會換成 `_`（`water_pump`） |
-| `gpios` | 腳位與極性。開機、函式停用或移除時一律關閉 |
-| `description` | 接了什麼，以簡短英文寫給 LLM 看 |
-| `confirm` | 開啟前一定要詢問使用者，例如馬達、加熱器 |
+This saves an estimated 40–50 KB of RAM, of which about 60 KB are free, and keeps the key off the board. Open
+the proxy only to the local network and set a spending limit.
 
-使用 GPIO12–19、重複的 GPIO 或漏寫欄位，編譯就會失敗。目前只支援輸出腳位。
+## Rating an LLM
 
-**`ctx` 欄位**（每個函式各有一份）
-
-| 名稱 | 權限 | 說明 |
-| --- | --- | --- |
-| `ctx.time_ms`、`ctx.temp` 等 | 讀 | 輸入快照，呼叫前由韌體更新。韌體每秒讀取一次 `INPUTS` 中的輸入 |
-| `ctx.s0`–`ctx.s7` | 讀寫 | 跨次呼叫保留的狀態，註冊時清為 0 |
-
-所有欄位都是 32-bit 整數，`temp` 的單位是 °C（晶片溫度，開啟 Wi-Fi 後閒置時就有 55 度以上）。
-
----
-
-## 8. 組譯器
-
-* 只掃描一遍：因為只能往前跳，遇到標籤時再回填先前的跳躍位址即可。
-* 只產生 32-bit 指令，不使用壓縮指令。
-* `li` 依數值大小展開成一或兩條指令；`lui` 的高位要處理低 12 位的符號進位。
-* 核心寫成不依賴 Zephyr 的純 C，讓同一份程式碼也能在電腦上測試。
-* 工作記憶體約 2 KB，由呼叫端提供。
-
-### 更換指令集
-
-通用部分不含任何指令集的知識；與指令集有關的全部放在 `app/src/isa/<名稱>/`，介面是 `app/include/isa.h`：
-
-| 檔案 | 內容 |
-| --- | --- |
-| `app/src/fasm.c` | 通用：語法、標籤、名稱與權限、呼叫、腳位衝突、先寫後讀 |
-| `app/src/fsim.c` | 通用：模擬的 `ctx` 與腳位（只用於測試，不在正式韌體中） |
-| `app/src/isa/riscv/asm.c` | 指令表、CPU 暫存器、編碼 |
-| `app/src/isa/riscv/sim.c` | 執行機器碼（同上） |
-| `app/src/isa/riscv/text.c` | 給 LLM 的手冊與範例、`rule` 的範本 |
-| `app/src/isa/riscv/cpu.c` | 呼叫程式與韌體函式、指令快取同步、例外原因 |
-
-要支援另一種 CPU：建立新資料夾並實作 `isa.h`，再到 `app/CMakeLists.txt` 選用。
-限制是機器碼以 32-bit 為單位、最多 32 個 CPU 暫存器。測試中與 GNU 組譯器的比對、
-隨機測試的直譯器，以及自我測試的程式也要換成新的指令集。
-
-* 測試在 `tests/fasm`，於 dev container 內執行 `just test-asm`，不需要板子。
-
----
-
-## 9. 部署前評估 LLM
-
-換模型或改提示詞後，先在電腦上評估，再用於板子：
+Before you use a model or a changed prompt on the board, rate it on the PC:
 
 ```
 just eval qwen3.5-dflash2:9b --repeat 3
-just eval qwen3.5-dflash2:9b --only count,hold --log build/eval.jsonl
 ```
 
-* 在 QEMU 中執行**真正的韌體**，把它的請求轉給真正的 LLM，因此提示詞、指令與錯誤修正都和板子上相同。
-* 每題都是新的對話，詢問同意時一律回答 y。
-* 題庫與判斷標準在 `tests/llm/eval.py`：指令題檢查實際的動作；函式題把載入的程式放進模擬器，
-  輸入 LLM 不知道的溫度變化，檢查 LED 在每個時間點是否正確。
-* 失敗分成兩種：
-  * `EXEC` 執行錯誤：該做事卻沒下指令、指令全部失敗、逾時。應由提示詞與韌體排除。
-  * `TASK` 任務沒達成：有執行，但不是使用者要的。靠更好的模型改善。
-  * `rejected` 是失敗的指令次數，包含後來修正成功的。
-* 新增題目只要加一個問題與一個判斷函式。
-* 預設連到這台電腦的 port 52625，可用 `--url` 更改；`--log` 會記錄 LLM 的所有回答。
+This runs the real firmware in QEMU with the real LLM. `EXEC` means that nothing was executed, which the
+prompt and firmware should prevent. `TASK` means that it did the wrong thing, which needs a better model. The
+questions are in `tests/llm/eval.py`.
 
-模擬器直接執行組譯後的機器碼，並依序處理每次寫入。自我測試會拿它與真正的 CPU 比對每種運算。
+## Tests
 
-LLM 在執行時**不附測資**：預期答案若也由 LLM 撰寫，它誤解需求時會連同程式一起錯，
-而且無法驗證 I2C 感測器這類硬體的行為。
+Run these in the dev container:
 
----
-
-## 10. RAM slot
-
-* 初始配置 9 個 slot、每個 512 bytes：最多 8 個函式，加 1 個供替換使用。數量可調整。
-* C3 的同一塊 SRAM 有兩組位址，寫入與執行必須分開：
-
-  | 用途 | 位址 |
-  | --- | --- |
-  | 寫入 | `0x3FC8xxxx`（資料匯流排） |
-  | 執行 | 寫入位址 + `0x700000`，即 `MAP_DRAM_TO_IRAM()` |
-
-* 寫入後、執行前必須執行 `fence.i`。
-* 程式碼在 `app/src/runtime.c`；名稱表在 `app/src/names.c`，腳位來自 devicetree（第 7 節）。
-
----
-
-## 11. 迴圈
-
-**沒有 `.period` 的程式只執行一次**：立刻執行，把 `ctx.s0`～`s7` 當作結果回報給 LLM，然後釋放。
-腳位保持在程式離開時的狀態。它不會取代同名函式，也不能使用執行中函式的腳位；檢查與當機保護都相同。
-
-有 `.period` 的函式會註冊到迴圈：一個專用 thread 每 10 ms 執行一輪，依註冊順序呼叫到期的函式。`.period` 必須是 10 ms 的倍數。
-
-| 操作 | 行為 |
-| --- | --- |
-| 註冊 | 加入表中，從下一輪開始執行 |
-| 替換 | 名稱相同時換成新版，狀態清為 0，舊 slot 釋放 |
-| 移除 | 停止執行，關閉它的腳位，slot 釋放 |
-
-* 迴圈執行一輪時會持有 mutex，三種操作都要先取得它，因此**只在兩輪之間生效**，
-  不會改到執行中的程式碼。解析與組譯時不持有 mutex，不會拖慢迴圈。
-* 函式不在 ISR 中執行。
-* 接收、解析與組譯在較低優先度的 thread 執行。
-
-### 通知
-
-板子上的程式可以主動回報，不必等人詢問（`app/src/events.c`）：
-
-```
-[通知] temp_gt_50：52
-[通知] pump_ctl 連續失敗，已停用（錯誤碼 3）
-```
-
-* **來源**：`notify` 指令、組語的 `call notify`，以及函式因連續失敗而停用。
-* **使用者**立即看到；正在輸入的字會保留。等待 LLM 回答時，則在下一次請求前或回答後顯示。
-* **LLM** 在使用者的下一句話中看到。通知**不會自動觸發 LLM**，沒人在場時它不會自己行動。
-* 同一個程式的同一種通知每 10 秒最多顯示一次，期間只累計次數，因此不會洗版。
-* 只存在 RAM 中，最多記住 8 種；重開機後清除。
-
-### 長期記憶
-
-記下裝置的位址、指令與換算方式，下次對話不必重試（`app/src/memory_store.c`）。可以自己輸入，或叫 LLM 記
-（「把用法記下來」）；**LLM 不會主動記**：
-
-```
-! remember sht31 at 44: i2c write 44 2400, sleep 0.02, i2c direct_read 44 6. temp = -45 + 175 * raw / 65535
-```
-
-* 存在 Flash 的 storage 分割區，重開機與重新燒錄後仍保留；`/clear` 也不會清除。QEMU 中只存在 RAM。
-* 最多 8 則、每則 200 bytes，**全部放進每次請求的系統提示詞**，LLM 不必先查詢。
-* 名稱相同就取代。滿了就忘掉最舊的一則，並顯示忘了什麼；重新記住的算最新。
-* 只記方法，不記量測值，避免頻繁寫入 Flash。
-* LLM 寫的內容可能有錯，存檔後會顯示。用 `! remember` 查看、`! forget NAME` 刪除。
-
-### 錯誤處理
-
-* **函式回傳 `fail`**：連續 3 次就停用該函式，關閉它的腳位並回報，其他函式繼續執行。
-* **例外或卡死**：代表檢查器或組譯器有 bug。記錄位址、原因與函式名稱後重開機
-  （迴圈停住約 1 秒會由 watchdog 觸發），開機後不載入任何函式。記錄存放在 RTC 記憶體，
-  重開機後仍保留，斷電則消失。
-
-函式只存在 RAM 中，重開機後全部清除。若是因例外或卡死而重開機，開機時會顯示原因與出錯的函式。
-
----
-
-## 12. 連線與聊天
-
-| 指令 | 作用 |
-| --- | --- |
-| `/wifi <名稱>` | 設定 Wi-Fi，接著輸入密碼（畫面只顯示 `*`） |
-| `/server <網址>` | 設定 LLM，例如 `http://192.168.1.10:52625/v1` |
-| `/models`、`/model <名稱>` | 列出、選擇模型 |
-| `/status` | 連線、溫度、腳位與函式 |
-| `/debug on`、`raw`、`off` | 顯示 LLM 的輸入輸出：新訊息、思考、原始回答、token 數與時間；`raw` 為完整 JSON |
-| `/clear`、`/help` | 清除對話記憶、顯示說明 |
-| `! <指令>` | 直接執行第 2 節的指令，不經過 LLM，斷線時也能用，例如 `! kill led_rule` |
-
-其他輸入都會交給 LLM。
-
-* 使用 `POST /chat/completions`（`stream: false`）與 `GET /models`。
-* 設定存在 Flash 的 storage 分割區，重新燒錄後仍保留。**Wi-Fi 密碼以明文儲存。**
-* 只支援未加密的 HTTP，沒有金鑰，只適合可信任的區域網路。
-
-### 雲端模型：透過代理
-
-現階段韌體不支援 HTTPS，未來有可能加入。要使用雲端模型時，由區域網路內的代理負責 HTTPS 與金鑰，
-板子以 `/server` 指向代理：
-
-```
-板子 ──HTTP（區網）──> 代理 ──HTTPS＋金鑰──> 雲端 LLM
-```
-
-原因：
-
-* **RAM**：HTTPS 估計需要 40–50 KB，目前只剩約 64 KB，要留給 I2C 等功能。
-* **金鑰不放在板子上**：板子遺失或 Flash 被讀出也不會洩漏，多塊板子可共用一個代理。
-* **不需要處理憑證更新與校時**。
-* **各家 API 的差異在代理處理**，換模型不必重新燒錄。
-
-代理可以用現成的工具，例如 LiteLLM；供應商本身相容 OpenAI API 時，用 Caddy 或 nginx 轉送並加上金鑰即可。
-注意事項：
-
-* 代理要一直開著。它停止時不能對話，已載入的函式仍會繼續執行。
-* 代理只開放給區域網路，否則別人能使用你的金鑰；並在供應商端設定費用上限。
-* 區域網路這一段沒有加密，同網路的人可能看到對話，甚至假冒 LLM 下指令，因此不要用在公用網路。
-* LLM 伺服器必須接受區域網路的連線（不能只聽 `localhost`），電腦防火牆也要開放該 port。
-* 對話記憶 20 KB，單次回應最多 40 KB（文字 16 KB）；記憶滿了就捨棄最舊的一輪對話。失敗的一輪不會留在記憶中；
-  但若已經動過板子就會保留並註明中斷，LLM 才知道自己做過什麼。
-* 等待 LLM 時可按 Ctrl-C 取消，最長等待 10 分鐘。
-* 連不上、連線中斷、HTTP 408／429／5xx 會自動重試 3 次（間隔 2、5、10 秒）；其他錯誤重試也沒用，直接回報。
-  指令只在收到完整回應後才執行，因此重試不會重複動作。
-* 回答被長度上限截斷時，其中的動作一律不執行；空白或截斷會請 LLM 重答一次，連續兩次就停止。
-* Wi-Fi 斷線會自動重連，執行中的函式不受影響。
-
----
-
-## 13. 驗收
-
-| 項目 | 通過標準 |
-| --- | --- |
-| 組譯正確 | 每種指令與邊界值的輸出，都與 GNU 組譯器相同 |
-| 拒收 | 第 6 節每條規則都有測試，並回報正確行號 |
-| 隨機輸入 | parser 對隨機文字與隨機改動的程式不當機、不越界 |
-| 範本 | 每個範本都能展開、執行，錯誤參數會被拒絕 |
-| 替換 | 連續替換 1000 次，輸出正確且 slot 沒有洩漏 |
-| 多函式 | 8 個函式同時執行，單一函式失敗不影響其他函式 |
-| 強制錯誤 | 測試版韌體注入非法指令與無窮迴圈，能重開機且不再載入 |
-| 對話 | 錯誤回應、斷線、過長的回應與對話都不會當機，也不會破壞對話記憶 |
-| 工具選擇 | 固定題目中，能用現成指令完成的需求不會去寫函式 |
-| 意圖確認 | 缺少參數時會詢問，資訊足夠時不多問 |
-| 使用者同意 | 未經同意，自訂函式與需確認的輸出都不會執行 |
-
----
-
-## 14. 實作順序
-
-1. ~~寫死的機器碼在實機的 RAM 中執行，確認位址轉換。~~ **已完成**
-2. ~~parser、檢查與組譯器，在電腦上完成並與 GNU 組譯器比對。~~ **已完成**
-3. ~~RAM slot、迴圈與註冊。~~ **已完成**，目前只開放 GPIO8（LED）。
-4. ~~聊天介面、工具、範本、Wi-Fi 與 HTTP。~~ **已完成**，以模擬的 LLM 測試。
-5. 接上真正的 LLM，驗收工具選擇與意圖確認，調整提示詞。
-6. ~~模擬器與部署前的評估。~~ **已完成**
-7. 函式庫。
-8. （可能）HTTPS 與金鑰。現階段以代理取代，見第 12 節。
-
-### 之後的注意事項
-
-整理自 OpenCode（MIT 授權）的設計筆記，尚未實作：
-
-* **HTTPS（若未來加入）**：必須驗證伺服器憑證，開機先用 SNTP 校時。接收緩衝區先保留 16 KB，公開 API 可能送出最大長度的
-  TLS record；傳送緩衝區可縮小到約 4 KB。同時留意最低剩餘 heap 與最大連續區塊。
-* **金鑰（若未來放在板子上）**：每台板子使用獨立、可撤銷的金鑰，並在供應商端設定費用上限；不寫進韌體、log 或 git，存放時要加密。
-* **逐字顯示（SSE）**：一個事件可能跨多個區塊，解析器要能在任意位元組切斷；沒收到正常結束事件就不執行指令。
-  完成後不再需要 40 KB 的回應緩衝區。
-* **對話壓縮**：記憶滿時改為請 LLM 整理成固定欄位（目標、要求、已完成、下一步），取代直接捨棄最舊的一輪。
-* **限制指令輸出的長度**：目前沒有指令會輸出過長（`i2c read` 最多 32 個位元組），加入會大量輸出的指令前要先做。
-  超過上限時保留頭尾並註明省略了多少；`man asm` 的手冊必須完整，不受此限。
-* **讀回確認**：`ok` 只代表指令已執行。外部裝置要有感測器才能確認真的動作，屆時由指令讀回後再回報。
-* **長時間工作**：需要等待的指令不要讓 LLM 反覆查詢，由韌體等到條件成立再回報。
-* **重播測試**：以 `/debug raw` 錄下真實回應，在 QEMU 測試中重播。
-
----
-
-## 15. 測試指令
-
-在 dev container 內執行：
-
-| 指令 | 內容 | 需要板子 |
+| Command | Tests | Board |
 | --- | --- | --- |
-| `just test-asm` | 組譯器與模擬器：與 GNU 組譯器比對、拒收、模擬、隨機輸入 | 否 |
-| `just test-json` | JSON 讀寫與隨機輸入 | 否 |
-| `just test-http` | HTTP 連線：在電腦上連到假的伺服器 | 否 |
-| `just test-qemu` | 執行環境的自我測試（不含當機測試），與模擬 LLM 的完整對話，以及模擬的 I2C 裝置 | 否 |
-| `just eval <模型>` | 以固定題目評估真正的 LLM（第 9 節），需要 LLM 伺服器 | 否 |
-| `just board-test selftest` | 執行環境：完整自我測試，過程中會重開機兩次 | 是 |
-| `just board-test hwtest` | 硬體測試：RAM、Flash、溫度、BLE、RAM 執行 | 是 |
-| `just run` | 編譯、燒錄並開啟聊天 | 是 |
+| `just test-asm` | Assembler: compared with GNU as, invalid and random programs | no |
+| `just test-json` | JSON code | no |
+| `just test-http` | HTTP client with a fake server | no |
+| `just test-qemu` | Function loop, and whole conversations with a scripted LLM | no |
+| `just board-test selftest` | Function loop on the chip, including crashes | yes |
+| `just board-test hwtest` | RAM, flash, temperature, BLE | yes |
+
+## Not done yet
+
+* I2C is tested with a simulated EEPROM, not yet with a real sensor
+* Library of functions in flash
+* Notifications that start the LLM
+* Streaming answers, summarising long conversations
+* HTTPS in the firmware (maybe)
