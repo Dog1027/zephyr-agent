@@ -1,4 +1,4 @@
-/* Programs of the LLM: load, call, save, rm. They only run with call, or with start in job.c. */
+/* Programs of the LLM: load, call, rm. They only run with call, here or in a rule. */
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +19,7 @@ int command_print_error(const struct shell *sh, enum runtime_err err, const char
     const char *end = source + len;
 
     if (err == RUNTIME_E_FULL) {
-        shell_print(sh, "error: %d are already running, stop one first", RUNTIME_MAX_JOBS);
+        shell_print(sh, "error: there are too many rules or programs in them, see status. Stop one first");
         return -EBUSY;
     }
     if (err == RUNTIME_E_NO_VALUE) {
@@ -45,16 +45,6 @@ int command_print_error(const struct shell *sh, enum runtime_err err, const char
     shell_print(sh, "error: line %u \"%.*s\": %s: %s", as->err_line, (int)len, source,
         fasm_err_name(as->err), as->err_msg);
     return -ENOEXEC;
-}
-
-int command_no_program(const struct shell *sh, const char *name)
-{
-    shell_fprintf(sh, SHELL_NORMAL, "error: there is no program '%s'", name);
-    for (size_t i = 0; programs_name(i) != NULL; i++) {
-        shell_fprintf(sh, SHELL_NORMAL, "%s %s", i == 0 ? ", only:" : "", programs_name(i));
-    }
-    shell_print(sh, ". Load it first");
-    return -ENOENT;
 }
 
 /* --- load --- */
@@ -92,7 +82,6 @@ static int load(const struct shell *sh, const char *source, size_t len)
 {
     const char *name = command_fasm.name;
     enum runtime_err err = runtime_check(source, len, &command_fasm);
-    struct runtime_info job;
     int ret;
 
     if (err != RUNTIME_OK) {
@@ -114,12 +103,8 @@ static int load(const struct shell *sh, const char *source, size_t len)
         shell_print(sh, "error: there is no room for more programs, see status. Delete one with rm");
         return ret;
     }
-    shell_print(sh, "ok: program %s is loaded, but not running. Run it once with call %s, or again and again with "
-                    "start %s MS", name, name, name);
-    if (runtime_find(name, &job)) {
-        shell_print(sh, "The old version goes on until you use start again: start %s %u", name,
-            (unsigned int)job.period_ms);
-    }
+    shell_print(sh, "ok: program %s is loaded, but not running. Run it with call %s, or in a rule: rule %s every 1 do "
+                    "call %s", name, name, name, name);
     return 0;
 }
 
@@ -190,7 +175,7 @@ static bool parse_value(const char *s, int32_t *out)
     return end != s && *end == '\0' && value >= INT32_MIN && value <= UINT32_MAX;
 }
 
-static int parse_values(const struct shell *sh, size_t argc, char **argv, int32_t *out)
+int command_parse_numbers(const struct shell *sh, size_t argc, char **argv, int32_t *out)
 {
     for (size_t i = 0; i < argc; i++) {
         if (!parse_value(argv[i], &out[i])) {
@@ -201,27 +186,25 @@ static int parse_values(const struct shell *sh, size_t argc, char **argv, int32_
     return 0;
 }
 
-int command_call(const struct shell *sh, size_t argc, char **argv, const struct fasm_call **call, int32_t *a,
-    int32_t *result)
+int command_find_call(const struct shell *sh, const char *name, size_t num_args, const struct fasm_call **call)
 {
-    int ret;
-
-    *call = find_call(argv[0]);
+    *call = find_call(name);
     if (*call == NULL || !is_for_shell(*call)) {
-        return print_functions(sh, argv[0]);
+        return print_functions(sh, name);
     }
-    if (argc - 1 != (*call)->num_args) {
-        shell_print(sh, "error: %s needs %u numbers: %s", (*call)->name, (*call)->num_args, (*call)->help);
+    if (num_args != (*call)->num_args) {
+        shell_print(sh, "error: %s needs %u numbers: %s", name, (*call)->num_args, (*call)->help);
         return -EINVAL;
     }
-    ret = parse_values(sh, argc - 1, argv + 1, a);
-    if (ret != 0 || result == NULL) {
-        return ret;
-    }
+    return 0;
+}
+
+int command_call_function(const struct shell *sh, const struct fasm_call *call, const int32_t *a, int32_t *result)
+{
     calls_begin();
-    *result = calls_dispatch(a[0], a[1], a[2], a[3], a[4], a[5], a[6], (uint32_t)(*call - calls));
+    *result = calls_dispatch(a[0], a[1], a[2], a[3], a[4], a[5], a[6], (uint32_t)(call - calls));
     if (*result == -1) {
-        shell_print(sh, "error: %s returned -1. %s", (*call)->name, (*call)->help);
+        shell_print(sh, "error: %s returned -1. %s", call->name, call->help);
         return -EIO;
     }
     return 0;
@@ -263,7 +246,7 @@ static int call_program(const struct shell *sh, const char *name, const char *so
     int32_t args[FN_NUM_STATE] = { 0 };
     struct runtime_info result;
     enum runtime_err err = runtime_check(source, len, &command_fasm);
-    int ret = parse_values(sh, num_args, argv, args);
+    int ret = command_parse_numbers(sh, num_args, argv, args);
 
     if (ret != 0) {
         return ret;
@@ -288,48 +271,12 @@ static int cmd_call(const struct shell *sh, size_t argc, char **argv)
     if (source != NULL) {
         return call_program(sh, argv[1], source, len, argc - 2, argv + 2);
     }
-    ret = command_call(sh, argc - 1, argv + 1, &call, a, &result);
+    ret = command_find_call(sh, argv[1], argc - 2, &call);
+    ret = ret != 0 ? ret : command_parse_numbers(sh, argc - 2, argv + 2, a);
+    ret = ret != 0 ? ret : command_call_function(sh, call, a, &result);
     if (ret == 0) {
         shell_print(sh, "ok: %s returned %d (0x%x)", call->name, (int)result, (unsigned int)result);
     }
     return ret;
 }
 SHELL_CMD_ARG_REGISTER(call, NULL, "runs a program or a function once", cmd_call, 2, COMMAND_MAX_ARGS);
-
-/* --- save, rm --- */
-
-static int cmd_save(const struct shell *sh, size_t argc, char **argv)
-{
-    int ret = programs_save(argv[1]);
-
-    if (ret == -ENOENT) {
-        return command_no_program(sh, argv[1]);
-    }
-    if (ret != 0) {
-        shell_print(sh, "error: cannot write to the flash (%d)", ret);
-        return ret;
-    }
-    shell_print(sh, "ok: program %s is saved, you can still use it after a restart", argv[1]);
-    return 0;
-}
-SHELL_CMD_ARG_REGISTER(save, NULL, "keeps a program over a restart", cmd_save, 2, 0);
-
-static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
-{
-    int ret = programs_remove(argv[1]);
-    struct runtime_info job;
-
-    if (ret == -ENOENT) {
-        return command_no_program(sh, argv[1]);
-    }
-    if (ret != 0) {
-        shell_print(sh, "error: cannot write to the flash (%d)", ret);
-        return ret;
-    }
-    shell_print(sh, "ok: program %s is deleted", argv[1]);
-    if (runtime_find(argv[1], &job)) {
-        shell_print(sh, "It is still running, stop it with stop %s", argv[1]);
-    }
-    return 0;
-}
-SHELL_CMD_ARG_REGISTER(rm, NULL, "deletes a program", cmd_rm, 2, 0);

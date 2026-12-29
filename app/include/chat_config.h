@@ -7,6 +7,7 @@ struct chat_config {
     char password[65];
     char server[96]; /* http://host:port/v1 */
     char model[64];
+    char timezone[8]; /* +8, empty if the user has not set it */
 };
 
 extern struct chat_config chat_config;

@@ -18,6 +18,7 @@ static const struct {
     { "chat/password", chat_config.password, sizeof(chat_config.password) },
     { "chat/server", chat_config.server, sizeof(chat_config.server) },
     { "chat/model", chat_config.model, sizeof(chat_config.model) },
+    { "chat/timezone", chat_config.timezone, sizeof(chat_config.timezone) },
 };
 
 int chat_config_load(void)

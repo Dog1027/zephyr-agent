@@ -7,7 +7,7 @@
  *   PORT_GPIO_USABLE(n)     whether an agent pin may be GPIO n
  *   PORT_EXEC_ADDR(ptr)     where the CPU executes code that was written to ptr
  *   PORT_RETAINED           for variables that keep their value over a reset
- * and optionally PORT_FIXED_TEMP, see src/port/sim.
+ * and optionally PORT_SIMULATED_TEMP, see src/port/sim.
  */
 #ifndef BOARD_H
 #define BOARD_H
@@ -41,6 +41,7 @@ void board_pins_off(uint32_t mask);
 #ifdef CONFIG_GPIO_EMUL
 /* Changes the level of an input, on or off as in the devicetree */
 void board_simulate_input(uint8_t gpio, bool on);
+void board_simulate_temp(int32_t temp);
 #endif
 
 /* Chip temperature in degrees Celsius. -ENOTSUP if the board has no sensor. */

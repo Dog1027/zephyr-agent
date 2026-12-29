@@ -10,8 +10,7 @@ The LLM writes a program if no other command can do the job. The board checks an
 | --- | --- |
 | `load <<EOF` … `EOF` | Checks the program, asks the user and keeps its source. Nothing runs yet |
 | `call NAME [NUMBER...]` | Runs it once. The numbers are in `ctx.s0`, `ctx.s1`, … at first, and what is there at the end is returned |
-| `start NAME MS` | Runs it every MS milliseconds, a multiple of 10. Again after `load` to use a new version |
-| `stop NAME` | Ends that and switches its pins off. The program stays |
+| `rule RULE every 1 do call NAME` | Runs it again and again, or on any condition. A new version is used when the rule is made again |
 | `save NAME`, `rm NAME` | Keeps it over a restart, deletes it |
 
 ## Format
@@ -38,9 +37,9 @@ cool:
 * **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
 * **Memory**: only by name. `ctx.time_ms`, `ctx.temp`, other inputs and all pins (`ctx.button` is 0 or 1,
   as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` keep
-  their values from run to run after `start`. All are 32-bit integers.
-* **Shared values**: after `.out humidity`, a program that was started can write `ctx.humidity`, and all others, `rule` and `notify` can
-  read it, see below.
+  their values from run to run in a rule. All are 32-bit integers.
+* **Shared values**: after `.out humidity`, a program in a rule can write `ctx.humidity`, and all other programs and
+  conditions can read it, see below.
 * **Hardware**: only through firmware functions. `call NAME NUMBER...` in the shell calls the same ones, except
   `pin_set` and `notify`.
 
@@ -90,7 +89,7 @@ again:
 ### Shared values
 
 ```asm
-.func   sensor                  # start sensor 1000
+.func   sensor                  # rule read every 1 do call sensor
 .out    humidity                # this program provides ctx.humidity
         li   a0, 0x50
         li   a1, 0x20
@@ -106,10 +105,9 @@ bad:
         fail 1                  # the value stays as it was
 ```
 
-* One program writes a value, all others can read it. There are at most 8, with names of up to 15 characters.
-* Programs that read a value only run while it has one. Otherwise they wait with their pins off: before it was
-  first written, and after the program that writes it was stopped.
-* In the boot list, the program that writes a value must come before those that read it.
+* There are at most 8, with names of up to 15 characters.
+* Rules that read a value only run while it has one. Otherwise they wait with their pins off: before it was first
+  written, and after the rule that provides it was stopped.
 * Without a calculation, the shell command `input` writes such a program for you.
 
 ## What is checked
@@ -123,7 +121,7 @@ error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not
 * Only known names, instructions and registers, with values in range
 * The end is `ret`, `fail` or `j`, and loops are limited, so every run ends
 * Registers are written before they are read, and all arguments of a call are set
-* A pin and a shared value belong to one running program at a time, and the pin for `pin_set` is a constant, set with `li` shortly before
+* The pin for `pin_set` is a constant, set with `li` shortly before
 * At most 128 instructions
 
 This guarantees that a program stays within its limits, **not that its logic is right**. The user sees the
@@ -131,11 +129,10 @@ program before agreeing to it. Protect dangerous hardware with hardware.
 
 ## Running
 
-* `start`: one thread calls up to 8 programs in rounds of 10 ms. Rules, blinking, notifications and inputs are such
-  programs as well.
-* `call`: runs right away, while the others wait.
-* A program that fails 3 times in a row is stopped and its pins are switched off. The others go on.
-* After a crash or a hang (watchdog, about 1 s) the board restarts and says which program it was. The boot list is
-  not run then.
-* Up to 8 programs can be loaded, with 2 KB each and 6 KB together, without comments. Only the source is stored, and
+* One thread runs all rules in rounds of 10 ms, and the programs that they call. `call` in the shell runs a program
+  right away, while the rules wait.
+* A rule whose program fails 3 times in a row is stopped and its pins are switched off. The others go on.
+* After a crash or a hang (watchdog, about 1 s) the board restarts and says which program it was. Saved rules
+  are not started then.
+* Up to 8 programs can be loaded, and up to 8 called in rules, with 2 KB each and 6 KB together, without comments. Only the source is stored, and
   it is checked and assembled again every time. The machine code is never stored.

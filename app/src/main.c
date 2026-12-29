@@ -7,9 +7,9 @@
 
 #include "agent.h"
 #include "board.h"
-#include "boot_list.h"
 #include "chat_config.h"
 #include "chat_wifi.h"
+#include "clock.h"
 #include "console.h"
 #include "crash.h"
 #include "hwtest.h"
@@ -17,6 +17,7 @@
 #include "memory_store.h"
 #include "menu.h"
 #include "programs.h"
+#include "rule_list.h"
 #include "runtime.h"
 #include "selftest.h"
 
@@ -25,6 +26,7 @@ int main(void)
     static const char wide_mark[] = "\uff01"; /* full width !, as some input methods write it */
     static char line[512];
     struct crash_info crash;
+    bool has_rules;
     int ret;
 
     if (IS_ENABLED(CONFIG_APP_HW_TEST)) {
@@ -49,9 +51,11 @@ int main(void)
     }
 
     ret = chat_config_load();
+    clock_set_zone(chat_config.timezone);
+    clock_start();
     memory_load();
     programs_restore();
-    boot_list_load();
+    has_rules = rule_list_load();
     if (IS_ENABLED(CONFIG_WIFI)) {
         chat_wifi_init();
         chat_wifi_connect();
@@ -76,10 +80,10 @@ int main(void)
      * read as well.
      */
     if (crash.kind != CRASH_BROWNOUT && crash.name[0] == '\0') {
-        boot_list_run();
+        rule_list_start();
     }
-    else if (boot_list()[0] != '\0') {
-        printk("The commands for boot were not run because of this, see ! boot. Restart the board to run them\n");
+    else if (has_rules) {
+        printk("The saved rules were not started because of this, see /status. Restart the board to start them\n");
     }
 
     while (true) {

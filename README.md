@@ -9,10 +9,10 @@ checks, assembles and runs from RAM. No reflashing, no external compiler, no sof
 serial terminal and an LLM server.
 
 ```
-> turn on the LED when it gets above 65 degrees, off below 60
-  $ rule led on temp -gt 65 off temp -lt 60
-  ok: led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
-Done. The LED switches on above 65 °C and off below 60 °C.
+> turn on the LED when it is above 40 degrees for 10 seconds, and off below 35
+  $ rule hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
+  ok: hot is active
+Done. The LED turns on after 10 seconds above 40 °C, and off below 35 °C.
 ```
 
 Runs on Zephyr RTOS. The LLM is told to answer in the language of the user. Tested boards:
@@ -44,6 +44,7 @@ These settings are kept in flash. **The Wi-Fi password is stored as plain text.*
 | Input | Effect |
 | --- | --- |
 | `/wifi`, `/server`, `/models`, `/model` | Set up the connection |
+| `/timezone +8` | Set the time zone, also `+5:30` |
 | `/status` | Connection, temperature, pins, what is running |
 | `/clear` | Clear the conversation |
 | `/debug on`, `raw`, `off` | Show what is sent to and received from the LLM |
@@ -64,12 +65,13 @@ LLM server (OpenAI-compatible)
 1. The LLM is told to ask if something necessary is missing, such as a switch-off threshold, and otherwise to
    start at once. Small models often choose a value themselves instead.
 2. For things to do now, it runs commands, looks at each result and decides on the next one.
-3. For permanent behaviour, it uses `pin blink`, `input`, `rule` or `notify`. These go on without the LLM.
-4. Only if that is not enough, it writes an assembly program: `load`, then `call` or `start`.
+3. For permanent behaviour, it makes a `rule`. This goes on without the LLM.
+4. Only if that is not enough, it writes an assembly program: `load`, then `call`, also in a rule.
 
 The LLM is trusted to mean well, but not to make no mistakes. All checks and questions to the user are in
-the firmware and do not depend on the LLM. Commands that only appear in the text of an answer are never
-run, and the firmware points out if an answer changed nothing on the board.
+the firmware and do not depend on the LLM. Commands in the text of an answer are not run. Only if the LLM is
+reminded of that and answers with nothing but a command again, the firmware takes it as a call. It also points out
+if an answer changed nothing on the board.
 
 ## Commands
 
@@ -78,34 +80,65 @@ and U-Boot, because LLMs know them.
 
 | Command | Purpose |
 | --- | --- |
-| `status` | Inputs, pins, programs and what is running |
-| `pin PIN on\|off` | Switch an output pin once |
-| `pin PIN blink MS` | Blink |
-| `rule PIN on INPUT -gt N off INPUT -lt N` | Switch a pin at limits, also the other way round. For a pin as input: `on button -eq 1 off button -eq 0` |
-| `input NAME FUNCTION NUMBER...` | Provide a sensor value as an input for `rule` and `notify` |
-| `notify INPUT -gt N` | Tell the user when an input gets above (`-gt`) or below (`-lt`) a limit |
-| `i2c scan` | List the connected devices |
-| `i2c read ADDR REG [COUNT]` | Read up to 32 bytes; up to 8 are also shown as decimal numbers |
+| `status` | Inputs, pins, rules and programs |
+| `pin PIN on\|off\|toggle`, `pin PIN blink MS` | Switch an output pin right now |
+| `rule NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below |
+| `rm NAME` | Delete a rule or program, also the saved version |
+| `input NAME FUNCTION NUMBER...` | Provide a sensor value for conditions |
+| `call NAME [NUMBER...]` | Run a program, or a function of the firmware, once |
+| `load <<EOF` … `EOF` | Load an assembly program. **Loading always asks the user first** |
+| `save NAME` | Keep a rule or program over a restart |
+| `sleep SECONDS` | Wait up to 60 s |
+| `remember [NAME TEXT]`, `forget NAME` | Long-term memory; `remember` alone lists it |
+| `help`, `help rule`, `man asm` | List of commands, more about rules, assembly manual |
+
+These are for you. The LLM is not told about them, because with several commands for the same thing, it often takes
+the wrong one:
+
+| Command | Purpose |
+| --- | --- |
+| `i2c scan`, `i2c read ADDR REG [COUNT]` | List the connected devices, read up to 32 bytes |
 | `i2c write ADDR REG [BYTE...]` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
 | `i2c direct_read ADDR [COUNT]` | Read without sending a register first |
-| `sleep SECONDS` | Wait up to 60 s, for example for a measurement |
-| `stop NAME` | Stop what is running: a rule, blinking, a notification, an input or a program |
-| `load <<EOF` … `EOF` | Load an assembly program, without running it. **Always asks the user first** |
-| `call NAME [NUMBER...]` | Run a program, or a function of the firmware, once |
-| `start NAME MS` | Run a program every MS milliseconds, a multiple of 10 |
-| `save NAME`, `rm NAME` | Keep a program over a restart, delete it |
-| `boot`, `boot add NAME`, `boot rm LINE` | What starts at every boot |
-| `remember [NAME TEXT]`, `forget NAME` | Long-term memory; `remember` alone lists it |
-| `help`, `man asm` | List of commands, assembly manual |
 
 * All numbers in `i2c` commands are hexadecimal. In `call` and `input`, they are decimal, or hexadecimal with `0x`.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. The help and the
   description for the LLM come from the same table.
-* A new `rule` or `blink` for a pin replaces the old one.
-* Pins marked `confirm` in the devicetree need a yes from the user each time a command switches them on or
-  starts to control them. Switching off needs none.
+* Pins marked `confirm` in the devicetree need a yes from the user each time a command switches them on, and
+  when a rule that uses them starts. Switching off needs none.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
+
+### Rules
+
+```
+rule night when temp -gt 40 and button off do pin led on else pin led off
+rule cool  when temp -gt 40 for 10 do pin led on until temp -lt 35 for 5 do pin led off
+rule heat  when temp -gt 60 do pin led on else when temp -gt 45 do pin led blink 200 else pin led off
+rule door  when button on do pin led on; sleep 30; pin led off
+rule lamp  when button on do pin led toggle
+rule warn  when temp -gt 50 do notify it is hot
+rule flash every 10 do pin led on; sleep 2; pin led off
+rule bye   after 10m do pin led off
+rule water at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
+rule lunch at 12:00 once do notify time for lunch
+rule dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off
+```
+
+* **Conditions** compare inputs with `-gt -ge -lt -le -eq -ne`, joined by `and` and `or`. Pins are `on` or `off`.
+  `for` says how long the condition must have been true.
+* **Actions**, separated by `;`, are `pin`, `sleep`, `notify TEXT` and `call` with a program or a function. They run once
+  each time the condition gets true.
+* **`else`** has the actions for when it is not true. With several cases, the first true one counts. Without `else`,
+  running actions are finished, and start again if the condition gets true again.
+* **`until`** has another condition for the way back.
+* **`at`** runs every day, on the given days, or `once`. `clock` is the time of the day in conditions. Both wait until the
+  time is known: the board gets it over Wi-Fi (`pool.ntp.org`), and you set the time zone once with `/timezone +8`. There
+  is no daylight saving time. Times that pass while the board is off are skipped.
+* Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but `temp` and the
+  values of `input` are only read once per second.
+* **Several rules may use the same pin: the last action counts.** The same name replaces a rule.
+* `rm` deletes a rule and switches its pins off. A rule with `after` or `once` ends by itself and cannot be saved.
 
 ### Sensor values
 
@@ -113,33 +146,30 @@ The chip temperature `temp` is always an input. `input` adds others. The board t
 
 ```
 ! input humidity i2c_read 0x50 0x20 1
-! rule led on humidity -gt 70 off humidity -lt 60
+! rule fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off
 ```
 
-`status` shows the value. If the sensor fails 3 times in a row or `read_humidity` is stopped, everything that uses
-`humidity` waits with its pins off. Values that must be calculated need an [assembly program](docs/assembly.md).
+`status` shows the value. If the sensor fails 3 times in a row or `read_humidity` is stopped, rules that use
+`humidity` wait with their pins off. Values that must be calculated need an [assembly program](docs/assembly.md).
 
 ### Notifications
 
-`notify`, `call notify` in assembly, and programs that were stopped after errors report by themselves. The
+`notify` in a rule, `call notify` in assembly, and rules that were stopped after errors report by themselves. The
 user sees it at once, or after the current answer of the LLM; the LLM sees it with the next message. Notifications do **not** start the LLM.
 
 ### After a restart
 
-Nothing starts by itself, unless you want it to. When it is running, add it to the boot list, or ask the LLM to; it
-does not do so unasked:
+Rules and programs are gone, unless you keep them, or ask the LLM to; it does not do so unasked:
 
 ```
-! rule led on temp -gt 65 off temp -lt 60
-! boot add led_rule
+! save night
 ```
 
-The board then runs the same command again at every boot, in the order of the list. A command that does something
-once can be added as well, such as `boot add pin led on`. Programs must also be saved with `save`. What needs a yes
-to run needs one to be added, because nobody is asked at boot.
+A saved rule starts again at every boot. `save` includes what the rule needs: its programs, and the inputs that it
+reads. `rm` deletes the saved version as well.
 
-If a program crashed or hung, or the supply voltage was too low, the board does not run the list the next time and
-says so.
+If a program crashed or hung, or the supply voltage was too low, the board does not start the saved rules the next
+time and says so.
 
 ### Long-term memory
 
@@ -177,8 +207,8 @@ agent-pins {
 };
 ```
 
-All outputs are off at boot. An input is 1 while it is on, otherwise 0, in rules, notifications and programs; rules
-check it every 20 ms. By default, only the LED and the button are available. The pins that cannot be used are for
+All outputs are off at boot. An input is 1 while it is on, otherwise 0, in conditions and programs; conditions
+check it every 10 ms. By default, only the LED and the button are available. The pins that cannot be used are for
 flash and USB.
 
 **I2C**: 100 kHz, 3.3 V, on the pins in the table above. The bus is chosen in the same file. The internal pull-ups are only enough
@@ -187,7 +217,7 @@ for short wires.
 ## Assembly programs
 
 If the commands are not enough, the LLM writes a program like this one. The board shows it to you and asks
-before it loads it. `call too_hot` then runs it once, and `start too_hot 100` every 100 ms.
+before it loads it. `call too_hot` then runs it once, and `rule hot every 100ms do call too_hot` again and again.
 
 ```asm
 .func   too_hot                 # LED on while it is above 60 degrees
@@ -201,7 +231,7 @@ before it loads it. `call too_hot` then runs it once, and `start too_hot 100` ev
 
 The board only accepts programs that stay within their limits: known names only, at most 128 instructions and
 about 100 ms for one run, even with an endless loop. It **cannot know whether the logic is right**, so protect dangerous hardware with hardware. Up to
-8 programs, rules included, run at the same time. One that keeps failing is stopped. After a crash or a
+12 rules are active at the same time. One whose program keeps failing is stopped. After a crash or a
 hang, the board restarts.
 
 See [Assembly programs](docs/assembly.md) for the format, the checks and how programs run.
@@ -211,10 +241,9 @@ See [Assembly programs](docs/assembly.md) for the format, the checks and how pro
 * **HTTP only**, without encryption or API key: use it only in a network you trust. Others in it could read the
   chat or pretend to be the LLM. For cloud models, run a proxy such as LiteLLM, Caddy or nginx in the local
   network that adds HTTPS and the API key.
-* **After a restart, nothing runs unless it is in the boot list.** What is running goes on while the LLM or Wi-Fi
-  is down.
+* **After a restart, only saved rules are active.** Rules go on while the LLM or Wi-Fi is down.
 * I2C is tested with a simulated EEPROM, not yet with a real sensor.
-* Not done yet: conditions such as "for 10 seconds" or "at 7:00" without assembly, notifications that start the LLM, streaming answers.
+* Not done yet: notifications that start the LLM, streaming answers.
 
 ## More
 

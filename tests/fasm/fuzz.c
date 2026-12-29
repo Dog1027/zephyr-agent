@@ -99,7 +99,7 @@ static void execute(void)
                 CHECK((written >> (10 + i)) & 1);
             }
             if ((call->flags & FASM_CALL_USES_PIN) != 0) {
-                CHECK(x[10] == 8 || x[10] == 10); /* a pin, and not busy */
+                CHECK(x[10] == 5 || x[10] == 8 || x[10] == 10); /* an output */
                 CHECK((as.gpio_used >> x[10]) & 1);
             }
             if ((call->flags & FASM_CALL_NO_RESULT) == 0) {
@@ -158,7 +158,6 @@ static void execute(void)
                 uint32_t bit = 1U << ((addr - CTX_BASE - CTX_SIZE) / 4);
 
                 CHECK(((store ? 0 : as.vars_in) | as.vars_out) & bit);
-                CHECK(!store || !(test_env.vars_busy & bit));
             }
             if (store) {
                 ctx[(addr - CTX_BASE) / 4] = x[rs2];

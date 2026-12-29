@@ -34,6 +34,7 @@ struct turn {
     bool refused; /* the user refused a command */
     bool manual; /* the last command only returned the manual */
     bool failed_last; /* the last command failed */
+    bool told_to_call; /* that a command in the text is not executed */
     bool reminded; /* that something is not done, and no command since then */
     int bad; /* answers without effect in a row */
     /* Commands that failed since the board was last changed */
@@ -273,6 +274,51 @@ static char *without_thinking(char *s)
     return s;
 }
 
+/* For mj_out: into another string, so that everything is escaped twice */
+static int write_escaped(void *arg, const char *data, size_t len)
+{
+    mj_text_n(arg, data, len);
+    return 0;
+}
+
+static int write_response(void *arg, const char *data, size_t len)
+{
+    size_t *used = arg;
+
+    if (len >= sizeof(response) - *used) {
+        return -ENOMEM;
+    }
+    memcpy(response + *used, data, len);
+    *used += len;
+    return 0;
+}
+
+/* Runs a command that is in text, as if the LLM had called the tool. Overwrites response. */
+static int run_as_call(struct turn *turn, const char *command)
+{
+    struct mj_out out, arguments;
+    struct mj calls;
+    size_t len = 0;
+    int ret;
+
+    mj_out_init(&out, write_response, &len);
+    mj_out_init(&arguments, write_escaped, &out);
+    mj_raw(&out, "[{\"id\":\"text\",\"type\":\"function\",\"function\":{\"name\":\"shell\",\"arguments\":\"");
+    mj_raw(&arguments, "{\"command\":\"");
+    mj_text(&arguments, command);
+    mj_raw(&arguments, "\"}");
+    ret = mj_out_finish(&arguments);
+    mj_raw(&out, "\"}}]");
+    ret = ret != 0 ? ret : mj_out_finish(&out);
+    if (ret != 0) {
+        return ret;
+    }
+    calls = mj_parse(response, len);
+    ret = history_add_calls("", calls);
+    ret = ret != 0 ? ret : run_calls(turn, calls);
+    return ret != 0 ? ret : after_commands(turn);
+}
+
 static int handle_response(struct turn *turn, size_t len, bool last)
 {
     struct mj choice = mj_at(mj_get(mj_parse(response, len), "choices"), 0);
@@ -306,8 +352,14 @@ static int handle_response(struct turn *turn, size_t len, bool last)
         printk("%s\n", content);
     }
     if (!has_calls) {
+        if (!last && turn->told_to_call && shell_is_command(content)) {
+            /* It was told that this is only text and answers with a command again: it wants to run it */
+            turn->bad = 0;
+            return run_as_call(turn, content);
+        }
         ret = history_add("assistant", content);
         if (ret == 0 && !last && shell_is_command(content)) {
+            turn->told_to_call = true;
             return reject_answer(turn, "The LLM only wrote the command and did not run it",
                 "This was only text, nothing was executed. Call the tool shell with this command.");
         }

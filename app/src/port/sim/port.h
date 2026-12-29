@@ -11,7 +11,7 @@
 #define PORT_EXEC_ADDR(ptr) ((uintptr_t)(ptr))
 #define PORT_RETAINED       __noinit
 
-/* Optional: a fixed temperature instead of the sensor */
-#define PORT_FIXED_TEMP 25
+/* Optional: the temperature at first, instead of a sensor */
+#define PORT_SIMULATED_TEMP 25
 
 #endif

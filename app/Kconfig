@@ -75,6 +75,9 @@ configdefault DNS_RESOLVER
 configdefault HTTP_CLIENT
 	default y
 
+configdefault SNTP
+	default y
+
 configdefault NET_MGMT_EVENT_QUEUE_TIMEOUT
 	default 5000
 

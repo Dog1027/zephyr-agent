@@ -1,6 +1,7 @@
 #include "menu.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
@@ -10,6 +11,7 @@
 #include "board.h"
 #include "chat_config.h"
 #include "chat_wifi.h"
+#include "clock.h"
 #include "console.h"
 #include "llm_debug.h"
 #include "names.h"
@@ -73,6 +75,21 @@ static void model(const char *arg)
     }
 }
 
+static void timezone(const char *arg)
+{
+    char text[64];
+
+    if (!clock_set_zone(arg) || arg[0] == '\0') {
+        clock_set_zone(chat_config.timezone);
+        printk("Usage: /timezone +8, also with minutes: /timezone +5:30\n");
+    }
+    else if (copy_argument(chat_config.timezone, sizeof(chat_config.timezone), arg)) {
+        save_config();
+    }
+    clock_print(text, sizeof(text));
+    printk("Time: %s\n", text);
+}
+
 static void status(const char *arg)
 {
     static const char cmd[] = "status";
@@ -112,13 +129,19 @@ static void debug(const char *arg)
 }
 
 #ifdef CONFIG_GPIO_EMUL
-/* For the tests in QEMU: "button on" */
+/* For the tests in QEMU: "button on", "temp 45", "time 1767081595" */
 static void simulate(const char *arg)
 {
     char name[24];
     const struct fasm_pin *pin;
 
     snprintf(name, sizeof(name), "%.*s", (int)strcspn(arg, " "), arg);
+    if (strcmp(name, "temp") == 0) {
+        board_simulate_temp((int32_t)strtol(arg + strlen(name), NULL, 10));
+    }
+    if (strcmp(name, "time") == 0) {
+        clock_set(strtoll(arg + strlen(name), NULL, 10));
+    }
     pin = names_find_pin(name);
     if (pin != NULL) {
         board_simulate_input(pin->gpio, strstr(arg, " on") != NULL);
@@ -138,12 +161,13 @@ static const struct {
     { "/server", "<url>    set the LLM server, for example http://192.168.1.10:52625/v1", server },
     { "/models", "         list the models", models },
     { "/model", "<name>    choose a model", model },
+    { "/timezone", "+8     set the time zone", timezone },
     { "/status", "         connection, temperature, pins and functions", status },
     { "/clear", "          forget this conversation", clear },
     { "/debug", "on|raw|off  show what goes to and comes from the LLM, raw: as JSON", debug },
     { "/help", "           this help", help },
 #ifdef CONFIG_GPIO_EMUL
-    { "/sim", "PIN on|off   simulate an input", simulate },
+    { "/sim", "PIN on|off, temp N   simulate an input", simulate },
 #endif
 };
 

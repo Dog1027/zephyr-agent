@@ -51,27 +51,11 @@ extern const char isa_manual[];
 /* For the LLM: "Example ...:" and a program */
 extern const char isa_example[];
 
-/* A pin controlled by a rule */
-struct isa_rule {
-    const char *name;
-    const char *pin;
-    /* Not for isa_write_blink() */
-    const char *input; /* ctx field */
-    bool above; /* on if input > on_value, off if < off_value; otherwise the reverse */
-    int on_value;
-    int off_value;
-};
-
-/* Write the source of the rule */
-void isa_write_threshold(char *buf, size_t cap, const struct isa_rule *rule);
-void isa_write_blink(char *buf, size_t cap, const struct isa_rule *rule);
-/* Calls notify when input > on_value (or <), and again only after this was not the case for
- * pause periods
+/* Writes a program that calls a function of calls.h with numbers, and fails if it returns -1. With
+ * out, it provides the result as this shared value.
  */
-void isa_write_notify(char *buf, size_t cap, const struct isa_rule *rule, int pause);
-/* Calls a function of calls.h with num_args numbers and provides the result as the shared value */
-void isa_write_input(char *buf, size_t cap, const struct isa_rule *rule, const char *call, const int32_t *args,
-    size_t num_args);
+void isa_write_call(char *buf, size_t cap, const char *name, const char *out, const char *function,
+    const int32_t *args, size_t num_args);
 
 /* --- CPU: cpu.c, not in the host tests --- */
 

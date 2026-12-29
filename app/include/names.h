@@ -40,7 +40,7 @@ struct fn_ctx {
 /* By name, "GPIO8" or "8". NULL if there is none. */
 const struct fasm_pin *names_find_pin(const char *name);
 
-/* The runtime fills in gpio_busy and the shared values */
+/* The runtime fills in the shared values */
 extern const struct fasm_env names_env;
 
 #endif

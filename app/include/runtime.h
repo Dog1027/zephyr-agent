@@ -1,4 +1,4 @@
-/* Runs checked programs from RAM: once, or again and again as a job */
+/* Runs the rules, and the programs that they or the user call. All programs run from RAM. */
 #ifndef RUNTIME_H
 #define RUNTIME_H
 
@@ -8,11 +8,15 @@
 
 #include "names.h"
 #include "fasm.h"
+#include "task.h"
 
-#define RUNTIME_MAX_JOBS  8
-#define RUNTIME_ENTRIES   (RUNTIME_MAX_JOBS + 1) /* the last one is for runtime_call() */
-#define RUNTIME_TIMEOUT   256 /* instead of the N of fail: it ran longer than about 100 ms */
-#define RUNTIME_MAX_FAILS 3 /* consecutive failures before a job is stopped */
+#define RUNTIME_MAX_RULES    12
+#define RUNTIME_MAX_PROGRAMS 8 /* in all rules together */
+/* Two more, so that a rule can be replaced by a new version, and the last one is for runtime_call() */
+#define RUNTIME_ENTRIES      (RUNTIME_MAX_PROGRAMS + TASK_MAX_CALLS + 1)
+#define RUNTIME_TIMEOUT      256 /* instead of the N of fail: it ran longer than about 100 ms */
+#define RUNTIME_MAX_FAILS    3 /* consecutive failures before a rule is stopped */
+#define RUNTIME_ROUND_MS     10
 
 enum runtime_err {
     RUNTIME_OK = 0,
@@ -24,49 +28,73 @@ enum runtime_err {
 
 struct runtime_info {
     char name[FASM_MAX_NAME + 1];
+    enum task_kind kind;
     uint32_t period_ms;
+    bool once; /* ends by itself */
+    bool disabled; /* after too many failures */
+    bool waiting; /* because a shared value has no value */
+    uint32_t vars_in; /* shared values that it reads, bits are indexes */
     uint32_t gpio_used;
+    /* Of its programs */
     uint32_t runs;
     uint32_t fails;
     int32_t last_fail; /* N of the last "fail N", RUNTIME_TIMEOUT, or 0 if none */
-    bool disabled;
-    bool waiting; /* not called, because a shared value has no value */
-    uint32_t vars_in; /* shared values that it reads, bits are indexes */
+    /* Of the first one */
     int32_t s[FN_NUM_STATE];
-    int32_t var[FASM_MAX_VARS]; /* shared values */
+    int32_t var[FASM_MAX_VARS];
 };
 
 /* Starts the loop thread and the watchdog */
 int runtime_init(void);
 
-/* Checks and assembles a program, and runs it every period_ms: a multiple of FASM_PERIOD_STEP. It
- * replaces the job with the same name. Running jobs are not affected if this fails. as is working
- * memory.
- */
-enum runtime_err runtime_start(const char *src, size_t len, uint32_t period_ms, struct fasm *as);
+/* --- Programs. as is working memory. --- */
 
-/* Runs it once, right now, starting with args in ctx.s. Its pins stay as it left them, and nobody
- * else gets its shared values: they are in result, like ctx.s and last_fail.
+/* Only checks and assembles it */
+enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as);
+
+/* Runs it once, right now, starting with args in ctx.s. Its shared values are only in result, like
+ * ctx.s and last_fail.
  */
 enum runtime_err runtime_call(const char *src, size_t len, const int32_t args[FN_NUM_STATE], struct fasm *as,
     struct runtime_info *result);
 
-/* Only checks and assembles it. That a pin or a shared value belongs to a job is no error here. */
-enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as);
+/* --- Rules --- */
 
-/* Stops a job and switches its pins off */
+struct runtime_source {
+    const char *s;
+    size_t len;
+};
+
+/* Replaces the rule with the same name. calls: the programs of its call actions. Their state is kept
+ * from call to call. If one is wrong, failed is its index, and nothing was changed.
+ */
+enum runtime_err runtime_start_rule(const char *name, const struct task *task, const struct runtime_source *calls,
+    size_t num_calls, struct fasm *as, size_t *failed);
+
+/* Ends a rule and switches its pins off */
 enum runtime_err runtime_stop(const char *name);
 
-/* Copies table entry i, 0 to RUNTIME_MAX_JOBS - 1. False if it is empty. */
+/* i < RUNTIME_MAX_RULES. False if it is not used. */
 bool runtime_get(size_t i, struct runtime_info *info);
 bool runtime_find(const char *name, struct runtime_info *info);
 
-/* A value that one function writes and others read: .out in assembly. Those that read it are only
- * called while it has a value; without one, their pins are off.
+/* --- What conditions can read: the inputs, time_ms, clock (minutes of the day), all
+ * pins and the shared values ---
+ */
+
+/* Returns -1 if there is none with this name. The number is valid while a rule uses it. */
+int runtime_input(const char *name);
+/* Its bit in vars_in, 0 if it always has a value */
+uint32_t runtime_input_vars(int input);
+/* All names, each with a space in front */
+void runtime_input_names(char *buf, size_t cap);
+
+/* A value that programs write and others read: .out in assembly. Rules that read it only run while it
+ * has one; without one, their pins are off.
  */
 struct runtime_var {
     char name[FASM_MAX_VAR + 1];
-    char writer[FASM_MAX_NAME + 1]; /* empty if it was removed or stopped */
+    char writer[FASM_MAX_NAME + 1]; /* a rule; empty if it was stopped */
     bool valid;
     int32_t value;
 };
@@ -74,15 +102,18 @@ struct runtime_var {
 /* i < FASM_MAX_VARS. False if it is not used. */
 bool runtime_get_var(size_t i, struct runtime_var *var);
 
-/* Sets a pin directly. If a function uses it, returns false and its name. */
-bool runtime_set_pin(uint8_t gpio, bool on, char owner[FASM_MAX_NAME + 1]);
+/* --- For the actions of rules, only while they run --- */
 
-/* For the functions that programs call: name of the program that is just running */
+int32_t runtime_input_value(int input);
+/* False if it failed */
+bool runtime_run_program(int index);
+
+/* For the functions that programs call: name of the rule or program that is just running */
 const char *runtime_running(void);
 
 #ifdef CONFIG_APP_SELFTEST
-size_t runtime_slots_used(void);
-/* Registers unchecked machine code, to test the crash handling */
+size_t runtime_programs_used(void);
+/* Runs unchecked machine code, to test the crash handling */
 void runtime_inject(const char *name, const uint32_t *code, size_t num_words);
 #endif
 

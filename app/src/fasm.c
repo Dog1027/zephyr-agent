@@ -31,8 +31,6 @@ const char *fasm_err_name(enum fasm_err err)
         [FASM_E_NO_RET] = "NO_RET",
         [FASM_E_UNINIT] = "UNINIT",
         [FASM_E_PIN] = "PIN",
-        [FASM_E_GPIO_BUSY] = "GPIO_BUSY",
-        [FASM_E_VAR_BUSY] = "VAR_BUSY",
         [FASM_E_TOO_LARGE] = "TOO_LARGE",
     };
 
@@ -403,9 +401,6 @@ static bool declare_output(struct fasm *as, struct fasm_token t)
     if (i == FASM_MAX_VARS) {
         return FASM_FAIL(as, FASM_E_TOO_LARGE, "more than %d shared values", FASM_MAX_VARS);
     }
-    if ((as->env->vars_busy & BIT32(i)) != 0) {
-        return FASM_FAIL(as, FASM_E_VAR_BUSY, "%s is already written by another function", as->vars[i]);
-    }
     memcpy(as->vars[i], t.s, t.len);
     as->vars[i][t.len] = '\0';
     as->vars_out |= BIT32(i);
@@ -451,7 +446,7 @@ bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
 
 /* --- Calls of the firmware: the only way to the hardware --- */
 
-/* The pin must be known now, to find out whether another function uses it */
+/* The pin must be known now, to ask the user if necessary, and to switch it off at the end */
 static bool claim_pin(struct fasm *as, const struct fasm_call *call, uint8_t r)
 {
     const struct fasm_env *env = as->env;
@@ -468,9 +463,6 @@ static bool claim_pin(struct fasm *as, const struct fasm_call *call, uint8_t r)
         }
         if (env->pins[i].input) {
             return FASM_FAIL(as, FASM_E_PIN, "%s is an input", env->pins[i].name);
-        }
-        if ((env->gpio_busy & bit) != 0) {
-            return FASM_FAIL(as, FASM_E_GPIO_BUSY, "%s is used by another function", env->pins[i].name);
         }
         as->gpio_used |= bit;
         return true;
@@ -539,8 +531,8 @@ static bool directive(struct fasm *as, struct fasm_token t)
     }
 
     if (fasm_token_is(t, ".period")) { /* a thing that LLMs like to write */
-        return FASM_FAIL(as, FASM_E_DIRECTIVE, "a program has no period, that is given when it is started: start %s MS",
-            as->name);
+        return FASM_FAIL(as, FASM_E_DIRECTIVE, "a program has no period, that is given in a rule: rule %s every 1 do call %s",
+            as->name, as->name);
     }
 
     if (fasm_token_is(t, ".out")) {

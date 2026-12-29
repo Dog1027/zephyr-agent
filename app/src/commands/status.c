@@ -1,17 +1,31 @@
 #include "board.h"
-#include "boot_list.h"
+#include "clock.h"
 #include "commands.h"
 #include "inputs.h"
 #include "programs.h"
+#include "rule_list.h"
 #include "runtime.h"
 
-static void print_job(const struct shell *sh, const struct runtime_info *info)
+static void print_rule(const struct shell *sh, const struct runtime_info *info)
 {
-    shell_fprintf(sh, SHELL_NORMAL, "%s %s: every %u ms, %u runs, %u failures",
-        info->disabled ? "stopped after failures:" : info->waiting ? "waiting for a shared value, pins off:" : "running",
-        info->name, (unsigned int)info->period_ms, (unsigned int)info->runs, (unsigned int)info->fails);
-    if (info->last_fail != 0) {
-        shell_fprintf(sh, SHELL_NORMAL, ", last failure code %d", (int)info->last_fail);
+    static const char *const states[] = {
+        [RULE_NOT_SAVED] = "",
+        [RULE_CHANGED] = " (an older version is saved)",
+        [RULE_SAVED] = " (saved)",
+    };
+    const char *command = rule_list_command(info->name);
+
+    shell_fprintf(sh, SHELL_NORMAL, "active: %s%s", command != NULL ? command : info->name,
+        states[rule_list_state(info->name)]);
+    if (info->disabled) {
+        shell_fprintf(sh, SHELL_NORMAL, ". It was stopped after failures, last code %d", (int)info->last_fail);
+    }
+    else if (info->waiting) {
+        shell_fprintf(sh, SHELL_NORMAL, ". It waits for a value or the time, its pins are off");
+    }
+    else if (info->fails > 0) {
+        shell_fprintf(sh, SHELL_NORMAL, ". %u of %u calls failed, last code %d", (unsigned int)info->fails,
+            (unsigned int)info->runs, (int)info->last_fail);
     }
     shell_print(sh, "");
 }
@@ -32,7 +46,8 @@ static void print_programs(const struct shell *sh)
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
     struct runtime_info info;
-    size_t jobs = 0;
+    char time[96];
+    size_t active = 0;
 
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         int32_t value;
@@ -57,28 +72,33 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
             shell_print(sh, "%s: no value yet (from %s)", var.name, var.writer);
         }
         else {
-            shell_print(sh, "%s: no value, nothing provides it", var.name);
+            shell_print(sh, "%s: no value, nothing provides it now", var.name);
         }
     }
     shell_print(sh, "uptime: %u s", (unsigned int)(k_uptime_get() / 1000));
+    clock_print(time, sizeof(time));
+    shell_print(sh, "time: %s", time);
     for (size_t i = 0; i < NUM_PINS; i++) {
         shell_print(sh, "pin %s (GPIO%u): %s", pins[i].name, pins[i].gpio,
             board_pin_is_on(pins[i].gpio) ? "on" : "off");
     }
-    for (size_t i = 0; i < RUNTIME_MAX_JOBS; i++) {
+    for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
         if (runtime_get(i, &info)) {
-            print_job(sh, &info);
-            jobs++;
+            print_rule(sh, &info);
+            active++;
         }
     }
-    if (jobs == 0) {
-        shell_print(sh, "nothing is running");
+    if (active == 0) {
+        shell_print(sh, "no rules are active");
+    }
+    for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
+        const char *name = rule_list_name(i);
+
+        if (name != NULL && rule_list_state(name) != RULE_NOT_SAVED && !runtime_find(name, &info)) {
+            shell_print(sh, "saved, but not active: %s", rule_list_command(name));
+        }
     }
     print_programs(sh);
-    if (boot_list()[0] != '\0') {
-        shell_print(sh, "at every boot:");
-        command_print_boot_list(sh);
-    }
     return 0;
 }
 SHELL_CMD_ARG_REGISTER(status, NULL, "status", cmd_status, 1, 0);

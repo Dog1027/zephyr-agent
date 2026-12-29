@@ -33,11 +33,11 @@ static const struct fasm_call test_calls[] = {
 static const struct fasm_pin test_pins[] = {
     { "fan", "Fan", 10, false, false },
     { "led", "LED", 8, false, false },
-    { "water_pump", "Pump", 5, false, false }, /* busy */
+    { "water_pump", "Pump", 5, false, false },
     { "button", "Button", 9, false, true },
 };
 
-static const fasm_vars test_vars = { "humidity", "", "light" /* busy */ };
+static const fasm_vars test_vars = { "humidity", "", "light" };
 
 static const struct fasm_env test_env = {
     .fields = test_fields,
@@ -46,9 +46,7 @@ static const struct fasm_env test_env = {
     .num_calls = sizeof(test_calls) / sizeof(test_calls[0]),
     .pins = test_pins,
     .num_pins = sizeof(test_pins) / sizeof(test_pins[0]),
-    .gpio_busy = 1U << 5,
     .vars = &test_vars,
-    .vars_busy = 1U << 2,
     .vars_offset = CTX_SIZE,
 };
 

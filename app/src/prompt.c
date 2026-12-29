@@ -18,20 +18,17 @@ static const char rules[] =
     "obvious value (for example the switch-off threshold), ask one short question and suggest a "
     "value. Otherwise do not ask.\n"
     "2. To do or find out something now, run commands, as many as you need. Look at every result "
-    "before you decide on the next one. Use what you know about a connected device: check its ID, "
-    "set it up, read it, and see whether the values make sense. If something fails, find out why.\n"
-    "3. For permanent behaviour, which goes on without you, use pin blink, rule or notify if they do "
-    "exactly what the user wants. They only know fixed limits of one input. The inputs and pins below, "
-    "such as temp, are always there: use them directly. Only if the user talks about a connected device, first run "
-    "input for its value, then use rule or notify with that NAME. Only if the value must be calculated from several "
-    "ones, load a short program that provides it with .out NAME. They cannot "
-    "count, wait, check a range, or combine conditions (\"3 times in a row\", \"for 10 seconds\", "
-    "\"and\"). Never leave out a condition to make it fit. It ends when the board restarts. If the user "
-    "says that it must still work after a restart or a power failure, it takes two commands: start it, then "
-    "boot add with its name. If the user does not say so, do neither add nor mention it.\n"
-    "4. Only for what these commands cannot do, write an assembly program: load it, then run it with "
-    "call for something quick or a calculation, or with start for permanent behaviour. Run "
-    "man asm before you write the first one.\n"
+    "before you decide on the next one. If something fails, find out why.\n"
+    "3. For everything that happens later or goes on without you, make a rule. One rule can have several "
+    "cases, also for blinking at different speeds: use a single rule for one pin. If something is to happen now and "
+    "something else later, first do the part for now with pin, then make a rule with after for the rest. "
+    "\"3 times in a row, checked every second\" is the same as for 3. Never leave out a condition to make it fit; if you do not know how to write it, see help rule. The "
+    "inputs and pins below, such as temp, are always there: use them directly. Only if the user talks about a connected "
+    "device, first run input for its value, then use its NAME. "
+    "Rules end when the board restarts. Only if the user says that something must still work after a restart or a power "
+    "failure, also run save with its name, otherwise do not mention it. To change a rule, use its name again.\n"
+    "4. Only for calculations, and for signals that are faster than 10 ms, write an assembly program, never for "
+    "what a rule can do: load it, then run it with call. Run man asm before you write the first one.\n"
     "5. Only when the user asks you to remember something, run remember. For a device: address, commands "
     "and how to calculate the value, but no measured values. If something you remember turns out to be "
     "wrong, tell the user.\n"
@@ -56,7 +53,7 @@ static void write_hardware(struct mj_out *out)
         snprintf(line, sizeof(line), "%s (%s), ", inputs[i].name, inputs[i].description);
         mj_text(out, line);
     }
-    mj_text(out, "time_ms (uptime).\nPins:\n");
+    mj_text(out, "clock (time of the day, for example 18:30).\nPins:\n");
     for (size_t i = 0; i < NUM_PINS; i++) {
         const struct fasm_pin *p = &pins[i];
 
@@ -65,12 +62,12 @@ static void write_hardware(struct mj_out *out)
         mj_text(out, ": ");
         mj_text(out, p->description);
         snprintf(line, sizeof(line), ". GPIO%u%s\n", p->gpio,
-            p->input ? ". An input: 1 while it is on, otherwise 0. For rule and notify, for example button -eq 1"
+            p->input ? ". An input: 1 while it is on, otherwise 0. For conditions, for example button on"
                 : p->confirm ? ". The firmware asks the user before switching it on" : "");
         mj_text(out, line);
     }
 #ifdef BOARD_I2C
-    mj_text(out, "I2C devices: use i2c scan to find what is connected.\n");
+    mj_text(out, "I2C devices can be connected: see input.\n");
 #endif
 }
 

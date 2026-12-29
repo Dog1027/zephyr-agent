@@ -80,10 +80,19 @@ void board_simulate_input(uint8_t gpio, bool on)
 
 /* --- Temperature --- */
 
+#if defined(PORT_SIMULATED_TEMP)
+static int32_t simulated_temp = PORT_SIMULATED_TEMP;
+
+void board_simulate_temp(int32_t temp)
+{
+    simulated_temp = temp;
+}
+#endif
+
 int board_read_temp(int32_t *temp)
 {
-#if defined(PORT_FIXED_TEMP)
-    *temp = PORT_FIXED_TEMP;
+#if defined(PORT_SIMULATED_TEMP)
+    *temp = simulated_temp;
     return 0;
 #elif defined(CONFIG_SENSOR) && DT_NODE_HAS_STATUS(DT_ALIAS(die_temp0), okay)
     static const struct device *const dev = DEVICE_DT_GET(DT_ALIAS(die_temp0));

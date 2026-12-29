@@ -61,10 +61,22 @@ static void check(const char *name, bool ok)
     }
 }
 
+/* As a rule with the name of the program */
 static enum runtime_err start(const char *src, uint32_t period_ms)
 {
-    enum runtime_err err = runtime_start(src, strlen(src), period_ms, &as);
+    struct runtime_source source = { .s = src, .len = strlen(src) };
+    struct task task = {
+        .kind = TASK_EVERY, .period_ms = period_ms, .num_branches = 1, .branch[0].num_steps = 1,
+        .step[0].action = TASK_CALL,
+    };
+    enum runtime_err err = runtime_check(src, strlen(src), &as);
+    char name[sizeof(as.name)];
+    size_t failed;
 
+    if (err == RUNTIME_OK) {
+        strcpy(name, as.name);
+        err = runtime_start_rule(name, &task, &source, 1, &as, &failed);
+    }
     if (err == RUNTIME_E_ASM) {
         printk("  line %u %s: %s\n", as.err_line, fasm_err_name(as.err), as.err_msg);
     }
@@ -93,8 +105,8 @@ static void test_once(void)
     static const int32_t args[FN_NUM_STATE] = { 7 };
     enum runtime_err err = runtime_call(src, strlen(src), args, &as, &info);
 
-    check("run once", err == RUNTIME_OK && info.runs == 1 && info.s[0] == 12 && led_is_on());
-    check("nothing of it stays", runtime_slots_used() == 0 && !runtime_find("once", &info));
+    check("run once", err == RUNTIME_OK && info.last_fail == 0 && info.s[0] == 12 && led_is_on());
+    check("nothing of it stays", runtime_programs_used() == 0 && !runtime_find("once", &info));
     board_pin_set(LED, false);
 }
 
@@ -162,8 +174,6 @@ static void test_shared_values(void)
     check("reading and writing functions", load(reader) == RUNTIME_OK);
     k_msleep(150);
     check("the value arrives", runtime_find("reader", &info) && !info.waiting && info.s[0] >= 3 && led_is_on());
-    check("only one function may write it",
-        rejected(HEAD("other") ".out level\nret\n", FASM_E_VAR_BUSY, 3));
     k_msleep(400); /* the writer fails and is stopped */
     check("without a value, the reader waits with its pins off",
         runtime_find("reader", &info) && info.waiting && info.s[0] < 30 && !led_is_on()
@@ -247,9 +257,6 @@ static void test_reject(void)
 
     runtime_find("toggle", &info);
     runs = info.runs;
-    check("pin of another function is rejected",
-        rejected(HEAD("other") "li a0, led\nli a1, 1\ncall pin_set\nret\n", FASM_E_GPIO_BUSY,
-            5));
     check("other pins are rejected",
         rejected(HEAD("other") "li a0, 10\nli a1, 1\ncall pin_set\nret\n", FASM_E_PIN,
             5));
@@ -266,7 +273,7 @@ static void test_replace(void)
     char src[128];
 
     check("replace", start(TOGGLE, 20) == RUNTIME_OK && runtime_find("toggle", &info)
-            && info.period_ms == 20 && info.runs < 5 && runtime_slots_used() == 1);
+            && info.period_ms == 20 && info.runs < 5 && runtime_programs_used() == 1);
 
     /* Every version stores its own number, so a stale one would be noticed */
     for (int i = 1; ok && i <= 1000; i++) {
@@ -287,7 +294,7 @@ static void test_replace(void)
         }
     }
     check("1000 replacements each run the new code", ok);
-    check("no slots are lost", runtime_slots_used() == 2);
+    check("no slots are lost", runtime_programs_used() == 2);
     check("remove", runtime_stop("number") == RUNTIME_OK && !runtime_find("number", &info)
             && runtime_stop("number") == RUNTIME_E_NOT_FOUND);
 }
@@ -402,7 +409,7 @@ static void test_full(void)
 
         runtime_stop(name);
     }
-    check("all slots are free again", runtime_slots_used() == 0);
+    check("all slots are free again", runtime_programs_used() == 0);
 }
 
 static void crash_on_purpose(enum stage stage, const char *name, uint32_t insn)
@@ -457,7 +464,7 @@ void selftest_run(const struct crash_info *crash)
         break;
     }
 
-    check("nothing is loaded after a crash", runtime_slots_used() == 0);
+    check("nothing is loaded after a crash", runtime_programs_used() == 0);
     progress.stage = STAGE_START;
     printk("\n===== SELFTEST %s: %u passed, %u failed =====\n",
         progress.failed == 0 ? "PASSED" : "FAILED", progress.passed, progress.failed);

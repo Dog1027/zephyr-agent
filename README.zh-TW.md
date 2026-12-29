@@ -7,10 +7,10 @@
 不需要重新燒錄或外部編譯器；電腦上只需要序列埠終端機與 LLM 伺服器。
 
 ```
-> 超過 65 度開燈，低於 60 度關
-  $ rule led on temp -gt 65 off temp -lt 60
-  ok: led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
-設定好了，超過 65 度開燈，低於 60 度關燈。
+> 超過 40 度持續 10 秒就開燈，低於 35 度關燈
+  $ rule hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
+  ok: hot is active
+設定好了，超過 40 度滿 10 秒會開燈，低於 35 度關燈。
 ```
 
 使用 Zephyr RTOS。韌體訊息為英文，提示詞要求 LLM 以使用者的語言回答。測試過的板子：
@@ -41,6 +41,7 @@
 | 輸入 | 作用 |
 | --- | --- |
 | `/wifi`、`/server`、`/models`、`/model` | 設定連線 |
+| `/timezone +8` | 設定時區，也可以是 `+5:30` |
 | `/status` | 連線、溫度、腳位、執行中的項目 |
 | `/clear` | 清除對話 |
 | `/debug on`、`raw`、`off` | 顯示 LLM 的輸入輸出 |
@@ -60,11 +61,11 @@ LLM 伺服器（相容 OpenAI API）
 
 1. 提示詞要求 LLM 在缺少必要資訊（例如關閉門檻）時先問，否則直接做。小型模型常會自己選一個數值。
 2. 現在要做的事：下指令，看結果，再決定下一個指令。
-3. 要持續執行的事：使用 `pin blink`、`input`、`rule` 或 `notify`，之後不需要 LLM 也會繼續執行。
-4. 以上都做不到時，才寫組語程式：先 `load`，再用 `call` 或 `start` 執行。
+3. 要持續執行的事：建立 `rule`，之後不需要 LLM 也會繼續執行。
+4. 以上都做不到時，才寫組語程式：先 `load`，再用 `call` 執行，規則裡也能 `call`。
 
 我們信任 LLM 的意圖，但不假設它不會寫錯。所有檢查與詢問都由韌體負責，不依賴 LLM。
-只寫在回答文字中的指令不會執行；回答後若板子沒有任何變更，韌體也會標示出來。
+只寫在回答文字中的指令不會執行；只有在韌體提醒之後，LLM 仍然只回答一個指令時，才會當作要執行。回答後若板子沒有任何變更，韌體也會標示出來。
 
 ## 指令
 
@@ -72,31 +73,57 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 
 | 指令 | 用途 |
 | --- | --- |
-| `status` | 輸入、腳位、程式與執行中的項目 |
-| `pin PIN on\|off` | 開關輸出腳位一次 |
-| `pin PIN blink MS` | 閃爍 |
-| `rule PIN on INPUT -gt N off INPUT -lt N` | 依門檻開關腳位，方向可以相反。以腳位當輸入時：`on button -eq 1 off button -eq 0` |
-| `input NAME FUNCTION NUMBER...` | 把感測器的數值變成 `rule` 與 `notify` 能用的輸入 |
-| `notify INPUT -gt N` | 輸入高於（`-gt`）或低於（`-lt`）門檻時通知使用者 |
-| `i2c scan` | 列出連接的裝置 |
-| `i2c read ADDR REG [COUNT]` | 最多讀 32 個位元組；8 個以內會附上十進位 |
+| `status` | 輸入、腳位、規則與程式 |
+| `pin PIN on\|off\|toggle`、`pin PIN blink MS` | 立刻切換輸出腳位 |
+| `rule NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方 |
+| `rm NAME` | 刪除規則或程式，保存的版本也會刪除 |
+| `input NAME FUNCTION NUMBER...` | 把感測器的數值變成條件能用的輸入 |
+| `call NAME [NUMBER...]` | 執行一次程式，或韌體函式 |
+| `load <<EOF` … `EOF` | 載入組語程式。**載入一定會先問使用者** |
+| `save NAME` | 重開機後保留規則或程式 |
+| `sleep SECONDS` | 等待，最多 60 秒 |
+| `remember [NAME TEXT]`、`forget NAME` | 長期記憶；只輸入 `remember` 會列出全部 |
+| `help`、`help rule`、`man asm` | 指令清單、規則的詳細說明、組語手冊 |
+
+以下是給你用的。LLM 不會被告知有這些指令，因為同一件事有好幾種指令時，它常常選錯：
+
+| 指令 | 用途 |
+| --- | --- |
+| `i2c scan`、`i2c read ADDR REG [COUNT]` | 列出連接的裝置、最多讀 32 個位元組 |
 | `i2c write ADDR REG [BYTE...]` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
 | `i2c direct_read ADDR [COUNT]` | 不送暫存器，直接讀 |
-| `sleep SECONDS` | 等待，例如等量測完成，最多 60 秒 |
-| `stop NAME` | 停止執行中的規則、閃爍、通知、輸入或程式 |
-| `load <<EOF` … `EOF` | 載入組語程式，但不執行。**一定會先問使用者** |
-| `call NAME [NUMBER...]` | 執行一次程式，或韌體函式 |
-| `start NAME MS` | 每隔 MS 毫秒執行程式，必須是 10 的倍數 |
-| `save NAME`、`rm NAME` | 重開機後保留程式、刪除程式 |
-| `boot`、`boot add NAME`、`boot rm LINE` | 每次開機時啟動的項目 |
-| `remember [NAME TEXT]`、`forget NAME` | 長期記憶；只輸入 `remember` 會列出全部 |
-| `help`、`man asm` | 指令清單、組語手冊 |
 
 * `i2c` 指令的數字都是十六進位。`call` 與 `input` 是十進位，十六進位要加 `0x`。
 * 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。`help` 與給 LLM 的說明由同一張表產生。
-* 同一支腳的新 `rule` 或 `blink` 會取代舊的。
-* devicetree 中標示 `confirm` 的腳位，每次用指令開啟或開始控制前都要使用者同意；關閉則不用。
+* devicetree 中標示 `confirm` 的腳位，每次用指令開啟，或建立會用到它的規則時，都要使用者同意；關閉則不用。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
+
+### 規則
+
+```
+rule night when temp -gt 40 and button off do pin led on else pin led off
+rule cool  when temp -gt 40 for 10 do pin led on until temp -lt 35 for 5 do pin led off
+rule heat  when temp -gt 60 do pin led on else when temp -gt 45 do pin led blink 200 else pin led off
+rule door  when button on do pin led on; sleep 30; pin led off
+rule lamp  when button on do pin led toggle
+rule warn  when temp -gt 50 do notify it is hot
+rule flash every 10 do pin led on; sleep 2; pin led off
+rule bye   after 10m do pin led off
+rule water at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
+rule lunch at 12:00 once do notify time for lunch
+rule dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off
+```
+
+* **條件**以 `-gt -ge -lt -le -eq -ne` 比較輸入，用 `and`、`or` 連接。腳位用 `on` 或 `off`。`for` 表示條件必須已經持續多久。
+* **動作**以 `;` 分隔，有 `pin`、`sleep`、`notify 文字`，以及呼叫程式或函式的 `call`。每次條件成立時執行一次。
+* **`else`** 是條件不成立時的動作。有好幾種情況時，以第一個成立的為準。沒有 `else` 時，進行中的動作會做完；
+  條件再次成立則重新開始。
+* **`until`** 是返回時使用的另一個條件。
+* **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
+  板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
+* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但 `temp` 與 `input` 的數值每秒才讀取一次。
+* **好幾條規則可以使用同一支腳，以最後的動作為準。** 名稱相同就取代舊規則。
+* `rm` 會刪除規則並關閉它的腳位。`after` 與 `once` 的規則做完就自動結束，不能保存。
 
 ### 感測器數值
 
@@ -104,30 +131,29 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 
 ```
 ! input humidity i2c_read 0x50 0x20 1
-! rule led on humidity -gt 70 off humidity -lt 60
+! rule fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off
 ```
 
-`status` 會顯示數值。感測器連續失敗 3 次，或 `read_humidity` 被停止時，使用 `humidity` 的項目都會暫停並關閉腳位。
+`status` 會顯示數值。感測器連續失敗 3 次，或 `read_humidity` 被停止時，使用 `humidity` 的規則都會暫停並關閉腳位。
 需要計算的數值要用[組語程式](docs/assembly.md)。
 
 ### 通知
 
-`notify` 指令、組語的 `call notify`，以及因錯誤而停用的程式都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
+規則中的 `notify`、組語的 `call notify`，以及因錯誤而停用的規則都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
 通知**不會**自動觸發 LLM。
 
 ### 重開機之後
 
-預設不會自動啟動任何東西。想要保留時，先讓它執行，再加入開機清單，或叫 LLM 加入；LLM 不會主動加：
+規則與程式會消失，除非你保存它，或叫 LLM 保存；LLM 不會主動做：
 
 ```
-! rule led on temp -gt 65 off temp -lt 60
-! boot add led_rule
+! save night
 ```
 
-之後每次開機，板子都會依清單順序執行同一條指令。只做一次的指令也能加入，例如 `boot add pin led on`。
-程式還需要用 `save` 保存。平常執行時需要同意的項目，加入時也要同意，因為開機時不會再問。
+保存的規則每次開機都會自動生效。`save` 會連同它需要的東西一起保存：呼叫的程式與讀取的輸入。
+`rm` 也會刪除保存的版本。
 
-若上次是因為程式當機、卡死，或電壓不足而重開機，這次就不執行清單，並顯示原因。
+若上次是因為程式當機、卡死，或電壓不足而重開機，這次就不啟動保存的規則，並顯示原因。
 
 ### 長期記憶
 
@@ -162,7 +188,7 @@ agent-pins {
 };
 ```
 
-輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，規則、通知與程式都能使用；規則每 20 ms 檢查一次。
+輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，條件與程式都能使用；條件每 10 ms 檢查一次。
 預設只開放 LED 與按鈕。不能使用的腳位是給 Flash 與 USB 用的。
 
 **I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
@@ -170,7 +196,7 @@ agent-pins {
 ## 組語程式
 
 指令不夠用時，LLM 會寫這樣的程式。板子會先顯示內容並詢問，同意後才載入。之後 `call too_hot` 執行一次，
-`start too_hot 100` 則每 100 ms 執行一次。
+`rule hot every 100ms do call too_hot` 則重複執行。
 
 ```asm
 .func   too_hot                 # 高於 60 度時開燈
@@ -184,7 +210,7 @@ agent-pins {
 
 板子只接受不會越界的程式：只能用已知的名稱、最多 128 條指令，一次執行約 100 ms 內一定結束，
 寫成無窮迴圈也一樣。但它**無法判斷邏輯是否正確**，
-危險的硬體請另外加上硬體保護。最多同時執行 8 個程式（包含規則）。一直失敗的程式會被停用；當機或卡死時會重開機。
+危險的硬體請另外加上硬體保護。最多同時有 12 條規則。程式一直失敗時，該規則會被停用；當機或卡死時會重開機。
 
 格式、檢查與執行方式見 [Assembly programs](docs/assembly.md)（英文）。
 
@@ -192,9 +218,9 @@ agent-pins {
 
 * **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
   要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
-* **重開機後，只有開機清單中的項目會執行。** LLM 或 Wi-Fi 斷線時，執行中的項目仍會繼續。
+* **重開機後，只有保存過的規則會生效。** LLM 或 Wi-Fi 斷線時，規則仍會繼續執行。
 * I2C 只以模擬的 EEPROM 測試過，還沒接過真的感測器。
-* 尚未完成：不寫組語就能表達「持續 10 秒」或「早上 7 點」這類條件、由通知觸發 LLM、逐字顯示回答。
+* 尚未完成：由通知觸發 LLM、逐字顯示回答。
 
 ## 更多說明（英文）
 

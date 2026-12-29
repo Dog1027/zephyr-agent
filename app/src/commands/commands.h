@@ -50,37 +50,25 @@ const struct fasm_pin *command_find_output(const struct shell *sh, const char *n
 /* Asks the user if one of the pins in mask requires it. False if refused: pin.c */
 bool command_confirm_pins(const struct shell *sh, uint32_t mask);
 
-/* Prepares a program that controls one pin. Only one can use a pin, so its name is enough to
- * identify it, and a new one replaces the old one: rule.c
- */
-struct isa_rule command_rule(const struct fasm_pin *pin);
+/* Whether a new rule or program can have this name. Prints an error and returns it otherwise: rule.c */
+int command_check_name(const struct shell *sh, const char *name);
+
+/* The rule behind pin PIN blink: rule.c */
+int command_blink(const struct shell *sh, const struct fasm_pin *pin, uint32_t ms);
+void command_end_blink(const struct fasm_pin *pin);
 
 /* Working memory of the assembler for all commands: program.c */
 extern struct fasm command_fasm;
 
-/* Print an error and return a negative number: program.c */
+/* Prints an error and returns a negative number: program.c */
 int command_print_error(const struct shell *sh, enum runtime_err err, const char *source, size_t len);
-int command_no_program(const struct shell *sh, const char *name);
 
-/* argv: name and numbers of a function in calls.h. Calls it, or only checks that if result is
- * NULL. args has room for COMMAND_MAX_ARGS. Returns like a command: program.c
+/* Functions of calls.h that the shell may use. These print an error and return it like a command:
+ * program.c
  */
 #define COMMAND_MAX_ARGS 7
-int command_call(const struct shell *sh, size_t argc, char **argv, const struct fasm_call **call, int32_t *args,
-    int32_t *result);
-
-/* Runs a program every period_ms and prints the result, followed by note. Returns like a
- * command: job.c
- */
-int command_start(const struct shell *sh, const char *source, size_t len, uint32_t period_ms, const char *note);
-/* Prints an error if s is no time: job.c */
-bool command_parse_ms(const struct shell *sh, const char *s, uint32_t *ms);
-
-/* The command that started a job, NULL if there is none: job.c */
-#define COMMAND_MAX_BOOT 200 /* bytes */
-const char *command_of_job(const char *name);
-
-/* Numbered lines: boot.c */
-void command_print_boot_list(const struct shell *sh);
+int command_find_call(const struct shell *sh, const char *name, size_t num_args, const struct fasm_call **call);
+int command_parse_numbers(const struct shell *sh, size_t argc, char **argv, int32_t *out);
+int command_call_function(const struct shell *sh, const struct fasm_call *call, const int32_t *args, int32_t *result);
 
 #endif

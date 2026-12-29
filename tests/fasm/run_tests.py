@@ -50,7 +50,6 @@ REJECT = [
     ("lw t0, ctx.humidity\nsw t0, ctx.humidity\nret", 4, "NAME"),
     ("li t0, 1\nsw t0, ctx.new\nret", 4, "NAME"),
     (".out new\nli t0, 1\nsw t0, ctx.light\nret", 5, "NAME"),
-    (".out light\nret", 3, "VAR_BUSY"),
     (".out temp\nret", 3, "DIRECTIVE"),
     (".out s0\nret", 3, "DIRECTIVE"),
     (".out\nret", 3, "DIRECTIVE"),
@@ -115,7 +114,6 @@ REJECT = [
     ("li a0, led\ncall pin_get\nli a1, 1\ncall pin_set\nret", 6, "PIN"),
     ("li a0, led\nli a1, 1\nbeqz a1, x\nli a0, fan\nx:\ncall pin_set\nret", 8, "PIN"),
     # used by another function
-    ("li a0, water_pump\nli a1, 0\ncall pin_set\nret", 5, "GPIO_BUSY"),
     # size: 127 instructions + ret (2 words) = 129
     ("li t0, 1\n" * 127 + "ret", 130, "TOO_LARGE"),
     # unsupported instructions

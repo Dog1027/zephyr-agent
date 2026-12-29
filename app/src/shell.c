@@ -19,46 +19,52 @@ static const struct allowed {
     const char *args;
     const char *help;
     bool changes; /* the board, if it succeeds */
+    /* Not told to the LLM, but it may use them: with several for the same thing, it often takes the
+     * wrong one
+     */
+    bool for_user;
 } allowed[] = {
-    { "status", "", "inputs, pins and functions" },
-    { "pin", "PIN on|off", "switch an output pin once, right now", true },
-#ifdef BOARD_I2C
-    { "i2c scan", "", "list the addresses of the connected I2C devices" },
-    { "i2c read", "ADDR REG [COUNT]",
-        "read COUNT bytes from register REG on. In all i2c commands, all numbers are hexadecimal, with or without 0x" },
-    { "i2c write", "ADDR REG [BYTE...]",
-        "write every BYTE to register REG on, there is no COUNT. For devices with 16-bit commands, REG is the command, for example 2400", true },
-    { "i2c direct_read", "ADDR [COUNT]",
-        "read without sending a register first, for example the answer to a command" },
-#endif
-    { "sleep", "SECONDS", "wait, for example 0.5 until a measurement is finished" },
-    { "pin", "PIN blink MS", "permanent: toggle the pin every MS", true },
-    { "input", "NAME FUNCTION NUMBER...", "permanent, only for connected devices: provide the result of a function as the input NAME for rule and "
-        "notify, read every second, for example input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in call", true },
-    { "rule", "PIN on INPUT -gt N off INPUT -lt N",
-        "permanent: switch the pin at limits, for example rule led on temp -gt 70 off temp -lt 65, "
-        "or the other way round. With a pin as input: rule led on button -eq 1 off button -eq 0", true },
-    { "notify", "INPUT -gt N",
-        "permanent: tell the user each time INPUT gets above N, or below N with -lt", true },
-    { "stop", "NAME", "stop what was started by blink, rule, notify, input or start. NAME is the one before \"is running\"",
-        true },
+    { "status", "", "inputs, pins, rules and programs" },
+    { "pin", "PIN on|off|toggle", "switch an output pin once, right now", true },
+    { "pin", "PIN blink MS", "flash: toggle the pin every MS milliseconds until it is switched again, so blink 500 flashes once per "
+        "second", true },
+    { "rule", "NAME when CONDITION [for SECONDS] do ACTIONS [else ACTIONS]", "from now on, each time CONDITION gets true. "
+        "ACTIONS are pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the user) and call, "
+        "separated by ;. Examples: rule fan when temp -gt 40 and button off for 10 do pin led on else pin led off. With "
+        "another limit for off: rule warm when temp -gt 45 do pin led on else when temp -lt 42 do pin led off. From one time to "
+        "another: rule night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off. for means: only after "
+        "CONDITION was true for so long. To switch something on for some time, use sleep: rule door when button on do pin "
+        "led on; sleep 5; pin led off", true },
+    { "rule", "NAME every SECONDS do ACTIONS", "from now on, again and again, for example: rule flash every 10 do pin led on; "
+        "sleep 2; pin led off", true },
+    { "rule", "NAME at HH:MM [once|DAYS] do ACTIONS", "at a time of the day. Every day, only once, or on some days, for example: "
+        "rule water at 07:00 mon,wed,fri do pin led on; sleep 30; pin led off, or: rule lunch at 12:00 once do notify time "
+        "for lunch", true },
+    { "rule", "NAME after SECONDS do ACTIONS", "only once, for everything that is to happen in some time, for example in 10 "
+        "minutes: rule bye after 10m do pin led off. What is to happen now is not part of the rule: do it with a command first", true },
+    { "help rule", "", "all ACTIONS and more about rules: several cases, another limit for the way back" },
+    { "rm", "NAME", "end and delete a rule, its pins are switched off. Also deletes programs", true },
+    { "input", "NAME FUNCTION NUMBER...", "only for connected devices: provide a value for conditions, read every second, for "
+        "example: input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in call", true },
     { "call", "NAME [NUMBER...]", "run a program or a function of the firmware once, for example call i2c_read 0x50 0x40 "
         "2. Numbers are decimal, or hexadecimal with 0x. Functions: i2c_read DEVICE REGISTER BYTES, i2c_direct_read "
         "DEVICE SKIP BYTES, others see man asm", true },
-    { "load", "<<EOF", "load the assembly program in the next lines, up to EOF. It does not run before call or start", true },
-    { "start", "NAME MS", "permanent: run a loaded program every MS milliseconds", true },
-    { "save", "NAME", "only if the user asks: keep a loaded program over a restart of the board. It does not start it", true },
-    { "rm", "NAME", "delete a loaded program", true },
-    { "boot add", "NAME", "only if the user asks for something to go on after a restart of the board: start what is "
-        "running as NAME again at every boot, for example boot add led_rule. Start it first. Instead of NAME, a command "
-        "that does something once, such as pin led on", true },
-    { "boot rm", "LINE", "remove a line from what runs at boot", true },
-    { "boot", "", "show what runs at boot" },
+    { "sleep", "SECONDS", "wait, up to 60 seconds" },
+    { "load", "<<EOF", "only for calculations and very fast signals: load the assembly program in the next lines, up to "
+        "EOF. It only runs with call, here or in a rule", true },
+    { "save", "NAME", "only if the user asks for it to go on after a restart or power failure: keep a rule or program", true },
     { "remember", "[NAME TEXT]", "only if the user asks: remember TEXT for later conversations, in one line. "
         "Replaces what has the same NAME. Without arguments: show everything", true },
     { "forget", "NAME", "the opposite of remember", true },
     { "man asm", "", "the assembly manual, read it before load" },
     { "help", "", "this list" },
+    { "i2c scan", "", "list the addresses of the connected I2C devices", false, true },
+    { "i2c read", "ADDR REG [COUNT]", "read COUNT bytes from register REG on. In all i2c commands, all numbers are "
+        "hexadecimal, with or without 0x", false, true },
+    { "i2c write", "ADDR REG [BYTE...]", "write every BYTE to register REG on, there is no COUNT. For devices with 16-bit "
+        "commands, REG is the command, for example 2400", true, true },
+    { "i2c direct_read", "ADDR [COUNT]", "read without sending a register first, for example the answer to a command",
+        false, true },
 };
 
 /* --- Finding commands --- */
@@ -108,6 +114,9 @@ struct command_input command_input;
 void shell_describe(struct mj_out *out)
 {
     for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
+        if (allowed[i].for_user) {
+            continue;
+        }
         mj_text(out, allowed[i].cmd);
         mj_text(out, " ");
         mj_text(out, allowed[i].args);

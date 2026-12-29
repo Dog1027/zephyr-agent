@@ -16,8 +16,6 @@
 #define FASM_MAX_NAME    31
 #define FASM_MAX_VARS    8
 #define FASM_MAX_VAR     15 /* length of the name */
-#define FASM_PERIOD_STEP 10 /* ms */
-#define FASM_PERIOD_MAX  3600000
 
 #define FASM_R 0x1U
 #define FASM_W 0x2U
@@ -49,7 +47,7 @@ struct fasm_pin {
     bool input; /* cannot be switched */
 };
 
-/* Values shared by all functions: one writes ctx.<name> after .out <name>, the others read it. An
+/* Values shared by all programs: they write ctx.<name> after .out <name>, others read it. An
  * empty name is not used.
  */
 typedef char fasm_vars[FASM_MAX_VARS][FASM_MAX_VAR + 1];
@@ -62,9 +60,7 @@ struct fasm_env {
     size_t num_calls;
     const struct fasm_pin *pins;
     size_t num_pins;
-    uint32_t gpio_busy; /* GPIOs used by other functions */
     const fasm_vars *vars; /* optional */
-    uint32_t vars_busy; /* bits are indexes: written by other functions */
     uint16_t vars_offset; /* in ctx, one field per variable */
 };
 
@@ -81,8 +77,6 @@ enum fasm_err {
     FASM_E_NO_RET,
     FASM_E_UNINIT,
     FASM_E_PIN,
-    FASM_E_GPIO_BUSY,
-    FASM_E_VAR_BUSY,
     FASM_E_TOO_LARGE,
 };
 
