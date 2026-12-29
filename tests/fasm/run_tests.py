@@ -4,6 +4,7 @@
 import glob
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -300,7 +301,16 @@ def test_accept(cli):
     assert crlf == fan, crlf
     assert len(words(limit)) == 128, limit
     assert const.startswith("OK f 10 0x500 "), const
-    return "README example, CRLF, size limit, constants"
+    # The examples in the documentation
+    examples = []
+    for name in ("README.md", "README.zh-TW.md", "docs/assembly.md"):
+        with open(os.path.join(HERE, "..", "..", name), encoding="utf-8") as f:
+            found = re.findall(r"```asm\n(.*?)\n```", f.read(), re.S)
+        assert found, f"no example in {name}"
+        examples += found
+    for source, out in zip(examples, assemble(cli, examples)):
+        assert out.startswith("OK "), f"{source}\n{out}"
+    return f"CRLF, size limit, constants, {len(examples)} examples in the documentation"
 
 
 # (code, steps, expected result after each step: fail number, led, fan, s0, s1)

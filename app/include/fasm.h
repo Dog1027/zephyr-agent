@@ -1,4 +1,4 @@
-/* Checked assembler for the language described in README.md. The instruction set is
+/* Checked assembler for the language described in docs/assembly.md. The instruction set is
  * exchangeable, see isa.h.
  *
  * Plain C without Zephyr dependencies or dynamic allocation, so the same code

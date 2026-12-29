@@ -123,121 +123,35 @@ agent-pins {
 
 **I2C**：SDA = GPIO1、SCL = GPIO3、100 kHz、3.3 V，在同一個檔案設定。內建的上拉電阻只適合短線。
 
-### 擴充
-
-| 想加入 | 要改的地方 |
-| --- | --- |
-| 輸入，例如感測器數值 | 一個讀取函式，以及 `inputs.h` 的 `INPUTS` 加一行 |
-| 指令 | `app/src/commands/` 加一個檔案、`allowed[]` 加一行，見 `commands/commands.h` |
-| Zephyr 內建的 shell 指令 | 開啟它的 `CONFIG_`，`allowed[]` 加一行 |
-| 組語可以呼叫的函式 | `calls.c`，以及 `calls.h` 的 `CALLS` 加一行 |
-| 其他 LLM API | `llm.h` 的 `llm_request()` |
-| 其他 CPU | `app/src/isa/` 加一個實作 `isa.h` 的資料夾，在 `app/CMakeLists.txt` 選用 |
-
-**換板子**需要 `app/boards/` 中的 overlay 與 `.conf`，以及 `justfile` 的設定。換晶片還需要
-`app/src/port/<晶片>/port.h`（見 `board.h`）與 `app/Kconfig` 的 `APP_PORT` 預設值。
-CPU 必須是 32 位元 RISC-V，除非另外加入指令集。缺少什麼，編譯時會說明。
-
 ## 組語函式
 
-```asm
-.func   fan_control             # 取代同名的函式
-.period 100                     # ms，10 的倍數。沒有這行就只執行一次
+指令不夠用時，LLM 會寫這樣的函式。板子會先顯示內容並詢問，同意後才執行。
 
+```asm
+.func   too_hot                 # 高於 60 度時開燈
+.period 100                     # ms。沒有這行就只執行一次
         lw   t0, ctx.temp
         li   t1, 60
-        blt  t0, t1, cool
-        li   a0, fan            # 腳位名稱就是數字
-        li   a1, 1
-        call pin_set
-        ret
-cool:
-        li   a0, fan
-        li   a1, 0
+        li   a0, led
+        slt  a1, t1, t0
         call pin_set
         ret
 ```
 
-* **指令**：RV32IM 的子集，加上 `call`，以及回報錯誤的 `fail N`。沒有迴圈、堆疊與副程式。
-* **暫存器**：`a0`–`a6`、`t0`–`t6`，以及只能讀的 `zero`。`call` 只會改變存放結果的 `a0`。
-* **記憶體**：只能用名稱存取。`ctx.time_ms`、`ctx.temp` 等輸入只能讀；`ctx.s0`–`ctx.s7` 在每次呼叫之間保留。
-  全部是 32 位元整數。只執行一次的程式以它們回傳結果。
-* **硬體**：只能透過韌體函式。
+板子只接受不會越界的程式：只能用已知的名稱、不能往回跳、最多 128 條指令。但它**無法判斷邏輯是否正確**，
+危險的硬體請另外加上硬體保護。最多同時執行 8 個函式（包含規則）。一直失敗的函式會被停用；當機或卡死時會重開機。
 
-| 函式 | 參數 | 結果 |
-| --- | --- | --- |
-| `pin_set` | 腳位、1 開或 0 關 | |
-| `pin_get` | 腳位 | 1 開、0 關 |
-| `notify` | 數值 | |
-| `i2c_read` | 裝置、暫存器、1–3 個位元組 | 數值，先收到的在高位；錯誤為 -1 |
-| `i2c_write` | 裝置、暫存器、數值、0–3 個位元組 | 0；錯誤為 -1 |
+格式、檢查與執行方式見 [Assembly functions](docs/assembly.md)（英文）。
 
-### 檢查內容
+## 限制
 
-拒收時會附上行號、原因與提示，由 LLM 修正：
+* **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
+  要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
+* **重開機後不會載入任何函式與規則。** LLM 或 Wi-Fi 斷線時，它們仍會繼續執行。
+* I2C 只以模擬的 EEPROM 測試過，還沒接過真的感測器。
+* 尚未完成：Flash 中的函式庫、由通知觸發 LLM、逐字顯示回答。
 
-```
-error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not set
-```
+## 更多說明（英文）
 
-* 只能使用已知的名稱、指令與暫存器，數值不能超出範圍
-* 只能往後面的程式碼跳，結尾必須是 `ret`、`fail` 或 `j`，因此每次呼叫一定會結束
-* 暫存器要先寫入才能讀取，呼叫的參數都要設定
-* 一支腳同時只屬於一個函式
-* 最多 128 條指令
-
-這能保證程式不會越界，**但不保證邏輯正確**。使用者同意前會看到程式內容；危險的硬體請另外加上硬體保護。
-
-### 執行
-
-* 最多 8 個函式、每個 512 bytes，由一個 thread 每 10 ms 一輪呼叫。規則與閃爍也是這種函式。
-* 函式連續失敗 3 次就停用並關閉它的腳位，其他函式繼續執行。
-* 當機或卡死（watchdog，約 1 秒）時會重開機，並說明是哪個函式。
-* 函式只存在 RAM，**重開機後不會載入任何函式**。
-
-## 連線
-
-* 只支援 HTTP，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
-* 斷線與伺服器暫時錯誤會重試 3 次。收到完整回答才執行指令，因此重試不會重複動作。
-* 對話記憶 20 KB，滿了就捨棄最舊的對話。Wi-Fi 斷線時，函式仍會繼續執行。
-
-**雲端模型**需要區域網路內的代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰：
-
-```
-板子 ──HTTP──> 代理 ──HTTPS＋金鑰──> 雲端 LLM
-```
-
-這樣估計可省下 40–50 KB RAM（目前約剩 60 KB），金鑰也不必放在板子上。代理只開放給區域網路，並設定費用上限。
-
-## 評估 LLM
-
-換模型或改提示詞後，先在電腦上評估，再用於板子：
-
-```
-just eval qwen3.5-dflash2:9b --repeat 3
-```
-
-它在 QEMU 中執行真正的韌體，並連接真正的 LLM。`EXEC` 代表什麼都沒執行，應由提示詞與韌體排除；
-`TASK` 代表做錯了，要靠更好的模型改善。題目在 `tests/llm/eval.py`。
-要用其他語言提問，就以 `--questions` 指定檔案，例如 `--questions tests/llm/questions.zh-TW.json`。
-
-## 測試
-
-在 dev container 內執行：
-
-| 指令 | 內容 | 需要板子 |
-| --- | --- | --- |
-| `just test-asm` | 組譯器：與 GNU as 比對、錯誤與隨機的程式 | 否 |
-| `just test-json` | JSON 程式碼 | 否 |
-| `just test-http` | HTTP 連線，使用假的伺服器 | 否 |
-| `just test-qemu` | 函式迴圈，以及與模擬 LLM 的完整對話 | 否 |
-| `just board-test selftest` | 在晶片上測試函式迴圈，包含當機 | 是 |
-| `just board-test hwtest` | RAM、Flash、溫度、BLE | 是 |
-
-## 尚未完成
-
-* I2C 只以模擬的 EEPROM 測試過，還沒接過真的感測器
-* Flash 中的函式庫
-* 由通知觸發 LLM
-* 逐字顯示回答、整理過長的對話
-* 韌體內建 HTTPS（可能）
+* [Assembly functions](docs/assembly.md)：組語函式
+* [Development](docs/development.md)：加入輸入、指令與板子，評估 LLM，執行測試

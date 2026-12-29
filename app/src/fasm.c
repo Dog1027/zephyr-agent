@@ -1,5 +1,5 @@
 /* Checked assembler: everything that does not depend on the instruction set, which
- * is in src/isa/. The language is described in README.md.
+ * is in src/isa/. The language is described in docs/assembly.md.
  *
  * Single pass: jumps only go forward, so every jump is patched when its label
  * is defined, and all paths into a label are known by then. That also makes the
