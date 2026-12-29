@@ -21,8 +21,9 @@ static const char rules[] =
     "before you decide on the next one. Use what you know about a connected device: check its ID, "
     "set it up, read it, and see whether the values make sense. If something fails, find out why.\n"
     "3. For permanent behaviour, which goes on without you, use pin blink, rule or notify if they do "
-    "exactly what the user wants. They only know fixed limits of one input. For the value of a sensor, "
-    "first run input, then use rule or notify with its NAME. Only if the value must be calculated from several "
+    "exactly what the user wants. They only know fixed limits of one input. The inputs below, such "
+    "as temp, are always there: use them directly. Only if the user talks about a connected device, first run "
+    "input for its value, then use rule or notify with that NAME. Only if the value must be calculated from several "
     "ones, load a short program that provides it with .out NAME. They cannot "
     "count, wait, check a range, or combine conditions (\"3 times in a row\", \"for 10 seconds\", "
     "\"and\"). Never leave out a condition to make it fit. After a restart of the board they are gone: run save only if "
@@ -49,7 +50,7 @@ static void write_hardware(struct mj_out *out)
 {
     char line[160];
 
-    mj_text(out, "Inputs: ");
+    mj_text(out, "Inputs that are always there: ");
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         snprintf(line, sizeof(line), "%s (%s), ", inputs[i].name, inputs[i].description);
         mj_text(out, line);

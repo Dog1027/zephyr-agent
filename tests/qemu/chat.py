@@ -87,7 +87,7 @@ def test(b):
         assert line in body["messages"][0]["content"], line
     # The manual is only sent on request
     system = body["messages"][0]["content"]
-    assert "Inputs: temp (chip temperature, degrees Celsius), time_ms (uptime)." in system, system
+    assert "Inputs that are always there: temp (chip temperature, degrees Celsius), time_ms (uptime)." in system, system
     tool = body["tools"][0]["function"]
     assert tool["name"] == "shell" and tool["parameters"]["required"] == ["command"], tool
     assert "\nload <<EOF - " in tool["description"] and "\nman asm  - " in tool["description"], tool

@@ -33,7 +33,7 @@ static const struct allowed {
 #endif
     { "sleep", "SECONDS", "wait, for example 0.5 until a measurement is finished" },
     { "pin", "PIN blink MS", "permanent: toggle the pin every MS", true },
-    { "input", "NAME FUNCTION NUMBER...", "permanent: provide the result of a function as the input NAME for rule and "
+    { "input", "NAME FUNCTION NUMBER...", "permanent, only for connected devices: provide the result of a function as the input NAME for rule and "
         "notify, read every second, for example input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in call", true },
     { "rule", "PIN on INPUT -gt N off INPUT -lt N",
         "permanent: switch the pin at limits, for example rule led on temp -gt 70 off temp -lt 65, "
