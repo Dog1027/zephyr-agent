@@ -21,6 +21,9 @@ HW = {"GPIO_OUT_W1TS": 0x60004008, "GPIO_OUT_W1TC": 0x6000400C,
 R_OPS = "add sub and or xor sll srl sra slt sltu mul div divu rem remu".split()
 I_OPS = "addi andi ori xori slti sltiu".split()
 S_OPS = "slli srli srai".split()
+# Without the i, as GNU as
+I_OPS += "add and or xor slt sltu".split()
+S_OPS += "sll srl sra".split()
 B_OPS = "beq bne blt bge bltu bgeu bgt ble bgtu bleu".split()
 Z_OPS = "beqz bnez bltz bgez bgtz blez".split()
 LI_EDGES = [0, 1, -1, 2047, 2048, -2048, -2049, 4095, 4096, 0x7FF, 0x800, 0xFFF, 0x1000, 0x17FF,
@@ -70,6 +73,10 @@ REJECT = [
     *[(f"li {r}, 1\nret", 3, "REG") for r in ("sp", "ra", "gp", "tp", "s0", "s1", "x5", "a8", "t7")],
     # ranges
     ("li t0, 1\naddi t0, t0, 2048\nret", 4, "RANGE"),
+    ("li t0, 1\nadd t0, t0, 2048\nret", 4, "RANGE"),
+    ("li t0, 1\nsll t0, t0, 32\nret", 4, "RANGE"),
+    ("li t0, 1\nsub t0, t0, 1\nret", 4, "SYNTAX"),
+    ("li t0, 1\nmul t0, t0, 3\nret", 4, "SYNTAX"),
     ("li t0, 1\naddi t0, t0, -2049\nret", 4, "RANGE"),
     ("li t0, 1\nandi t0, t0, 0xFFF\nret", 4, "RANGE"),
     ("li t0, 1\nslli t0, t0, 32\nret", 4, "RANGE"),

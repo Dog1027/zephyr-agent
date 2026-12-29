@@ -113,7 +113,8 @@ def test(b):
     ]
     for i in range(0, len(cases), 5):
         part = cases[i:i + 5]
-        out, req = b.say("試試", [call(*(c for c, _ in part)), reply("好")])
+        failed = part[-1][1].startswith("error")  # then the LLM is reminded once
+        out, req = b.say("試試", [call(*(c for c, _ in part))] + [reply("好")] * (1 + failed))
         for (c, e), x in zip(part, outputs(req[1]), strict=True):
             assert x.startswith(e) or re.match(e, x), (c, e, x)
     assert "temp: 25 C" in b.say("! status")[0] and "command not found" in b.say("! ls")[0]
@@ -197,8 +198,8 @@ def test(b):
         assert ok in outputs(req[1])[0] and "控制腳位：led（GPIO8）" in out, (text, req[1])
     out, req = b.say("換", [call(f"kill hot5\n{load(COUNTER)}\nkill count"), reply("好")], ["y"])
     assert [o[:9] for o in outputs(req[1])[0].split("\n")] == ["ok: hot5 ", "ok: funct", "ok: count"], req[1]
-    out, req = b.say("空的", [call("load <<EOF\nEOF"), call("load"), reply("好")])
-    assert all("error: no program" in outputs(r)[0] for r in req[1:]), req
+    out, req = b.say("空的", [call("load <<EOF\nEOF"), call("load"), reply("好"), reply("好")])
+    assert all("error: no program" in outputs(r)[0] for r in req[1:3]), req
     yield "unusual forms of load"
 
     # Without .period: runs once, returns a result, and nothing stays loaded
@@ -207,7 +208,7 @@ def test(b):
     assert outputs(req[1]) == ["ok: read ran once, result: s0=0 s1=25"] and "只執行一次" in out, (out, req[1])
     out = b.say("/status")[0]
     assert "led (GPIO8): on" in out and "no functions" in out, out
-    out, req = b.say("壞", [call("load <<EOF\n.func x\nfail 7\nEOF"), reply("好")], ["y"])
+    out, req = b.say("壞", [call("load <<EOF\n.func x\nfail 7\nEOF"), reply("好"), reply("好")], ["y"])
     assert outputs(req[1]) == ["error: x ran once and stopped with fail 7"], req[1]
     # It may not touch the pins of a running function, nor replace one with its name
     b.say("! pin led blink")
@@ -228,6 +229,16 @@ def test(b):
     out, req = b.say("關燈", [call("pin led off"), call("kill led_rule", "pin led off"), reply("好")])
     assert outputs(req[2]) == ["ok: led_rule removed, its pins are off",
                                "ok: led is off"], req[2]
+    # Announced, but not done: reminded, and again after the next command, but not twice in a row
+    b.say("/clear")
+    out, req = b.say("計數", [call("man asm"), reply("已載入"), call(load(BAD)), reply("修正了"), call(load(COUNTER)), reply("完成")], ["y"])
+    assert "沒有載入程式" in out and "沒有再試" in out and "count is running" in outputs(req[5])[0], out
+    b.say("! kill count")
+    out, req = b.say("計數", [call(load(BAD)), reply("我來修正程式"), call(load(COUNTER)), reply("完成")], ["y"])
+    assert "last command failed" in req[2]["messages"][-1]["content"] and "count is running" in outputs(req[3])[0], req
+    b.say("! kill count")
+    out, req = b.say("計數", [call(load(BAD)), reply("我來修正程式"), reply("沒有完成")])
+    assert out.count("沒有再試") == 1 and "沒有完成" in out and "沒有操作板子" in out, out
     yield "repeated mistakes"
 
     # /debug shows only new messages, the reasoning and the untouched answer

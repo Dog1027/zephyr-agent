@@ -231,6 +231,28 @@ static bool load_store(struct fasm *as, bool store)
 
 /* --- Instructions --- */
 
+/* As GNU as, "add t0, t1, 5" means addi. Returns in itself if the next operand is not a number
+ * or there is no such instruction.
+ */
+static const struct insn *immediate_form(const struct fasm *as, const struct insn *in)
+{
+    const char *p = as->p;
+
+    while (p < as->end && (*p == ' ' || *p == '\t')) {
+        p++;
+    }
+    if (p == as->end || (*p != '-' && (*p < '0' || *p > '9'))) {
+        return in;
+    }
+    for (size_t i = 0; i < ARRAY_LEN(insns); i++) {
+        if ((insns[i].fmt == FMT_I || insns[i].fmt == FMT_SHIFT)
+            && insns[i].base == (in->base ^ OP(0, 0) ^ OPI(0, 0))) {
+            return &insns[i];
+        }
+    }
+    return in;
+}
+
 bool isa_instruction(struct fasm *as, struct fasm_token t)
 {
     const struct insn *in = NULL;
@@ -250,18 +272,23 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
 
     switch (in->fmt) {
     case FMT_R:
-        if (!dst_reg(as, &rd) || !fasm_expect(as, ',') || !src_reg(as, &rs1) || !fasm_expect(as, ',')
-            || !src_reg(as, &rs2)) {
-            return false;
-        }
-        fasm_set_unknown(as, rd);
-        return fasm_emit(as,
-            in->base | ((uint32_t)rd << 7) | ((uint32_t)rs1 << 15) | ((uint32_t)rs2 << 20));
-
     case FMT_I:
     case FMT_SHIFT:
-        if (!dst_reg(as, &rd) || !fasm_expect(as, ',') || !src_reg(as, &rs1) || !fasm_expect(as, ',')
-            || !(in->fmt == FMT_I ? fasm_imm(as, -2048, 2047, &value) : fasm_imm(as, 0, 31, &value))) {
+        if (!dst_reg(as, &rd) || !fasm_expect(as, ',') || !src_reg(as, &rs1) || !fasm_expect(as, ',')) {
+            return false;
+        }
+        if (in->fmt == FMT_R) {
+            in = immediate_form(as, in);
+        }
+        if (in->fmt == FMT_R) {
+            if (!src_reg(as, &rs2)) {
+                return false;
+            }
+            fasm_set_unknown(as, rd);
+            return fasm_emit(as,
+                in->base | ((uint32_t)rd << 7) | ((uint32_t)rs1 << 15) | ((uint32_t)rs2 << 20));
+        }
+        if (!(in->fmt == FMT_I ? fasm_imm(as, -2048, 2047, &value) : fasm_imm(as, 0, 31, &value))) {
             return false;
         }
         fasm_set_unknown(as, rd);

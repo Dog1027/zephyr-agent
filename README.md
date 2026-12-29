@@ -136,7 +136,7 @@ tool_calls: shell {"command": "pin led on"} → 白名單 → Zephyr shell 執�
   `kill`、`man` 與 `-gt`。新增指令時也依此命名，不自創符號。
 * 你在終端機輸入 `! <指令>`，會直接執行同樣的指令，不經過 LLM。指令與輸出會加進對話，LLM 之後看得到。
 * 單次回答上限為 2048 tokens；太長被截斷時，其中的指令都不執行。
-* 手冊結尾會提醒「還沒有載入」；LLM 讀完手冊卻沒有下一個指令就回答時，韌體會提醒一次。
+* 手冊結尾會提醒「還沒有載入」。LLM 讀完手冊或指令失敗後，沒有再下指令就回答時，韌體會提醒它，但不連續提醒兩次。
 * 組語手冊不放在系統提示詞中，由 LLM 用 `man asm` 取得；沒看過就載入函式時，韌體會直接把手冊交給它。
 * 使用**需確認**的輸出時，不論哪個指令都要先問使用者，由韌體直接詢問 y/n，不交給 LLM 判斷。
 * 「開」與「關」依腳位的安全值換算成高低電位，LLM 不需要知道 LED 是低電位動作。
@@ -249,6 +249,7 @@ cool:
 | --- | --- |
 | 運算 | `add` `sub` `and` `or` `xor` `sll` `srl` `sra` `slt` `sltu` |
 | 立即值運算 | `addi` `andi` `ori` `xori` `slli` `srli` `srai` `slti` `sltiu` |
+| | 寫成 `add t0, t1, 5` 也可以，和 GNU 組譯器一樣視為 `addi`；`and` `or` `xor` `sll` `srl` `sra` `slt` `sltu` 相同 |
 | 乘除 | `mul` `div` `divu` `rem` `remu` |
 | 存取 | `lw` `sw` |
 | 跳躍 | `beq` `bne` `blt` `bge` `bgt` `ble` `bltu` `bgeu` `bgtu` `bleu` `j` |

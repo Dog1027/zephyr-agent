@@ -31,7 +31,9 @@ static char text[TEXT_SIZE];
 struct turn {
     bool changed; /* a command changed the board */
     bool refused; /* the user refused a command */
-    bool manual; /* read, but no command since then */
+    bool manual; /* the last command only returned the manual */
+    bool failed_last; /* the last command failed */
+    bool reminded; /* that something is not done, and no command since then */
     int bad; /* answers without effect in a row */
     /* Commands that failed since the board was last changed */
     uint32_t failed[8];
@@ -175,6 +177,8 @@ static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
         bool manual = strstr(result.output, COMMAND_MANUAL_TITLE) != NULL;
 
         turn->manual = manual;
+        turn->reminded = false;
+        turn->failed_last = result.failed;
         printk("  %s\n", manual ? "（組語手冊）" : result.output);
         mj_text(out, result.output);
         cmd = shell_find(cmd + len, &len);
@@ -304,11 +308,18 @@ static int handle_response(struct turn *turn, size_t len, bool last)
             return reject_answer(turn, "LLM 只寫出指令，沒有執行",
                 "This was only text, nothing was executed. Call the tool shell with this command.");
         }
-        if (ret == 0 && !last && turn->manual) {
-            turn->manual = false; /* only once: it may have been a question about the manual */
-            return reject_answer(turn, "LLM 讀完手冊，但沒有載入程式",
-                "No program was loaded: you only read the manual. Call the tool shell now with load <<EOF "
-                "and the complete program, or tell the user that it is not done.");
+        /* Models announce the next step and stop, or say that it is done. Not twice in a row:
+         * it may also have been a question, or cannot be done.
+         */
+        if (ret == 0 && !last && !turn->reminded && (turn->manual || turn->failed_last)) {
+            turn->reminded = true;
+            return turn->manual
+                ? reject_answer(turn, "LLM 讀完手冊，但沒有載入程式",
+                    "No program was loaded: you only read the manual. Call the tool shell now with load "
+                    "<<EOF and the complete program, or tell the user that it is not done.")
+                : reject_answer(turn, "上一個指令失敗，LLM 沒有再試",
+                    "Your last command failed, so it is not done. Call the tool shell now with the "
+                    "corrected command, or tell the user what is not done and why.");
         }
         return ret;
     }

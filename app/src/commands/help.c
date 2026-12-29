@@ -8,8 +8,9 @@ void command_print_manual(const struct shell *sh)
 {
     shell_print(sh, COMMAND_MANUAL_TITLE);
     shell_print(sh, "The first line is .func name. Without .period, the program runs exactly once, right "
-                    "now, and you get s0-s7 as its result: for reading, calculating or trying "
-                    "something. For permanent behaviour, the second line is .period ms, a multiple of "
+                    "now: for reading, calculating or trying something. To return a number, only store "
+                    "it: sw t0, ctx.s0. You get s0-s7 as decimal numbers; there is no screen and "
+                    "nothing to print or convert. For permanent behaviour, the second line is .period ms, a multiple of "
                     "10: then it is called again and again, once per period. It must run to ret.");
     shell_print(sh, "%s%s", isa_manual, isa_example);
     /* Without this, LLMs take the example for their own program and say that it is loaded */
