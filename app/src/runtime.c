@@ -85,7 +85,7 @@ static void disable(struct entry *e)
 
 static void call(struct entry *e, int64_t now)
 {
-    fn_t fn = (fn_t)BOARD_EXEC_ADDR(slots[e->slot]);
+    fn_t fn = (fn_t)PORT_EXEC_ADDR(slots[e->slot]);
     int32_t ret;
 
     e->ctx.time_ms = (int32_t)now;

@@ -1,5 +1,15 @@
-/* Hardware access. Boards other than the ESP32-C3 (QEMU) get simulated GPIO
- * registers in RAM, so that the runtime can be tested without the hardware.
+/* Hardware access. Most of it goes through Zephyr's drivers and the devicetree and works on
+ * every board: the pins (agent-pins), the temperature (alias die-temp0) and the watchdog
+ * (alias watchdog0).
+ *
+ * What Zephyr does not offer is in src/port/<name>/port.h, selected by CONFIG_APP_PORT:
+ *   PORT_NAME               for the user and the LLM
+ *   PORT_GPIO_SET, _CLEAR   addresses of the registers that switch the pins whose bits are 1
+ *   PORT_GPIO_IN            address of the register with the levels
+ *   PORT_GPIO_USABLE(n)     whether an agent pin may be GPIO n
+ *   PORT_EXEC_ADDR(ptr)     where the CPU executes code that was written to ptr
+ *   PORT_RETAINED           for variables that keep their value over a reset
+ * and optionally PORT_AFTER_WRITE and PORT_FIXED_TEMP, see src/port/sim.
  */
 #ifndef BOARD_H
 #define BOARD_H
@@ -9,34 +19,7 @@
 
 #include <zephyr/kernel.h>
 
-#ifdef CONFIG_SOC_SERIES_ESP32C3
-
-#include <esp_attr.h>
-#include <soc/gpio_reg.h>
-#include <soc/soc.h>
-
-#define BOARD_GPIO_OUT_W1TS GPIO_OUT_W1TS_REG
-#define BOARD_GPIO_OUT_W1TC GPIO_OUT_W1TC_REG
-#define BOARD_GPIO_IN       GPIO_IN_REG
-
-/* The same SRAM has a data bus and an instruction bus address */
-#define BOARD_EXEC_ADDR(ptr) MAP_DRAM_TO_IRAM((uintptr_t)(ptr))
-
-/* Not initialised at boot: keeps its value over a reset, not over power loss */
-#define BOARD_RETAINED RTC_NOINIT_ATTR
-
-#else
-
-extern volatile uint32_t board_sim_gpio[3];
-
-#define BOARD_GPIO_OUT_W1TS ((uint32_t)&board_sim_gpio[0])
-#define BOARD_GPIO_OUT_W1TC ((uint32_t)&board_sim_gpio[1])
-#define BOARD_GPIO_IN       ((uint32_t)&board_sim_gpio[2])
-
-#define BOARD_EXEC_ADDR(ptr) ((uintptr_t)(ptr))
-#define BOARD_RETAINED       __noinit
-
-#endif
+#include "port.h"
 
 /* Configures all pins as outputs at their safe level */
 int board_init(void);
@@ -49,13 +32,15 @@ void board_gpio_write(uint8_t gpio, bool high);
 /* Sets every pin in mask to its safe level */
 void board_gpio_safe(uint32_t mask);
 
-/* Called after each function: applies the simulated registers */
+/* Called after each function */
 void board_after_call(void);
 
-/* Chip temperature in degrees Celsius */
+/* Chip temperature in degrees Celsius. -ENOTSUP if the board has no sensor. */
 int board_read_temp(int32_t *temp);
 
-/* Resets the chip unless board_watchdog_feed() is called at least every 500 ms */
+/* Resets the chip unless board_watchdog_feed() is called at least every 500 ms.
+ * Without a watchdog in the devicetree, these do nothing.
+ */
 int board_watchdog_start(void);
 void board_watchdog_feed(void);
 

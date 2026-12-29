@@ -37,7 +37,8 @@ main ─┬─ menu            使用者的 / 指令
            ├─ llm        連線：llm_http（Wi-Fi）、llm_serial（QEMU）
            └─ shell      白名單、用 Zephyr shell 執行
                 └─ commands/   每個指令一個檔案
-                     ├─ names、board   腳位
+                     ├─ names          腳位與程式可用的名稱
+                     ├─ board、port/   硬體；port/ 是唯一與晶片有關的部分
                      ├─ inputs         定期讀取的輸入
                      └─ runtime        函式：fasm（組譯）、isa/（指令集）、crash
 ```
@@ -54,8 +55,26 @@ main ─┬─ menu            使用者的 / 指令
 | 自己的指令 | `commands/` 加一個檔案，再於 `allowed[]` 加一行，步驟寫在 `commands/commands.h` |
 | 使用者的 `/` 指令 | `menu.c` 的表加一行 |
 | LLM 連線方式（TLS、其他 API） | 實作 `llm.h` 的 `llm_request()` |
+| 其他 Zephyr 板子 | 設定檔與一個 `port.h`，見下方 |
 | CPU 指令集 | 實作 `isa.h`（第 8 節） |
 | 評估題目 | `tests/llm/eval.py` 加一個問題與判斷函式（第 9 節） |
+
+### 換板子
+
+以 `just` 或 `west build -b <板子>` 選擇，程式其他部分不用改：
+
+| 步驟 | 內容 |
+| --- | --- |
+| 1. `app/boards/<板子>.overlay` | `agent-pins`、console；溫度與看門狗用 Zephyr 的標準別名 `die-temp0`、`watchdog0`，沒有也能運作 |
+| 2. `app/boards/<板子>.conf` | 開啟網路、感測器等驅動 |
+| 3. `app/src/port/<晶片>/port.h` | Zephyr 沒有提供的部分：名稱、GPIO 暫存器位址、可用的 GPIO、RAM 執行位址、重開機後保留的變數。說明在 `board.h` |
+| 4. `app/Kconfig` 的 `APP_PORT` | 加一行預設值 |
+| 5. `justfile` | `board`、序列埠與燒錄參數 |
+
+同一顆晶片的其他板子只需要 1、2、5。缺少 `port.h` 或 CPU 指令集時，編譯會直接報錯並說明要加什麼。
+
+目前的前提：CPU 是 32 位元 RISC-V、所有腳位在同一個 GPIO 控制器，且晶片有獨立的「設為高」與「設為低」暫存器。
+前兩項不符時也會在編譯時報錯。
 
 ### 決策流程
 

@@ -7,8 +7,19 @@ project(app LANGUAGES C)
 zephyr_include_directories(include)
 target_include_directories(app PRIVATE src)
 
+# What Zephyr does not know about the chip, see include/board.h
+set(PORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/port/${CONFIG_APP_PORT})
+if(CONFIG_APP_PORT STREQUAL "" OR NOT EXISTS ${PORT_DIR}/port.h)
+  message(FATAL_ERROR "No port for this chip: add src/port/<name>/port.h, see include/board.h, "
+    "and select it with CONFIG_APP_PORT")
+endif()
+target_include_directories(app PRIVATE ${PORT_DIR})
+if(EXISTS ${PORT_DIR}/port.c)
+  target_sources(app PRIVATE ${PORT_DIR}/port.c)
+endif()
+
 # Instruction set of the functions, see include/isa.h
-if(CONFIG_RISCV)
+if(CONFIG_RISCV AND NOT CONFIG_64BIT)
   set(ISA riscv)
 else()
   message(FATAL_ERROR "No instruction set for this CPU in src/isa/")

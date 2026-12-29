@@ -24,10 +24,14 @@
 
 const struct fasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, PIN) };
 
+/* Programs know one set of GPIO registers, so there can only be one controller */
+#define CONTROLLER(node) DT_DEP_ORD(DT_GPIO_CTLR(node, gpios))
+
 #define CHECK_PIN(node)                                                                           \
-    BUILD_ASSERT(DT_GPIO_PIN(node, gpios) < 22, "agent-pins: the ESP32-C3 has GPIO0-21");         \
-    BUILD_ASSERT(DT_GPIO_PIN(node, gpios) < 12 || DT_GPIO_PIN(node, gpios) > 19,                  \
-        "agent-pins: GPIO12-17 are flash, GPIO18-19 are USB");                                    \
+    BUILD_ASSERT(PORT_GPIO_USABLE(DT_GPIO_PIN(node, gpios)),                                      \
+        "agent-pins: this GPIO is not usable, see port.h of the board");                          \
+    BUILD_ASSERT(CONTROLLER(node) * NUM_PINS == DT_FOREACH_CHILD_SEP(AGENT_PINS, CONTROLLER, (+)), \
+        "agent-pins: all pins must be on the same GPIO controller");                              \
     BUILD_ASSERT(sizeof(PIN_NAME(node)) <= MAX_PIN_NAME + 1, "agent-pins: name is too long");
 DT_FOREACH_CHILD(AGENT_PINS, CHECK_PIN)
 
@@ -56,9 +60,9 @@ static const struct fasm_field fields[] = {
 };
 
 static const struct fasm_reg regs[] = {
-    { "GPIO_OUT_W1TS", BOARD_GPIO_OUT_W1TS, PINS_MASK, FASM_W, FASM_REG_GPIO_SET },
-    { "GPIO_OUT_W1TC", BOARD_GPIO_OUT_W1TC, PINS_MASK, FASM_W, FASM_REG_GPIO_CLEAR },
-    { "GPIO_IN", BOARD_GPIO_IN, 0, FASM_R, FASM_REG_GPIO_IN },
+    { "GPIO_OUT_W1TS", PORT_GPIO_SET, PINS_MASK, FASM_W, FASM_REG_GPIO_SET },
+    { "GPIO_OUT_W1TC", PORT_GPIO_CLEAR, PINS_MASK, FASM_W, FASM_REG_GPIO_CLEAR },
+    { "GPIO_IN", PORT_GPIO_IN, 0, FASM_R, FASM_REG_GPIO_IN },
 };
 
 const struct fasm_env names_env = {

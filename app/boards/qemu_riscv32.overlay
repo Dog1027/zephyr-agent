@@ -1,4 +1,4 @@
-/* Simulated pins for the tests: see app/src/board.c */
+/* Simulated pins for the tests: see app/src/port/sim */
 #include <zephyr/dt-bindings/gpio/gpio.h>
 
 / {

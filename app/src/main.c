@@ -52,7 +52,7 @@ int main(void)
     }
 
     k_sleep(K_SECONDS(2));
-    printk("\nESP32-C3 agent v%s，輸入 /help 查看說明\n", APP_VERSION_STRING);
+    printk("\n" PORT_NAME " agent v%s，輸入 /help 查看說明\n", APP_VERSION_STRING);
     if (ret != 0) {
         printk("無法讀取設定（錯誤 %d）\n", ret);
     }

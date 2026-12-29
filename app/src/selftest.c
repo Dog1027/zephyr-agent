@@ -24,7 +24,7 @@ enum stage {
     STAGE_HANG,
 };
 
-static BOARD_RETAINED struct {
+static PORT_RETAINED struct {
     uint32_t magic;
     uint32_t stage;
     uint32_t passed;

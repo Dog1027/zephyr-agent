@@ -4,10 +4,11 @@
 
 #include <zephyr/sys/util.h>
 
+#include "board.h"
 #include "names.h"
 
 static const char rules[] =
-    "You control a small ESP32-C3 board for the user with the tool shell. Its shell is similar to "
+    "You control a small " PORT_NAME " board for the user with the tool shell. Its shell is similar to "
     "that of U-Boot. Answer in the user's language (Chinese: Traditional Chinese), short, plain "
     "text, no Markdown. To do something, call the tool shell, for example with the command \"pin led "
     "on\".\n"

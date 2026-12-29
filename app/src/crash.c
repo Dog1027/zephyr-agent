@@ -15,7 +15,7 @@
 
 #define CRASH_MAGIC 0x43525348U
 
-static BOARD_RETAINED struct {
+static PORT_RETAINED struct {
     uint32_t magic;
     uint32_t running; /* table entry + 1, 0 = none */
     uint32_t fault;
