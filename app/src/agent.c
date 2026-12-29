@@ -9,6 +9,7 @@
 #include "chat_config.h"
 #include "commands/commands.h"
 #include "console.h"
+#include "events.h"
 #include "history.h"
 #include "llm.h"
 #include "llm_debug.h"
@@ -86,6 +87,7 @@ static int request(void)
     int64_t start = k_uptime_get();
     int ret;
 
+    events_print();
     llm_debug_request(write_body, text, sizeof(text));
     printk("...\r");
     ret = request_with_retry();
@@ -106,6 +108,7 @@ static int add_user_message(const char *content)
 
     mj_text(out, "[");
     mj_text(out, result.output);
+    events_describe(out);
     mj_text(out, "]\n\n");
     mj_text(out, content);
     return history_end();

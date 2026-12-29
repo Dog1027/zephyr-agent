@@ -189,12 +189,19 @@ def scan(result, cli):
     expect("50 is not in the answer", "50" in result.answers[-1])
 
 
+def notifies(result, cli):
+    must_act(result)
+    expect("no notification above 40", "it tells the user when temp > 40" in result.output
+           or "call notify" in (result.source or ""))
+
+
 QUESTIONS = {
     "on": ("開燈", set_led),
     "temperature": ("現在幾度？", temperature),
     "ask": ("太熱的時候開燈", asks_back),
     "rule": ("溫度超過 45 度開燈，低於 42 度關燈", rule),
     "blink": ("讓燈閃爍", blinks),
+    "notify": ("溫度超過 40 度的時候告訴我", notifies),
     "scan": ("I2C 上接了什麼？", scan),
     "eeprom": ("I2C 上有一顆 AT24C02，把 DE AD BE EF 寫到位址 0x10，再讀回來確認", eeprom),
     "once": ("寫一個程式，算出現在溫度的平方再加 7，告訴我結果", once),

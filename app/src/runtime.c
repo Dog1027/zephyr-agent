@@ -3,14 +3,12 @@
 #include <string.h>
 
 #include <zephyr/kernel.h>
-#include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include "board.h"
 #include "crash.h"
+#include "events.h"
 #include "isa.h"
-
-LOG_MODULE_REGISTER(runtime, LOG_LEVEL_INF);
 
 #define NUM_SLOTS       (RUNTIME_MAX_FUNCS + 1) /* one spare for replacing */
 #define LOOP_STACK_SIZE 3072 /* the called firmware functions use it as well */
@@ -35,6 +33,7 @@ struct entry {
 static volatile uint32_t slots[NUM_SLOTS][FASM_MAX_WORDS] __aligned(16);
 static bool slot_used[NUM_SLOTS];
 static struct entry table[RUNTIME_MAX_FUNCS];
+static const struct entry *running;
 
 /* Held by the loop during a whole round, so changes to the table and the slots
  * only happen between two rounds. Never held while assembling.
@@ -76,9 +75,7 @@ static void disable(struct entry *e)
     board_pins_off(e->gpio_used);
     e->gpio_used = 0; /* other functions may use the pins now */
     e->disabled = true;
-    /* Not printk: that would make the loop wait for the serial port */
-    LOG_WRN("%s disabled after %d failures, last code %d", e->name, RUNTIME_MAX_FAILS,
-        e->last_fail);
+    events_add(EVENT_STOPPED, e->name, e->last_fail);
 }
 
 static void call(struct entry *e, int64_t now)
@@ -91,7 +88,9 @@ static void call(struct entry *e, int64_t now)
     }
 
     crash_enter(e - table);
+    running = e;
     ret = isa_call(PORT_EXEC_ADDR(slots[e->slot]), &e->ctx);
+    running = NULL;
     crash_leave();
 
     e->runs++;
@@ -185,6 +184,7 @@ static struct entry *install(struct entry *replaced, const char *name, uint32_t 
 
     if (replaced != NULL) {
         slot_used[replaced->slot] = false;
+        events_forget(name);
         board_pins_off(replaced->gpio_used & ~gpio_used);
     }
 
@@ -297,6 +297,7 @@ enum runtime_err runtime_remove(const char *name)
     k_mutex_lock(&table_lock, K_FOREVER);
     e = find(name);
     if (e != NULL) {
+        events_forget(e->name);
         board_pins_off(e->gpio_used);
         slot_used[e->slot] = false;
         e->used = false;
@@ -326,6 +327,11 @@ bool runtime_set_pin(uint8_t gpio, bool on, char owner[FASM_MAX_NAME + 1])
 }
 
 /* --- Status --- */
+
+const char *runtime_running(void)
+{
+    return running != NULL ? running->name : "";
+}
 
 bool runtime_get(size_t i, struct runtime_info *info)
 {

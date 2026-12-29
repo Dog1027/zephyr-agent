@@ -19,8 +19,8 @@ static const char rules[] =
     "2. To do or find out something now, run commands, as many as you need. Look at every result "
     "before you decide on the next one. Use what you know about a connected device: check its ID, "
     "set it up, read it, and see whether the values make sense. If something fails, find out why.\n"
-    "3. For permanent behaviour, which goes on without you, use pin blink or rule if they do "
-    "exactly what the user wants. rule only has one limit for on and one for off. It cannot "
+    "3. For permanent behaviour, which goes on without you, use pin blink, rule or notify if they do "
+    "exactly what the user wants. They only know fixed limits of one input. They cannot "
     "count, wait, check a range, or combine conditions (\"3 times in a row\", \"for 10 seconds\", "
     "\"and\"). Never leave out a condition to make it fit.\n"
     "4. Only for what these commands cannot do, write an assembly program and load it: with "
@@ -33,7 +33,8 @@ static const char rules[] =
     "ok. After ok do not repeat the command; tell the user in one sentence. If a command returned an "
     "error, fix the cause and try again, or tell the user.\n"
     "Every message of the user starts with the state of the board in [brackets], added by the "
-    "firmware. Use its values, but never repeat the block.\n"
+    "firmware. Use its values, but never repeat the block. Lines with new: are what happened since the "
+    "last message.\n"
     "\n";
 
 static void write_hardware(struct mj_out *out)

@@ -39,6 +39,7 @@ main ─┬─ menu            使用者的 / 指令
                 └─ commands/   每個指令一個檔案
                      ├─ names          腳位與程式可用的名稱
                      ├─ calls          程式可以呼叫的韌體函式
+                     ├─ events         板子主動回報的通知
                      ├─ board、port/   硬體；port/ 是唯一與晶片有關的部分
                      ├─ inputs         定期讀取的輸入
                      └─ runtime        函式：fasm（組譯）、isa/（指令集）、crash
@@ -100,6 +101,7 @@ main ─┬─ menu            使用者的 / 指令
 | 「開燈」 | `pin led on` |
 | 「讀取 I2C 上的感測器」 | `i2c scan` → 讀晶片 ID → `i2c write` 設定 → `sleep` → `i2c read` |
 | 「超過 65 度開燈，低於 60 度關」 | `rule led on temp -gt 65 off temp -lt 60` |
+| 「超過 50 度時告訴我」 | `notify temp -gt 50` |
 | 「溫度連續 5 次超過 65 度才開燈」 | 自己寫函式 |
 
 ### 確認意圖
@@ -134,6 +136,7 @@ tool_calls: shell {"command": "pin led on"} → 白名單 → Zephyr shell 執�
 | `sleep SECONDS` | 等待，例如等感測器量測完；最多 60 秒，可用 Ctrl-C 停止 |
 | `pin PIN blink MS` | 閃爍 |
 | `rule PIN on INPUT -gt N off INPUT -lt N` | 依門檻持續控制，方向可以相反。名稱固定為 `<PIN>_rule`，同一支腳的新規則會取代舊的 |
+| `notify INPUT -gt N` | 輸入超過（`-gt`）或低於（`-lt`）門檻時通知使用者；離開門檻滿 1 分鐘後才會再通知 |
 | `load <<EOF` … `EOF` | 執行組語程式：一次，或有 `.period` 時持續執行。**執行前需使用者同意** |
 | `kill NAME` | 移除規則或函式 |
 | `help`、`man asm` | 指令清單、組語手冊 |
@@ -320,6 +323,7 @@ error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not
 | --- | --- | --- |
 | `pin_set` | 腳位、1 開或 0 關 | 無 |
 | `pin_get` | 腳位 | 1 開、0 關 |
+| `notify` | 數值 | 無。通知使用者與 LLM，見第 11 節 |
 | `i2c_read` | 裝置位址、暫存器、位元組數 1–3 | 讀到的數值，先收到的在高位；裝置沒有回應時為 -1 |
 | `i2c_write` | 裝置位址、暫存器、數值、位元組數 0–3 | 0；裝置沒有回應時為 -1 |
 
@@ -464,6 +468,21 @@ LLM 在執行時**不附測資**：預期答案若也由 LLM 撰寫，它誤解�
   不會改到執行中的程式碼。解析與組譯時不持有 mutex，不會拖慢迴圈。
 * 函式不在 ISR 中執行。
 * 接收、解析與組譯在較低優先度的 thread 執行。
+
+### 通知
+
+板子上的程式可以主動回報，不必等人詢問（`app/src/events.c`）：
+
+```
+[通知] temp_gt_50：52
+[通知] pump_ctl 連續失敗，已停用（錯誤碼 3）
+```
+
+* **來源**：`notify` 指令、組語的 `call notify`，以及函式因連續失敗而停用。
+* **使用者**立即看到；正在輸入的字會保留。等待 LLM 回答時，則在下一次請求前或回答後顯示。
+* **LLM** 在使用者的下一句話中看到。通知**不會自動觸發 LLM**，沒人在場時它不會自己行動。
+* 同一個程式的同一種通知每 10 秒最多顯示一次，期間只累計次數，因此不會洗版。
+* 只存在 RAM 中，最多記住 8 種；重開機後清除。
 
 ### 錯誤處理
 

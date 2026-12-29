@@ -6,6 +6,8 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 
+#include "events.h"
+
 static const struct device *const uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
 
 /* Typed while console_cancelled() was looking for Ctrl-C */
@@ -14,6 +16,13 @@ static struct {
     size_t head;
     size_t count;
 } pending;
+
+static void keep(uint8_t c)
+{
+    if (pending.count < sizeof(pending.data)) {
+        pending.data[(pending.head + pending.count++) % sizeof(pending.data)] = c;
+    }
+}
 
 bool console_cancelled(void)
 {
@@ -24,11 +33,19 @@ bool console_cancelled(void)
             pending.count = 0;
             return true;
         }
-        if (pending.count < sizeof(pending.data)) {
-            pending.data[(pending.head + pending.count++) % sizeof(pending.data)] = c;
-        }
+        keep(c);
     }
     return false;
+}
+
+static bool has_input(void)
+{
+    unsigned char c;
+
+    if (pending.count == 0 && uart_poll_in(uart, &c) == 0) {
+        keep(c);
+    }
+    return pending.count > 0;
 }
 
 /* Polling is enough: the hardware buffers input and makes the sender wait when
@@ -69,16 +86,32 @@ static void skip_escape_sequence(void)
     }
 }
 
-int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden)
+/* Events are shown above the line that is being typed */
+static void show_events(const char *prompt, const char *buf, size_t n)
+{
+    printk(n > 0 ? "\n" : "\r");
+    events_print();
+    printk("%s%.*s", prompt, (int)n, buf);
+}
+
+static int read_line(const char *prompt, char *buf, size_t cap, bool hidden, bool events)
 {
     static bool last_was_cr;
     size_t n = 0;
 
     printk("%s", prompt);
     while (true) {
-        uint8_t c = console_getc();
-        bool skip_lf = last_was_cr && c == '\n';
+        uint8_t c;
+        bool skip_lf;
 
+        while (events && !has_input()) {
+            if (events_pending()) {
+                show_events(prompt, buf, n);
+            }
+            k_msleep(2);
+        }
+        c = console_getc();
+        skip_lf = last_was_cr && c == '\n';
         last_was_cr = c == '\r';
         if (skip_lf) {
             continue;
@@ -123,13 +156,18 @@ int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden)
     }
 }
 
+int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden)
+{
+    return read_line(prompt, buf, cap, hidden, !hidden);
+}
+
 bool console_confirm(const char *question)
 {
     char answer[8];
 
     while (true) {
         printk("%s", question);
-        if (console_read_line(" (y/n) ", answer, sizeof(answer), false) < 0) {
+        if (read_line(" (y/n) ", answer, sizeof(answer), false, false) < 0) {
             return false;
         }
         if (strcmp(answer, "y") == 0 || strcmp(answer, "Y") == 0) {

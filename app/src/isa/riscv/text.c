@@ -71,3 +71,16 @@ void isa_write_blink(char *buf, size_t cap, const struct isa_rule *rule)
         "li a0, %s\nmv a1, t0\ncall pin_set\nret\n",
         rule->name, rule->period_ms, rule->pin);
 }
+
+void isa_write_notify(char *buf, size_t cap, const struct isa_rule *rule, int pause)
+{
+    snprintf(buf, cap,
+        ".func %s\n.period %d\n"
+        "lw a0, ctx.%s\nli t0, %d\nlw t1, ctx.s0\n"
+        "%s a0, t0, hit\n"
+        "beqz t1, idle\naddi t1, t1, -1\nsw t1, ctx.s0\n"
+        "idle:\nret\n"
+        "hit:\nli t2, %d\nsw t2, ctx.s0\nbnez t1, known\ncall notify\n"
+        "known:\nret\n",
+        rule->name, rule->period_ms, rule->input, rule->on_value, rule->above ? "bgt" : "blt", pause);
+}

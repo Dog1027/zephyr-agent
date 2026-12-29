@@ -8,7 +8,9 @@
 #include "inputs.h"
 #include "isa.h"
 
-#define PERIOD_MS 100
+#define PERIOD_MS        100
+#define NOTIFY_PERIOD_MS 1000 /* as often as the inputs are read */
+#define NOTIFY_PAUSE     60 /* periods; a value that changes around the limit must not flood the user */
 
 struct limit {
     const char *input;
@@ -106,3 +108,31 @@ static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
     return pin != NULL ? threshold(sh, pin, argc - 2, argv + 2) : -EINVAL;
 }
 SHELL_CMD_ARG_REGISTER(rule, NULL, "switches a pin at limits", cmd_rule, 3, 7);
+
+/* The name says what it is about, because the user sees it in the notification */
+static int cmd_notify(const struct shell *sh, size_t argc, char **argv)
+{
+    struct isa_rule rule = { .period_ms = NOTIFY_PERIOD_MS };
+    char source[384], note[96], name[FASM_MAX_NAME + 1];
+    struct limit limit;
+
+    if (!parse_limit(&argv[1], &limit)) {
+        shell_print(sh, "error: notify needs one limit, for example: notify temp -gt 45. For anything "
+                        "else write a function that uses call notify, see man asm");
+        return -EINVAL;
+    }
+    if (!known_input(sh, limit.input)) {
+        return -EINVAL;
+    }
+    snprintf(name, sizeof(name), "%s_%s_%s%d", limit.input, limit.above ? "gt" : "lt",
+        limit.value < 0 ? "minus_" : "", abs(limit.value));
+    rule.name = name;
+    rule.input = limit.input;
+    rule.above = limit.above;
+    rule.on_value = limit.value;
+    isa_write_notify(source, sizeof(source), &rule, NOTIFY_PAUSE);
+    snprintf(note, sizeof(note), ": it tells the user when %s %c %d", limit.input, limit.above ? '>' : '<',
+        limit.value);
+    return command_load(sh, source, strlen(source), false, note);
+}
+SHELL_CMD_ARG_REGISTER(notify, NULL, "tells the user about a limit", cmd_notify, 4, 0);

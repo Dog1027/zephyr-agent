@@ -1,0 +1,145 @@
+#include "events.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <zephyr/kernel.h>
+#include <zephyr/sys/util.h>
+
+#include "fasm.h"
+
+#define MAX_EVENTS  8
+#define SHOW_PERIOD 10000 /* ms */
+
+/* One entry per program and kind, so a program that reports all the time fills neither the
+ * screen nor the memory
+ */
+struct event {
+    char program[FASM_MAX_NAME + 1]; /* empty: unused */
+    enum event_kind kind;
+    int32_t value; /* the last one */
+    int64_t time;
+    int64_t shown_at; /* 0: never */
+    uint32_t to_show; /* how often since it was shown */
+    uint32_t to_tell; /* how often since the LLM was told */
+};
+
+static struct event events[MAX_EVENTS];
+static struct k_spinlock lock;
+
+/* An existing entry, or the oldest one, preferably without news */
+static struct event *entry_for(enum event_kind kind, const char *program)
+{
+    struct event *best = &events[0];
+
+    for (size_t i = 0; i < ARRAY_SIZE(events); i++) {
+        struct event *e = &events[i];
+        bool news = e->to_show + e->to_tell > 0, best_news = best->to_show + best->to_tell > 0;
+
+        if (e->kind == kind && strcmp(e->program, program) == 0) {
+            return e;
+        }
+        if (news != best_news ? !news : e->time < best->time) {
+            best = e;
+        }
+    }
+    *best = (struct event){ .kind = kind };
+    snprintf(best->program, sizeof(best->program), "%s", program);
+    return best;
+}
+
+void events_add(enum event_kind kind, const char *program, int32_t value)
+{
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    struct event *e = entry_for(kind, program);
+
+    e->value = value;
+    e->time = k_uptime_get();
+    e->to_show++;
+    e->to_tell++;
+    k_spin_unlock(&lock, key);
+}
+
+void events_forget(const char *program)
+{
+    k_spinlock_key_t key = k_spin_lock(&lock);
+
+    for (size_t i = 0; i < ARRAY_SIZE(events); i++) {
+        if (strcmp(events[i].program, program) == 0) {
+            events[i].to_show = 0;
+            events[i].shown_at = 0;
+        }
+    }
+    k_spin_unlock(&lock, key);
+}
+
+static bool is_due(const struct event *e)
+{
+    return e->to_show > 0 && (e->shown_at == 0 || k_uptime_get() - e->shown_at >= SHOW_PERIOD);
+}
+
+bool events_pending(void)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(events); i++) {
+        if (is_due(&events[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Copies entry i and clears one of its counters. Returns false if there is nothing new. */
+static bool take(size_t i, bool for_user, struct event *out)
+{
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    struct event *e = &events[i];
+    bool news = for_user ? is_due(e) : e->to_tell > 0;
+
+    *out = *e;
+    if (news && for_user) {
+        e->to_show = 0;
+        e->shown_at = k_uptime_get();
+    }
+    else if (news) {
+        e->to_tell = 0;
+    }
+    k_spin_unlock(&lock, key);
+    return news;
+}
+
+void events_print(void)
+{
+    struct event e;
+
+    for (size_t i = 0; i < ARRAY_SIZE(events); i++) {
+        if (!take(i, true, &e)) {
+            continue;
+        }
+        if (e.kind == EVENT_STOPPED) {
+            printk("[通知] %s 連續失敗，已停用（錯誤碼 %d）", e.program, (int)e.value);
+        }
+        else {
+            printk("[通知] %s：%d", e.program, (int)e.value);
+        }
+        if (e.to_show > 1) {
+            printk("（共 %u 次）", (unsigned int)e.to_show);
+        }
+        printk("\n");
+    }
+}
+
+void events_describe(struct mj_out *out)
+{
+    char line[128];
+    struct event e;
+
+    for (size_t i = 0; i < ARRAY_SIZE(events); i++) {
+        if (!take(i, false, &e)) {
+            continue;
+        }
+        snprintf(line, sizeof(line), "\nnew: %s %s %d, %u times, the last %u s ago", e.program,
+            e.kind == EVENT_STOPPED ? "was stopped after failures, last code" : "notified the user:",
+            (int)e.value, (unsigned int)e.to_tell, (unsigned int)((k_uptime_get() - e.time) / 1000));
+        mj_text(out, line);
+    }
+}

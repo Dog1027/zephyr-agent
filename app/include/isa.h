@@ -48,7 +48,7 @@ struct isa_rule {
     const char *name;
     int period_ms;
     const char *pin;
-    /* Only for isa_write_threshold() */
+    /* Not for isa_write_blink() */
     const char *input; /* ctx field */
     bool above; /* on if input > on_value, off if < off_value; otherwise the reverse */
     int on_value;
@@ -58,6 +58,10 @@ struct isa_rule {
 /* Write the source of the rule */
 void isa_write_threshold(char *buf, size_t cap, const struct isa_rule *rule);
 void isa_write_blink(char *buf, size_t cap, const struct isa_rule *rule);
+/* Calls notify when input > on_value (or <), and again only after this was not the case for
+ * pause periods
+ */
+void isa_write_notify(char *buf, size_t cap, const struct isa_rule *rule, int pause);
 
 /* --- CPU: cpu.c, not in the host tests --- */
 

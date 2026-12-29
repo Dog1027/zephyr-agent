@@ -34,6 +34,7 @@ target_sources(app PRIVATE
   src/chat_config.c
   src/console.c
   src/crash.c
+  src/events.c
   src/fasm.c
   src/history.c
   src/inputs.c

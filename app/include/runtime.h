@@ -59,6 +59,9 @@ bool runtime_find(const char *name, struct runtime_info *info);
 /* Sets a pin directly. If a function uses it, returns false and its name. */
 bool runtime_set_pin(uint8_t gpio, bool on, char owner[FASM_MAX_NAME + 1]);
 
+/* For the functions that programs call: name of the program that is just running */
+const char *runtime_running(void);
+
 #ifdef CONFIG_APP_SELFTEST
 size_t runtime_slots_used(void);
 /* Registers unchecked machine code, to test the crash handling */

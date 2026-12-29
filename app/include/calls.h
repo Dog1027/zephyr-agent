@@ -28,6 +28,9 @@
 #define CALLS(X)                                                                                  \
     X(pin_set, 2, FASM_CALL_USES_PIN | FASM_CALL_NO_RESULT, "a0 = pin, a1 = 1 on or 0 off")       \
     X(pin_get, 1, 0, "a0 = pin; result: 1 on, 0 off")                                             \
+    X(notify, 1, FASM_CALL_NO_RESULT,                                                             \
+        "a0 = number, which is shown to the user at once, and to you with the next message. Call " \
+        "it when something happens, not in every run")                                            \
     CALLS_I2C(X)
 
 #define CALL_INDEX(_name, _args, _flags, _help) CALL_##_name,

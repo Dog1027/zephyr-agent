@@ -190,6 +190,46 @@ def test(b):
     b.say("! kill led_rule")
     yield "rules"
 
+    # Notifications: shown at once, above the line that is being typed, and told to the LLM once
+    out, req = b.say("超過 20 度告訴我", [call("notify temp -gt 20"), reply("好")])
+    assert outputs(req[1]) == ["ok: function temp_gt_20 is running every 1000 ms: it tells the user when temp > 20"], req[1]
+    b.send("開")
+    b.wait(r"\[通知\] temp_gt_20：25\n> 開")
+    messages = b.say("燈", [reply("好")])[1][0]["messages"]
+    assert re.search(r"\nnew: temp_gt_20 notified the user: 25, 1 times, the last \d+ s ago\]\n\n開燈$", messages[-1]["content"]), messages[-1]
+    time.sleep(2.5)  # still above the limit: not again
+    assert b.say("嗨", [reply("嗨")])[1][0]["messages"][-1]["content"].count("new:") == 0 and b.log.count("[通知]") == 1
+    b.say("! kill temp_gt_20")
+    for c, name in (("temp -lt 30", "temp_lt_30"), ("temp -ge -5", "temp_gt_minus_6")):
+        assert f"{name} is running" in b.say(f"! notify {c}")[0], c
+        b.wait(rf"\[通知\] {name}：25\n> ")
+        b.say(f"! kill {name}")
+    for c, e in (("temp -gt 99", "temp_gt_99 is running"), ("temp", "error: "), ("temp > 5", "error: notify needs one limit"),
+                 ("hum -gt 5", "error: there is no input 'hum'")):
+        assert e in b.say(f"! notify {c}")[0], c
+    b.say("! kill temp_gt_99")
+    # A program that reports all the time does not flood the screen
+    b.say("/clear")
+    b.say("! man asm")
+    before = b.log.count("[通知]")
+    b.say("一直說", [call(load(".func noisy\n.period 10\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify\nret")),
+                    call(load(".func broken\n.period 100\nfail 7")), reply("好")], ["y", "y"])
+    b.wait(r"\[通知\] broken 連續失敗，已停用（錯誤碼 7）\n> ")
+    time.sleep(1)
+    content = b.say("怎麼了", [reply("好")])[1][0]["messages"][-1]["content"]
+    assert "\nnew: broken was stopped after failures, last code 7, 1 times" in content and "function broken: disabled" in content, content
+    assert int(re.search(r"new: noisy notified the user: \d+, (\d+) times", content)[1]) > 50, content
+    assert b.log.count("[通知] noisy") == 1 and b.log.count("[通知]") == before + 2, b.log[-800:]
+    b.say("! kill noisy")
+    b.say("! kill broken")
+    # Shown at once for a new program with the same name, but nothing old after its end
+    b.say("! notify temp -lt 30")
+    b.wait(r"\[通知\] temp_lt_30：25\n> ")
+    b.say("! kill temp_lt_30")
+    time.sleep(8)
+    assert b.log.count("[通知] noisy") == 1 and "通知" not in b.say("/status")[0], b.log[-800:]
+    yield "notifications"
+
     # Without the manual, nothing is loaded and nobody is asked. The rest of the answer was
     # written without it as well.
     b.say("/clear")

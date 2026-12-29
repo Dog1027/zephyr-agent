@@ -4,6 +4,8 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
+#include "events.h"
+#include "runtime.h"
 
 /* The assembler has checked the pin */
 static int32_t call_pin_set(const int32_t *a)
@@ -15,6 +17,12 @@ static int32_t call_pin_set(const int32_t *a)
 static int32_t call_pin_get(const int32_t *a)
 {
     return board_pin_is_on((uint8_t)a[0]);
+}
+
+static int32_t call_notify(const int32_t *a)
+{
+    events_add(EVENT_NOTIFY, runtime_running(), a[0]);
+    return 0;
 }
 
 #ifdef BOARD_I2C
