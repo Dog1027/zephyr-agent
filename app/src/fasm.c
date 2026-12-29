@@ -466,6 +466,9 @@ static bool claim_pin(struct fasm *as, const struct fasm_call *call, uint8_t r)
         if (as->value[r] != env->pins[i].gpio) {
             continue;
         }
+        if (env->pins[i].input) {
+            return FASM_FAIL(as, FASM_E_PIN, "%s is an input", env->pins[i].name);
+        }
         if ((env->gpio_busy & bit) != 0) {
             return FASM_FAIL(as, FASM_E_GPIO_BUSY, "%s is used by another function", env->pins[i].name);
         }

@@ -36,7 +36,8 @@ cool:
 * **Instructions**: a subset of RV32IM, plus `call`, and `fail N` to report an error. No stack or
   subroutines.
 * **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
-* **Memory**: only by name. `ctx.time_ms`, `ctx.temp` and other inputs are read-only; `ctx.s0`–`ctx.s7` keep
+* **Memory**: only by name. `ctx.time_ms`, `ctx.temp`, other inputs and all pins (`ctx.button` is 0 or 1,
+  as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` keep
   their values from run to run after `start`. All are 32-bit integers.
 * **Shared values**: after `.out humidity`, a program that was started can write `ctx.humidity`, and all others, `rule` and `notify` can
   read it, see below.
@@ -52,6 +53,7 @@ cool:
 | `i2c_write` | device, register, value, 0–3 bytes | 0; -1 on error |
 | `i2c_direct_read` | device, bytes to skip, 1–3 bytes | as `i2c_read`, without sending a register |
 | `delay_us` | microseconds | |
+| `pulse_us` | pin, 1 or 0, longest wait in µs | how long the next pulse is on (1) or off (0) in µs; -1 if there is none |
 | `time_us` | | time in microseconds, for differences |
 
 For 16-bit commands, use the high byte as the register and the low byte as the value: `0x2400` is

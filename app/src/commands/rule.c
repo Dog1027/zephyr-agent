@@ -13,13 +13,27 @@
 #define NOTIFY_PERIOD_MS 1000 /* as often as the inputs are read */
 #define NOTIFY_PAUSE     60 /* periods; a value that changes around the limit must not flood the user */
 
+/* For pins, or short presses of a button would be missed */
+#define PIN_PERIOD_MS    20
+#define PIN_PAUSE        3
+
 struct limit {
     const char *input;
     bool above;
     int value;
 };
 
-/* INPUT -gt N, with the operators of the shell's test command */
+static bool is_pin(const char *name)
+{
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        if (strcmp(name, pins[i].name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* INPUT -gt N, with the operators of the shell's test command. For pins, also -eq 1 and -eq 0. */
 static bool parse_limit(char **argv, struct limit *limit)
 {
     const char *op = argv[1];
@@ -29,6 +43,11 @@ static bool parse_limit(char **argv, struct limit *limit)
     limit->input = argv[0];
     limit->above = op[0] == '-' && op[1] == 'g';
     limit->value = (int)strtol(argv[2], &end, 10);
+    if (strcmp(op, "-eq") == 0 && is_pin(argv[0]) && (limit->value == 0 || limit->value == 1)) {
+        limit->above = limit->value == 1; /* > 0 or < 1 */
+        limit->value = !limit->value;
+        return end != argv[2] && *end == '\0';
+    }
     if (or_equal) {
         limit->value += limit->above ? -1 : 1;
     }
@@ -48,6 +67,9 @@ static bool known_input(const struct shell *sh, const char *name)
             return true;
         }
     }
+    if (is_pin(name)) {
+        return true;
+    }
     for (size_t i = 0; i < FASM_MAX_VARS; i++) {
         if (runtime_get_var(i, &var) && strcmp(name, var.name) == 0) {
             return true;
@@ -56,6 +78,9 @@ static bool known_input(const struct shell *sh, const char *name)
     shell_fprintf(sh, SHELL_NORMAL, "error: there is no input '%s', only time_ms", name);
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         shell_fprintf(sh, SHELL_NORMAL, " %s", inputs[i].name);
+    }
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        shell_fprintf(sh, SHELL_NORMAL, " %s", pins[i].name);
     }
     for (size_t i = 0; i < FASM_MAX_VARS; i++) {
         if (runtime_get_var(i, &var)) {
@@ -99,7 +124,7 @@ static int threshold(const struct shell *sh, const struct fasm_pin *pin, size_t 
     /* What the rule really does, in case the LLM tells the user something else */
     snprintf(note, sizeof(note), ": %s on when %s %c %d, off when %s %c %d", pin->name, on.input,
         on.above ? '>' : '<', rule.on_value, on.input, on.above ? '<' : '>', rule.off_value);
-    return command_start(sh, source, strlen(source), PERIOD_MS, note);
+    return command_start(sh, source, strlen(source), is_pin(on.input) ? PIN_PERIOD_MS : PERIOD_MS, note);
 }
 
 struct isa_rule command_rule(const struct fasm_pin *pin)
@@ -115,7 +140,7 @@ struct isa_rule command_rule(const struct fasm_pin *pin)
 
 static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
 {
-    const struct fasm_pin *pin = command_find_pin(sh, argv[1]);
+    const struct fasm_pin *pin = command_find_output(sh, argv[1]);
 
     return pin != NULL ? threshold(sh, pin, argc - 2, argv + 2) : -EINVAL;
 }
@@ -142,9 +167,9 @@ static int cmd_notify(const struct shell *sh, size_t argc, char **argv)
     rule.input = limit.input;
     rule.above = limit.above;
     rule.on_value = limit.value;
-    isa_write_notify(source, sizeof(source), &rule, NOTIFY_PAUSE);
+    isa_write_notify(source, sizeof(source), &rule, is_pin(limit.input) ? PIN_PAUSE : NOTIFY_PAUSE);
     snprintf(note, sizeof(note), ": it tells the user when %s %c %d", limit.input, limit.above ? '>' : '<',
         limit.value);
-    return command_start(sh, source, strlen(source), NOTIFY_PERIOD_MS, note);
+    return command_start(sh, source, strlen(source), is_pin(limit.input) ? PIN_PERIOD_MS : NOTIFY_PERIOD_MS, note);
 }
 SHELL_CMD_ARG_REGISTER(notify, NULL, "tells the user about a limit", cmd_notify, 4, 0);

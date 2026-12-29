@@ -218,6 +218,7 @@ int command_call(const struct shell *sh, size_t argc, char **argv, const struct 
     if (ret != 0 || result == NULL) {
         return ret;
     }
+    calls_begin();
     *result = calls_dispatch(a[0], a[1], a[2], a[3], a[4], a[5], a[6], (uint32_t)(*call - calls));
     if (*result == -1) {
         shell_print(sh, "error: %s returned -1. %s", (*call)->name, (*call)->help);

@@ -15,10 +15,10 @@
 
 使用 Zephyr RTOS。韌體訊息為英文，提示詞要求 LLM 以使用者的語言回答。測試過的板子：
 
-| `chip` | Zephyr 板子 | LED | I2C SDA、SCL | 不能使用 |
-| --- | --- | --- | --- | --- |
-| `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO22、GPIO23 | GPIO12–13、24–30 |
-| `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO1、GPIO3 | GPIO12–19 |
+| `chip` | Zephyr 板子 | `led` | `button`（BOOT） | I2C SDA、SCL | 不能使用 |
+| --- | --- | --- | --- | --- | --- |
+| `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO22、GPIO23 | GPIO12–13、24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO9 | GPIO1、GPIO3 | GPIO12–19 |
 
 ## 快速開始
 
@@ -73,9 +73,9 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | 指令 | 用途 |
 | --- | --- |
 | `status` | 輸入、腳位、程式與執行中的項目 |
-| `pin PIN on\|off` | 開關腳位一次 |
+| `pin PIN on\|off` | 開關輸出腳位一次 |
 | `pin PIN blink MS` | 閃爍 |
-| `rule PIN on INPUT -gt N off INPUT -lt N` | 依門檻開關腳位，方向可以相反 |
+| `rule PIN on INPUT -gt N off INPUT -lt N` | 依門檻開關腳位，方向可以相反。以腳位當輸入時：`on button -eq 1 off button -eq 0` |
 | `input NAME FUNCTION NUMBER...` | 把感測器的數值變成 `rule` 與 `notify` 能用的輸入 |
 | `notify INPUT -gt N` | 輸入高於（`-gt`）或低於（`-lt`）門檻時通知使用者 |
 | `i2c scan` | 列出連接的裝置 |
@@ -153,10 +153,17 @@ agent-pins {
         description = "Water pump";             /* 給 LLM 看的說明 */
         confirm;                                /* 開啟前先詢問 */
     };
+
+    door {
+        gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+        description = "Door switch, on while the door is open";
+        input;                                  /* 只能讀取 */
+    };
 };
 ```
 
-只支援輸出，開機時全部關閉。預設只開放 LED。不能使用的腳位是給 Flash 與 USB 用的。
+輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，規則、通知與程式都能使用；規則每 20 ms 檢查一次。
+預設只開放 LED 與按鈕。不能使用的腳位是給 Flash 與 USB 用的。
 
 **I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
 

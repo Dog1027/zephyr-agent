@@ -16,10 +16,10 @@
 #define SPEC(node) GPIO_DT_SPEC_GET(node, gpios),
 static const struct gpio_dt_spec specs[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, SPEC) };
 
-static const struct gpio_dt_spec *find_spec(uint8_t gpio)
+static const struct gpio_dt_spec *find_spec(uint8_t gpio, bool output)
 {
     for (size_t i = 0; i < NUM_PINS; i++) {
-        if (specs[i].pin == gpio) {
+        if (specs[i].pin == gpio && !(output && pins[i].input)) {
             return &specs[i];
         }
     }
@@ -29,10 +29,9 @@ static const struct gpio_dt_spec *find_spec(uint8_t gpio)
 int board_init(void)
 {
     for (size_t i = 0; i < NUM_PINS; i++) {
-        /* Input as well, to read the real level */
-        int ret = gpio_is_ready_dt(&specs[i])
-            ? gpio_pin_configure_dt(&specs[i], GPIO_INPUT | GPIO_OUTPUT_INACTIVE)
-            : -ENODEV;
+        /* Outputs as input as well, to read the real level */
+        gpio_flags_t flags = pins[i].input ? GPIO_INPUT : GPIO_INPUT | GPIO_OUTPUT_INACTIVE;
+        int ret = gpio_is_ready_dt(&specs[i]) ? gpio_pin_configure_dt(&specs[i], flags) : -ENODEV;
 
         if (ret != 0) {
             return ret;
@@ -43,7 +42,7 @@ int board_init(void)
 
 void board_pin_set(uint8_t gpio, bool on)
 {
-    const struct gpio_dt_spec *spec = find_spec(gpio);
+    const struct gpio_dt_spec *spec = find_spec(gpio, true);
 
     if (spec != NULL) {
         gpio_pin_set_dt(spec, on);
@@ -52,7 +51,7 @@ void board_pin_set(uint8_t gpio, bool on)
 
 bool board_pin_is_on(uint8_t gpio)
 {
-    const struct gpio_dt_spec *spec = find_spec(gpio);
+    const struct gpio_dt_spec *spec = find_spec(gpio, false);
 
     return spec != NULL && gpio_pin_get_dt(spec) == 1;
 }
@@ -65,6 +64,19 @@ void board_pins_off(uint32_t mask)
         }
     }
 }
+
+#ifdef CONFIG_GPIO_EMUL
+#include <zephyr/drivers/gpio/gpio_emul.h>
+
+void board_simulate_input(uint8_t gpio, bool on)
+{
+    const struct gpio_dt_spec *spec = find_spec(gpio, false);
+
+    if (spec != NULL) {
+        gpio_emul_input_set_dt(spec, on != ((spec->dt_flags & GPIO_ACTIVE_LOW) != 0));
+    }
+}
+#endif
 
 /* --- Temperature --- */
 

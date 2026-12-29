@@ -31,9 +31,10 @@ static const struct fasm_call test_calls[] = {
 };
 
 static const struct fasm_pin test_pins[] = {
-    { "fan", "Fan", 10, false },
-    { "led", "LED", 8, false },
-    { "water_pump", "Pump", 5, false }, /* busy */
+    { "fan", "Fan", 10, false, false },
+    { "led", "LED", 8, false, false },
+    { "water_pump", "Pump", 5, false, false }, /* busy */
+    { "button", "Button", 9, false, true },
 };
 
 static const fasm_vars test_vars = { "humidity", "", "light" /* busy */ };

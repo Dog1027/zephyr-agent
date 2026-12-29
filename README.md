@@ -17,10 +17,10 @@ Done. The LED switches on above 65 °C and off below 60 °C.
 
 Runs on Zephyr RTOS. The LLM is told to answer in the language of the user. Tested boards:
 
-| `chip` | Zephyr board | LED | I2C SDA, SCL | Not usable |
-| --- | --- | --- | --- | --- |
-| `esp32c6` (default) | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO22, GPIO23 | GPIO12–13, 24–30 |
-| `esp32c3` | `esp32c3_devkitc/esp32c3`, also for modules with an LED on GPIO8 | GPIO8 | GPIO1, GPIO3 | GPIO12–19 |
+| `chip` | Zephyr board | `led` | `button` (BOOT) | I2C SDA, SCL | Not usable |
+| --- | --- | --- | --- | --- | --- |
+| `esp32c6` (default) | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO22, GPIO23 | GPIO12–13, 24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`, also for modules with an LED on GPIO8 | GPIO8 | GPIO9 | GPIO1, GPIO3 | GPIO12–19 |
 
 ## Quick start
 
@@ -79,9 +79,9 @@ and U-Boot, because LLMs know them.
 | Command | Purpose |
 | --- | --- |
 | `status` | Inputs, pins, programs and what is running |
-| `pin PIN on\|off` | Switch a pin once |
+| `pin PIN on\|off` | Switch an output pin once |
 | `pin PIN blink MS` | Blink |
-| `rule PIN on INPUT -gt N off INPUT -lt N` | Switch a pin at limits, also the other way round |
+| `rule PIN on INPUT -gt N off INPUT -lt N` | Switch a pin at limits, also the other way round. For a pin as input: `on button -eq 1 off button -eq 0` |
 | `input NAME FUNCTION NUMBER...` | Provide a sensor value as an input for `rule` and `notify` |
 | `notify INPUT -gt N` | Tell the user when an input gets above (`-gt`) or below (`-lt`) a limit |
 | `i2c scan` | List the connected devices |
@@ -168,11 +168,18 @@ agent-pins {
         description = "Water pump";             /* for the LLM */
         confirm;                                /* ask before switching it on */
     };
+
+    door {
+        gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+        description = "Door switch, on while the door is open";
+        input;                                  /* only read it */
+    };
 };
 ```
 
-Only outputs are supported. All pins are off at boot. By default, only the LED is available. The pins that cannot
-be used are for flash and USB.
+All outputs are off at boot. An input is 1 while it is on, otherwise 0, in rules, notifications and programs; rules
+check it every 20 ms. By default, only the LED and the button are available. The pins that cannot be used are for
+flash and USB.
 
 **I2C**: 100 kHz, 3.3 V, on the pins in the table above. The bus is chosen in the same file. The internal pull-ups are only enough
 for short wires.

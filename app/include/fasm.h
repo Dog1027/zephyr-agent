@@ -40,12 +40,13 @@ struct fasm_call {
 #define FASM_CALL_NO_RESULT 0x2U /* changes no register */
 #define FASM_CALL_PROGRAM_ONLY 0x4U /* makes no sense in the shell */
 
-/* Output pin. Its name can be used as a number: li a0, led */
+/* Its name can be used as a number: li a0, led */
 struct fasm_pin {
     const char *name;
     const char *description;
     uint8_t gpio;
     bool confirm; /* the user must agree before it is switched on */
+    bool input; /* cannot be switched */
 };
 
 /* Values shared by all functions: one writes ctx.<name> after .out <name>, the others read it. An

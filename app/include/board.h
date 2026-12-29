@@ -26,17 +26,22 @@
 #define BOARD_I2C DT_ALIAS(agent_i2c)
 #endif
 
-/* Configures all agent pins as outputs and switches them off */
+/* Configures all agent pins and switches the outputs off */
 int board_init(void);
 
 /* By GPIO number. On and off as in the devicetree: active-low pins are on when low. Other
- * GPIOs are ignored and always off.
+ * GPIOs are ignored and always off, and inputs cannot be set.
  */
 void board_pin_set(uint8_t gpio, bool on);
 bool board_pin_is_on(uint8_t gpio);
 
 /* Switches off all pins in mask, whose bits are GPIO numbers */
 void board_pins_off(uint32_t mask);
+
+#ifdef CONFIG_GPIO_EMUL
+/* Changes the level of an input, on or off as in the devicetree */
+void board_simulate_input(uint8_t gpio, bool on);
+#endif
 
 /* Chip temperature in degrees Celsius. -ENOTSUP if the board has no sensor. */
 int board_read_temp(int32_t *temp);

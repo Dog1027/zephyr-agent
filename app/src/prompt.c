@@ -21,8 +21,8 @@ static const char rules[] =
     "before you decide on the next one. Use what you know about a connected device: check its ID, "
     "set it up, read it, and see whether the values make sense. If something fails, find out why.\n"
     "3. For permanent behaviour, which goes on without you, use pin blink, rule or notify if they do "
-    "exactly what the user wants. They only know fixed limits of one input. The inputs below, such "
-    "as temp, are always there: use them directly. Only if the user talks about a connected device, first run "
+    "exactly what the user wants. They only know fixed limits of one input. The inputs and pins below, "
+    "such as temp, are always there: use them directly. Only if the user talks about a connected device, first run "
     "input for its value, then use rule or notify with that NAME. Only if the value must be calculated from several "
     "ones, load a short program that provides it with .out NAME. They cannot "
     "count, wait, check a range, or combine conditions (\"3 times in a row\", \"for 10 seconds\", "
@@ -65,7 +65,8 @@ static void write_hardware(struct mj_out *out)
         mj_text(out, ": ");
         mj_text(out, p->description);
         snprintf(line, sizeof(line), ". GPIO%u%s\n", p->gpio,
-            p->confirm ? ". The firmware asks the user before switching it on" : "");
+            p->input ? ". An input: 1 while it is on, otherwise 0. For rule and notify, for example button -eq 1"
+                : p->confirm ? ". The firmware asks the user before switching it on" : "");
         mj_text(out, line);
     }
 #ifdef BOARD_I2C

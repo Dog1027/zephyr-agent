@@ -158,6 +158,9 @@ static void call(struct entry *e, int64_t now)
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         inputs_get(i, &e->ctx.in[i]);
     }
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        e->ctx.pin[i] = board_pin_is_on(pins[i].gpio);
+    }
     copy_vars(e, true);
 
     crash_enter(e - table);

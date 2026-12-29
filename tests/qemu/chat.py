@@ -131,7 +131,7 @@ def test(b):
         ("ls -la", "error: ls: command not found. This is not Linux"), ("", "error: "),
         ("devmem 0", "error: "), ("man", "error: man: command"), ("help pin", "status  - inputs"), ("helpx", "error: "),
         ("status", "temp: 25 C"), ("status  # look", "temp: 25 C"), ("help", "status  - inputs"),
-        ("pin led", "error: pin: wrong parameter count\nusage: pin PIN on|off"), ("pin nope on", "error: there is no pin 'nope', only led water_pump\nusage: pin PIN on|off"),
+        ("pin led", "error: pin: wrong parameter count\nusage: pin PIN on|off"), ("pin nope on", "error: there is no pin 'nope', only led water_pump button\nusage: pin PIN on|off"),
         ("pin led maybe", "error: 'maybe' must be on, off or blink MS\nusage: pin PIN on|off\nusage: pin PIN blink MS"), ('pin "led" off', "ok: led is off"),
         ("rule led on temp -gt 45 off temp -lt 42", hot), ("rule led on temp>45 off temp<42", bad), ("rule led on temp -gt 45 off time_ms -lt 42", bad),
         ("rule led on temp -ge 46 off temp -le 41", hot), ("pin led on", "error: the pin is used by led_rule. If the user wants that, stop it first: stop led_rule"),
@@ -143,7 +143,7 @@ def test(b):
         ("pin led blink", "ok: led_rule is running every 500 ms: led toggles"),
         ("pin led blink 200", "ok: led_rule is running every 200 ms: led toggles"),
         ("pin led blink fast", "error: 'fast' must be a number"), ("pin led blink 15", "error: the time must be a multiple of 10 ms"),
-        ("rule temp_led on temp -gt 45 off temp -lt 42", "error: there is no pin 'temp_led', only led water_pump\nusage: rule PIN on"), ("stop led_rule", "ok: led_rule is stopped, its pins are off"), ("stop led_rule", "error: 'led_rule' is not running"),
+        ("rule temp_led on temp -gt 45 off temp -lt 42", "error: there is no pin 'temp_led', only led water_pump button\nusage: rule PIN on"), ("stop led_rule", "ok: led_rule is stopped, its pins are off"), ("stop led_rule", "error: 'led_rule' is not running"),
     ]
     for i in range(0, len(cases), 5):
         part = cases[i:i + 5]
@@ -191,6 +191,34 @@ def test(b):
     b.say("! stop led_rule")
     yield "rules"
 
+    # Input pins: read by rules, notifications and programs, but never switched
+    assert "pin button (GPIO9): off" in b.say("/status")[0]
+    assert "error: button is an input and cannot be switched. It is off now" in b.say("! pin button on")[0]
+    assert "error: button is an input" in b.say("! rule button on temp -gt 20 off temp -lt 10")[0]
+    assert "ok: led_rule is running every 20 ms: led on when button > 0, off when button < 1" in b.say("! rule led on button -eq 1 off button -eq 0")[0]
+    b.say("! notify button -eq 1")
+    for state in ("on", "off", "on"):
+        b.say(f"/sim button {state}")
+        if state == "on" and "[notify]" not in b.log:
+            b.wait(r"\[notify\] button_gt_0: 1\n> ")
+        b.say("! sleep 0.2")
+        out = b.say("/status")[0]
+        assert f"led (GPIO8): {state}" in out and f"button (GPIO9): {state}" in out, out
+    b.say("/sim button off")
+    assert re.search(r"button_gt_0 notified the user: 1, [12] times", b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"])
+    assert "ok: pin_get returned 0" in b.say("! call pin_get button")[0]
+    assert "error: pulse_us returned -1" in b.say("! call pulse_us button 1 20000")[0]
+    b.say("! stop led_rule")
+    b.say("! pin led blink 20")
+    for level in (1, 0):
+        us = int(re.search(r"returned (\d+)", b.say(f"! call pulse_us led {level} 90000")[0])[1])
+        assert 15000 < us < 25000, us
+    for bad in ("temp -eq 1", "button -eq 2", "button -eq"):
+        assert "error: " in b.say(f"! notify {bad}")[0], bad
+    b.say("! stop led_rule")
+    b.say("! stop button_gt_0")
+    yield "input pins"
+
     # Notifications: shown at once, above the line that is being typed, and told to the LLM once
     out, req = b.say("tell me above 20 degrees", [call("notify temp -gt 20"), reply("fine")])
     assert outputs(req[1]) == ["ok: temp_gt_20 is running every 1000 ms: it tells the user when temp > 20\nIt ends when the board "
@@ -200,7 +228,7 @@ def test(b):
     messages = b.say(" the LED", [reply("fine")])[1][0]["messages"]
     assert re.search(r"\nnew: temp_gt_20 notified the user: 25, 1 times, the last \d+ s ago\]\n\nturn on the LED$", messages[-1]["content"]), messages[-1]
     time.sleep(2.5)  # still above the limit: not again
-    assert b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"].count("new:") == 0 and b.log.count("[notify]") == 1
+    assert b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"].count("new:") == 0 and b.log.count("[notify] temp") == 1
     b.say("! stop temp_gt_20")
     for c, name in (("temp -lt 30", "temp_lt_30"), ("temp -ge -5", "temp_gt_minus_6")):
         assert f"{name} is running" in b.say(f"! notify {c}")[0], c
@@ -391,7 +419,7 @@ def test(b):
     out, req = b.say("fan", [call("man asm"), call("rule led on humidity -gt 70 off humidity -lt 60"),
                              call(load(sensor) + "\ncall sensor\nstart sensor 100\nrule led on humidity -gt 70 off humidity -lt 60\nsleep 0.5\nstatus"),
                              reply("fine")], ["y"])
-    assert "no input 'humidity', only time_ms temp. Others, for example" in outputs(req[2])[0], req[2]
+    assert "no input 'humidity', only time_ms temp led water_pump button. Others, for example" in outputs(req[2])[0], req[2]
     out = outputs(req[3])[0]
     assert "ok: sensor returned s0=0 humidity=65\n" in out and "led on when humidity > 70" in out and "\nhumidity: 65 (from sensor)\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write 50 20 50")

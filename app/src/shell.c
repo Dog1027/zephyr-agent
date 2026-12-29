@@ -37,7 +37,7 @@ static const struct allowed {
         "notify, read every second, for example input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in call", true },
     { "rule", "PIN on INPUT -gt N off INPUT -lt N",
         "permanent: switch the pin at limits, for example rule led on temp -gt 70 off temp -lt 65, "
-        "or the other way round", true },
+        "or the other way round. With a pin as input: rule led on button -eq 1 off button -eq 0", true },
     { "notify", "INPUT -gt N",
         "permanent: tell the user each time INPUT gets above N, or below N with -lt", true },
     { "stop", "NAME", "stop what was started by blink, rule, notify, input or start. NAME is the one before \"is running\"",

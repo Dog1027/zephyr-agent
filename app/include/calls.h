@@ -37,6 +37,9 @@
     X(notify, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                                             \
         "a0 = number, which is shown to the user at once, and to you with the next message. Call " \
         "it when something happens, not in every run")                                            \
+    X(pulse_us, 3, 0,                                                                             \
+        "a0 = pin, a1 = 1 or 0, a2 = longest time to wait in microseconds; result: how many "    \
+        "microseconds the next pulse is on (a1 = 1) or off (a1 = 0), or -1 if there is none")    \
     X(delay_us, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                  \
         "waits: a0 = microseconds. A run may take 100 ms in all")                                 \
     X(time_us, 0, 0, "result: time in microseconds, to measure a duration as the difference of two")  \

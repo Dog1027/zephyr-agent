@@ -1,15 +1,18 @@
 #include "menu.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
 #include "agent.h"
+#include "board.h"
 #include "chat_config.h"
 #include "chat_wifi.h"
 #include "console.h"
 #include "llm_debug.h"
+#include "names.h"
 #include "shell.h"
 
 static void save_config(void)
@@ -108,6 +111,21 @@ static void debug(const char *arg)
     printk("Usage: /debug on, /debug raw or /debug off\n");
 }
 
+#ifdef CONFIG_GPIO_EMUL
+/* For the tests in QEMU: "button on" */
+static void simulate(const char *arg)
+{
+    char name[24];
+    const struct fasm_pin *pin;
+
+    snprintf(name, sizeof(name), "%.*s", (int)strcspn(arg, " "), arg);
+    pin = names_find_pin(name);
+    if (pin != NULL) {
+        board_simulate_input(pin->gpio, strstr(arg, " on") != NULL);
+    }
+}
+#endif
+
 static void help(const char *arg);
 
 /* To add a command, add a line */
@@ -124,6 +142,9 @@ static const struct {
     { "/clear", "          forget this conversation", clear },
     { "/debug", "on|raw|off  show what goes to and comes from the LLM, raw: as JSON", debug },
     { "/help", "           this help", help },
+#ifdef CONFIG_GPIO_EMUL
+    { "/sim", "PIN on|off   simulate an input", simulate },
+#endif
 };
 
 static void help(const char *arg)

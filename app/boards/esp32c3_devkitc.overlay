@@ -17,7 +17,7 @@
         agent-i2c = &i2c0; /* for the LLM. Without this line there is no I2C */
     };
 
-    /* Pins that the LLM may control; see dts/bindings/agent,pins.yaml. To add one,
+    /* Pins that the LLM may use; see dts/bindings/agent,pins.yaml. To add one,
      * add a node here. Not possible: GPIO12-17 (flash) and GPIO18-19 (USB).
      * GPIO2, 8 and 9 select the boot mode: what is connected must not pull them low.
      */
@@ -31,6 +31,12 @@
         led: led {
             gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
             description = "On-board LED";
+        };
+
+        button {
+            gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+            description = "BOOT button, on while it is pressed";
+            input;
         };
     };
 };

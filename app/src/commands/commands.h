@@ -44,8 +44,8 @@ void command_print_list(const struct shell *sh);
 #define COMMAND_MANUAL_TITLE "ASSEMBLY MANUAL"
 void command_print_manual(const struct shell *sh);
 
-/* By name, "GPIO8" or "8". Prints an error and returns NULL if there is none: pin.c */
-const struct fasm_pin *command_find_pin(const struct shell *sh, const char *name);
+/* By name, "GPIO8" or "8". Prints an error and returns NULL if there is no such output: pin.c */
+const struct fasm_pin *command_find_output(const struct shell *sh, const char *name);
 
 /* Asks the user if one of the pins in mask requires it. False if refused: pin.c */
 bool command_confirm_pins(const struct shell *sh, uint32_t mask);

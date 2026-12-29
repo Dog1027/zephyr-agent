@@ -45,6 +45,7 @@ REJECT = [
     ("li t0, 1\nsw t0, ctx.temp\nret", 4, "PERM"),
     ("li t0, 1 ; one\nret", 3, "SYNTAX"),
     ("li t0, 1 // one\nret", 3, "SYNTAX"),
+    ("li a0, button\nli a1, 1\ncall pin_set\nret", 5, "PIN"),  # an input
     # shared values
     ("lw t0, ctx.humidity\nsw t0, ctx.humidity\nret", 4, "NAME"),
     ("li t0, 1\nsw t0, ctx.new\nret", 4, "NAME"),

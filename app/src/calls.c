@@ -16,7 +16,8 @@ void calls_begin(void)
 
 bool calls_time_is_up(void)
 {
-    return k_cycle_get_32() - began >= k_ms_to_cyc_floor32(CALLS_MAX_MS);
+    /* Signed: a program may interrupt a call from the shell just now and begin later */
+    return (int32_t)(k_cycle_get_32() - began) >= (int32_t)k_ms_to_cyc_floor32(CALLS_MAX_MS);
 }
 
 /* The assembler has checked the pin */
@@ -53,6 +54,35 @@ static int32_t call_time_us(const int32_t *a)
 {
     ARG_UNUSED(a);
     return (int32_t)(k_cyc_to_us_floor64(k_cycle_get_64()) & INT32_MAX);
+}
+
+/* Waits while the pin is on or off. False after the time. */
+static bool wait_while(uint8_t gpio, bool on, uint32_t start, uint32_t cycles)
+{
+    while (board_pin_is_on(gpio) == on) {
+        if (k_cycle_get_32() - start >= cycles || calls_time_is_up()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Like pulseIn() of Arduino: a pulse that has already begun does not count */
+static int32_t call_pulse_us(const int32_t *a)
+{
+    uint8_t gpio = (uint8_t)a[0];
+    bool on = a[1] != 0;
+    uint32_t start = k_cycle_get_32(), begin;
+    uint32_t cycles = k_us_to_cyc_floor32(CLAMP(a[2], 0, CALLS_MAX_MS * USEC_PER_MSEC));
+
+    if (!wait_while(gpio, on, start, cycles) || !wait_while(gpio, !on, start, cycles)) {
+        return -1;
+    }
+    begin = k_cycle_get_32();
+    if (!wait_while(gpio, on, start, cycles)) {
+        return -1;
+    }
+    return (int32_t)k_cyc_to_us_floor32(k_cycle_get_32() - begin);
 }
 
 #ifdef BOARD_I2C

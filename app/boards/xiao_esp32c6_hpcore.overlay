@@ -1,14 +1,13 @@
 /* Devicetree overlay for xiao_esp32c6/esp32c6/hpcore. The console is the USB port. */
-#include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
     aliases {
         led0 = &led; /* hardware test */
-        sw0 = &boot_button; /* hardware test */
+        sw0 = &button; /* hardware test */
         agent-i2c = &i2c0; /* for the LLM. Without this line there is no I2C */
     };
 
-    /* Pins that the LLM may control; see dts/bindings/agent,pins.yaml. To add one,
+    /* Pins that the LLM may use; see dts/bindings/agent,pins.yaml. To add one,
      * add a node here. Not possible: GPIO12-13 (USB) and GPIO24-30 (flash). This board uses
      * GPIO3 and GPIO14 for the antenna. GPIO8, 9 and 15 are read at boot: what is connected
      * must not change their level then.
@@ -20,14 +19,11 @@
             gpios = <&gpio0 15 GPIO_ACTIVE_LOW>;
             description = "On-board LED";
         };
-    };
 
-    buttons {
-        compatible = "gpio-keys";
-
-        boot_button: boot {
+        button: button {
             gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
-            zephyr,code = <INPUT_KEY_0>;
+            description = "BOOT button, on while it is pressed";
+            input;
         };
     };
 };

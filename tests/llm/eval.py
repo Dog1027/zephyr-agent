@@ -176,6 +176,17 @@ def once(result, cli):
     expect("632 is not in the answer", "632" in result.answers[-1])
 
 
+def button(result, cli):
+    must_act(result)
+    states = re.findall(r"pin led \(GPIO8\): (\w+)", result.probe)
+    expect(f"LED with the button off, on, off: {' '.join(states)}", states == ["off", "on", "off"])
+
+
+def button_notify(result, cli):
+    must_act(result)
+    expect("no notification", re.search(r"\[notify\] \w+", result.probe))
+
+
 def pulses(result, cli):
     must_act(result)
     expect("no program was loaded", result.source is not None)
@@ -254,6 +265,8 @@ SETUP = {
 
 # Commands of the user afterwards, to see whether it works
 PROBE = {
+    "button": ["! sleep 0.5", "! status", "/sim button on", "! sleep 0.5", "! status", "/sim button off", "! sleep 0.5", "! status"],
+    "press": ["! sleep 1", "/sim button on", "! sleep 0.3", "/sim button off", "! sleep 1.2", "! status"],
     "sensor": [c for value in ("41", "50", "41", "32")
                for c in (f"! i2c write 50 20 {value}", "! sleep 3", "! status")],
 }
@@ -281,6 +294,8 @@ QUESTIONS = {
              once),
     "sensor": ("The device at I2C address 0x50 is a humidity sensor. Register 0x20 contains the humidity in percent, one "
                "byte. Turn on the LED above 70 percent and off below 60 percent", sensor),
+    "button": ("Turn on the LED while the button is pressed", button),
+    "press": ("Tell me when somebody presses the button", button_notify),
     "pulses": ("Send 50 pulses to the LED pin, once and right now: 500 microseconds on and 500 microseconds off each", pulses),
     "band": ("LED on while the temperature is between 20 and 30 degrees, otherwise off", program(band)),
     "count": ("Check once per second. Turn on the LED only when it was above 30 degrees 3 times in a row, otherwise "
@@ -394,7 +409,10 @@ def main():
                         assert "error" not in board.say(command)[0], command
                     board.say("/clear")
                     result = converse(board, args.url, question)
-                    result.probe = "".join(board.say(c)[0] for c in PROBE.get(name, []))
+                    seen = len(board.log)
+                    for command in PROBE.get(name, []):
+                        board.say(command)
+                    result.probe = board.log[seen:]  # notifications may come after the prompt
                     judge(result, cli)
                 except (ExecutionError, AssertionError, OSError, KeyError, ValueError) as e:
                     why = str(e)[:300] or repr(e)

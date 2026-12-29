@@ -19,6 +19,7 @@
         .description = DT_PROP(node, description),                                                \
         .gpio = DT_GPIO_PIN(node, gpios),                                                         \
         .confirm = DT_PROP(node, confirm),                                                        \
+        .input = DT_PROP(node, input),                                                            \
     },
 
 const struct fasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, PIN) };
@@ -40,9 +41,13 @@ BUILD_ASSERT((DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (+))) == PINS_MASK,
 
 #define INPUT_FIELD(_name, _unit, _description, _read) FIELD(#_name, in[INPUT_##_name], FASM_R),
 
+/* pin[] has the same order as pins[] */
+#define PIN_FIELD(node) FIELD(PIN_NAME(node), pin[DT_NODE_CHILD_IDX(node)], FASM_R),
+
 static const struct fasm_field fields[] = {
     FIELD("time_ms", time_ms, FASM_R),
     INPUTS(INPUT_FIELD)
+    DT_FOREACH_CHILD(AGENT_PINS, PIN_FIELD)
     FIELD("s0", s[0], FASM_R | FASM_W),
     FIELD("s1", s[1], FASM_R | FASM_W),
     FIELD("s2", s[2], FASM_R | FASM_W),

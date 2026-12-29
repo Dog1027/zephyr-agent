@@ -45,5 +45,11 @@
             description = "Pump for the \"tank\"";
             confirm;
         };
+
+        button {
+            gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+            description = "Push button, on while it is pressed";
+            input;
+        };
     };
 };

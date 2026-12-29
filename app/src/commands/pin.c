@@ -3,13 +3,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "board.h"
 #include "commands.h"
 #include "console.h"
 #include "runtime.h"
 
 #define BLINK_MS 500
 
-const struct fasm_pin *command_find_pin(const struct shell *sh, const char *name)
+const struct fasm_pin *command_find_output(const struct shell *sh, const char *name)
 {
     const struct fasm_pin *pin = names_find_pin(name);
 
@@ -19,6 +20,12 @@ const struct fasm_pin *command_find_pin(const struct shell *sh, const char *name
             shell_fprintf(sh, SHELL_NORMAL, " %s", pins[i].name);
         }
         shell_print(sh, "");
+        return NULL;
+    }
+    if (pin->input) {
+        shell_print(sh, "error: %s is an input and cannot be switched. It is %s now", pin->name,
+            board_pin_is_on(pin->gpio) ? "on" : "off");
+        return NULL;
     }
     return pin;
 }
@@ -54,7 +61,7 @@ static int blink(const struct shell *sh, const struct fasm_pin *pin, const char 
 
 static int cmd_pin(const struct shell *sh, size_t argc, char **argv)
 {
-    const struct fasm_pin *pin = command_find_pin(sh, argv[1]);
+    const struct fasm_pin *pin = command_find_output(sh, argv[1]);
     bool on = strcmp(argv[2], "on") == 0;
     char owner[FASM_MAX_NAME + 1];
 

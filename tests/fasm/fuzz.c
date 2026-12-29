@@ -220,7 +220,7 @@ static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "
     "fail ", "a0", "a1", "a2", "a7", "t0", "t1", "t2", "t5", "t6", "zero", "sp", ", ", ", ", ",",
     "\n", "\n", "\n", "l1", "l2", "l3", "l1:", "l2:\n", "l3:\n", ":", "0", "1", "5", "0x400",
     "0x20", "-2048", "2047", "4096", "0xFFFFFFFF", "99999999999", "ctx.temp", "ctx.s0", "ctx.s7",
-    "ctx.", "call ", "pin_set", "pin_get", "four", "led", "fan", "water_pump", ".func ",
+    "ctx.", "call ", "pin_set", "pin_get", "four", "led", "fan", "button", "water_pump", ".func ",
     ".out ", "humidity", "light", "new", "ctx.humidity", "ctx.light", "ctx.new", " -> ", "=", "#", "\"", "(a0)", "\t", "\r\n", "\xff", "-" };
 
 #define PICK(a) a[rnd() % (sizeof(a) / sizeof(a[0]))]
