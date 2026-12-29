@@ -1,100 +1,30 @@
 #!/usr/bin/env python3
 """Chats with the firmware in QEMU while playing the LLM with scripted answers."""
 
-import codecs
 import json
-import os
 import re
-import select
-import subprocess
 import sys
 import time
 
-from run import find_qemu
-
-TIMEOUT = 20  # seconds per step
-CANCEL = b"\x03"  # instead of an answer: Ctrl-C while waiting
+from board import CANCEL, Board, reply
 
 
-class Board:
-    def __init__(self, elf):
-        self.proc = subprocess.Popen(
-            [find_qemu(), "-nographic", "-machine", "virt", "-bios", "none", "-m", "256",
-             "-kernel", elf], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        self.buf = ""
-        self.log = ""
-
-    def wait(self, *patterns):
-        """Consumes output up to the first match of any pattern. Returns (index, match, before)"""
-        end = time.time() + TIMEOUT
-        while True:
-            hits = [(m.start(), i, m) for i, p in enumerate(patterns)
-                    for m in [re.search(p, self.buf, re.S)] if m]
-            if hits:
-                start, i, m = min(hits, key=lambda h: h[:2])
-                before, self.buf = self.buf[:start], self.buf[m.end():]
-                return i, m, before
-            if not select.select([self.proc.stdout], [], [], max(0, end - time.time()))[0]:
-                raise AssertionError(f"timeout waiting for {patterns}, got: {self.buf[-600:]!r}")
-            data = os.read(self.proc.stdout.fileno(), 65536)
-            if not data:
-                raise AssertionError("QEMU stopped")
-            text = self.decoder.decode(data).replace("\r", "")
-            self.buf += text
-            self.log += text
-
-    def send(self, data):
-        self.proc.stdin.write(data if isinstance(data, bytes) else data.encode())
-        self.proc.stdin.flush()
-
-    def say(self, line, llm=(), user=()):
-        """Sends a line and plays LLM and user until the next prompt. Returns (output, requests)"""
-        llm, user, out, requests = list(llm), list(user), "", []
-        self.send((line if isinstance(line, bytes) else line.encode()) + b"\r")
-        while True:
-            i, m, before = self.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ",
-                                     r"(?:^|\n)> ")
-            out += before
-            if i == 0:
-                path, length, body = m.groups()
-                assert len(body.encode()) == int(length), "Content-Length is wrong"
-                requests.append(json.loads(body) if body else path)
-                assert llm, f"unexpected request to the LLM after: {out[-300:]}"
-                body = llm.pop(0)
-                if body == CANCEL:
-                    self.send(body)
-                    continue
-                body = body.encode()
-                self.send(f"{len(body)}\n".encode() + body)
-            elif i == 1:
-                assert user, f"unexpected question: {out[-300:]}"
-                self.send(user.pop(0) + "\r")
-            else:
-                assert not llm and not user, f"not used: {llm} {user}, output: {out}"
-                return out, requests
-
-
-def reply(text, reason="stop"):
-    return json.dumps({"choices": [{"finish_reason": reason, "message": {"role": "assistant", "content": text}}]})
-
-
-def call(*calls, before="", after=""):
-    lines = ["CALL " + json.dumps({"name": n, "arguments": a}, ensure_ascii=False) for n, a in calls]
-    return reply(before + "\n".join(lines) + after)
-
-
-def last_results(request):
+def outputs(request):
+    """The output of the last commands, each after its command line"""
     out = []
     for m in reversed(request["messages"]):
-        if not m["content"].startswith("RESULT "):
+        if m["role"] != "user" or not m["content"].startswith("$"):
             break
-        out.insert(0, m["content"].split(": ", 1)[1])
+        out.insert(0, m["content"])
     return out
 
 
-COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
-BAD = ".func count\n.period 10\nlw t0, ctx.nope\nret\n"
+def load(program):
+    return f"$ func load <<END\n{program}\nEND"
+
+
+COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret"
+BAD = ".func count\n.period 10\nlw t0, ctx.nope\nret"
 
 
 def test(b):
@@ -115,165 +45,162 @@ def test(b):
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"].startswith("[temp: 25 C\n")
     assert body["messages"][1]["content"].endswith("off\nno functions loaded]\n\n你好")
-    assert "Never ask for permission to use a tool" in body["messages"][0]["content"]
+    assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
     for line in ("- led: On-board LED. GPIO8, bit value 0x100, on = GPIO_OUT_W1TC, off = GPIO_OUT_W1TS\n",
                  '- water_pump: Pump for the "tank". GPIO5, bit value 0x20, on = GPIO_OUT_W1TS, '
                  "off = GPIO_OUT_W1TC. The firmware asks the user before switching it on\n"):
         assert line in body["messages"][0]["content"], line
-    tools, _ = json.JSONDecoder().raw_decode(
-        body["messages"][0]["content"].split("Definitions:\n")[1])
-    assert [t["name"] for t in tools] == [
-        "get_status", "set_pin", "add_rule", "load_function", "remove_function"]
+    # The manual is only sent on request
+    system = body["messages"][0]["content"]
+    assert "Inputs: temp (chip temperature, degrees Celsius), time_ms (uptime)." in system, system
+    assert "func load <<END - " in system and "help asm  - " in system and "t0-t6" not in system, system
     yield "request format, model selection"
 
-    # One-time action
-    out, req = b.say("開燈", [call(("set_pin", {"pin": "led", "on": True})), reply("已開燈")])
-    assert "已開燈" in out and "沒有操作" not in out and last_results(req[1]) == ["ok: led is on"], req[1]
+    # One-time action, with output that the LLM made up
+    out, req = b.say("開燈", [reply("好\n$ pin led on\nok: led is on\n燈開了"), reply("已開燈")])
+    assert outputs(req[1]) == ["$ pin led on\nok: led is on"] and "燈開了" not in out, out
+    assert "已開燈" in out and "沒有操作" not in out
     assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "user"]
-    assert req[1]["messages"][-1]["content"] == "RESULT set_pin: ok: led is on"
+    assert req[1]["messages"][-2]["content"] == "好\n$ pin led on", req[1]
     assert "pin led (GPIO8): on" in b.say("/status")[0]
-    out, req = b.say("關燈", [call(("set_pin", {"pin": "GPIO8", "on": "false"})), reply("好")])
-    assert last_results(req[1]) == ["ok: led is off"]
+    b.say("關燈", [reply("$ pin GPIO8 off"), reply("好")])
     assert "pin led (GPIO8): off" in b.say("/status")[0]
-    yield "set_pin"
+    yield "pin, invented output"
 
-    # A pin with "confirm": the user is asked to switch it on, by any tool, but not off
-    pump = {"pin": "water_pump", "on": True}
-    out, req = b.say("抽水", [call(("set_pin", pump))], ["n"])
-    assert "即將開啟 water_pump（GPIO5）" in out and "water_pump (GPIO5): off" in b.say("/status")[0], out
-    out, req = b.say("抽水", [call(("set_pin", pump)), reply("好")], ["y"])
-    assert last_results(req[1]) == ["ok: water_pump is on"]
-    assert "water_pump (GPIO5): on" in b.say("/status")[0] and "led (GPIO8): off" in b.say("/status")[0]
-    b.say("停", [call(("set_pin", {**pump, "on": False})), reply("好")])
+    # A pin with "confirm": the user is asked to switch it on, by any command, but not off
+    out, _ = b.say("抽水", [reply("$ pin water_pump on")], ["n"])
+    assert "即將使用 water_pump（GPIO5）" in out and "water_pump (GPIO5): off" in b.say("/status")[0], out
+    out, req = b.say("抽水", [reply("$ pin water_pump on"), reply("好")], ["y"])
+    assert outputs(req[1]) == ["$ pin water_pump on\nok: water_pump is on"]
+    out = b.say("/status")[0]
+    assert "water_pump (GPIO5): on" in out and "led (GPIO8): off" in out, out
+    b.say("停", [reply("$ pin water_pump off"), reply("好")])
     assert "water_pump (GPIO5): off" in b.say("/status")[0]
-    out, _ = b.say("閃", [call(("add_rule", {"type": "blink", "name": "p", "pin": "water_pump"}))], ["n"])
-    assert "控制腳位：water_pump（GPIO5）" in out and "no functions" in b.say("/status")[0], out
+    out, _ = b.say("閃", [reply("$ rule water_pump blink")], ["n"])
+    assert "已取消" in out and "no functions" in b.say("/status")[0], out
     yield "pin that needs confirmation"
 
-    # Rule: QEMU always reports 25 degrees
-    rule = {"type": "above", "name": "hot", "pin": "led", "input": "temp", "on_value": 20,
-            "off_value": 15}
-    out, req = b.say("超過 20 度開燈", [call(("add_rule", rule)), reply("好")])
-    assert last_results(req[1]) == ["ok: function hot is running every 100 ms: "
-                                    "led on when temp > 20, off when temp < 15"]
+    over, bad = "error: the ranges for on and off overlap", r"error: '[^']*' must be one limit"
+    hot = "ok: function led_rule is running every 100 ms: led on when temp > 45, off when temp < 42"
+    cases = [
+        ("ls -la", "error: no such command. This is not Linux"), ("", "error: no such"),
+        ("devmem 0", "error: no such"), ("func", "error: no such"), ("helpx", "error: no such"),
+        ("status", "temp: 25 C"), ("status  # look", "temp: 25 C"), ("help", "status  - inputs"),
+        ("pin led", "error: pin: wrong parameter count\nusage: pin PIN on|off"), ("pin nope on", "error: there is no pin 'nope', only led water_pump\nusage: pin PIN on|off"),
+        ("pin led maybe", "error: 'maybe' must be on or off"), ('pin "led" off', "ok: led is off"),
+        ("rule led on temp>45 off temp<42", hot), ("rule led on temp > 45 off temp < 42", hot),
+        ("rule led on temp>=46 off temp<=41", hot), ("pin led on", "error: the pin is used by function led_rule"),
+        ("rule led on temp>=45 off temp<45", "ok: function led_rule is running every 100 ms: led on when temp > 44, off when temp < 45"),
+        ("rule led on temp<10 off temp>20", "ok: function led_rule is running every 100 ms: led on when temp < 10, off when temp > 20"),
+        ("rule led on temp>20 off temp<30", over), ("rule led on temp>20 off temp>30", bad),
+        ("rule led above 45 off 42", bad), ("rule led on temp>45", bad), ("rule led on temp>4x off temp<2", bad),
+        ("rule led on hum>45 off hum<42", "error: there is no input 'hum', only time_ms temp"),
+        ("rule led blink", "ok: function led_rule is running every 500 ms: led toggles"),
+        ("rule led blink 200", "ok: function led_rule is running every 200 ms: led toggles"),
+        ("rule led blink fast", "error: 'fast' must be a number"), ("rule led blink 15", 'error: line 2 ".period 15": RANGE'),
+        ("rule temp_led on temp>45 off temp<42", "error: there is no pin 'temp_led', only led water_pump\nusage: rule PIN on"), ("func rm led_rule", "ok: led_rule removed"), ("func rm led_rule", "error: no function"),
+    ]
+    for i in range(0, len(cases), 5):
+        part = cases[i:i + 5]
+        out, req = b.say("試試", [reply("\n".join("$ " + c for c, _ in part)), reply("好")])
+        r = [o.split("\n", 1)[1] for o in outputs(req[1])]
+        for (c, e), x in zip(part, r, strict=True):
+            assert x.startswith(e) or re.match(e, x), (c, e, x)
+    assert "temp: 25 C" in b.say("$ status")[0] and "no such command" in b.say("$ ls")[0]
+    assert "temp: 25 C" in b.say("$ status")[0] and "no such command" in b.say("$ ls")[0]
+    yield "all commands"
+
+    # Rules really run: QEMU always reports 25 degrees
+    b.say("$ rule led on temp>20 off temp<15")
     time.sleep(0.3)
     out = b.say("/status")[0]
-    assert "led (GPIO8): on" in out and "function hot: running, every 100 ms" in out, out
-    # The pin is taken now
-    out, req = b.say("關燈", [call(("set_pin", {"pin": "led", "on": False})), reply("被占用")])
-    assert "used by function hot" in last_results(req[1])[0]
-    # Replace: 25 is not below 20, and above 22 switches off
-    rule.update(type="below", on_value=20, off_value=22)
-    b.say("改成低於 20 度", [call(("add_rule", rule)), reply("好")])
+    assert "led (GPIO8): on" in out and "function led_rule: running, every 100 ms" in out, out
+    b.say("$ rule led on temp<20 off temp>22")
     time.sleep(0.3)
     assert "led (GPIO8): off" in b.say("/status")[0]
-    # Errors, several calls in one response
-    out, req = b.say("x", [call(
-        ("add_rule", {**rule, "off_value": 10}), ("add_rule", {**rule, "pin": "fan"}),
-        ("add_rule", {**rule, "input": "humidity"}), ("add_rule", {**rule, "name": "a b"}),
-        ("add_rule", {**rule, "period_ms": 15}), ("remove_function", {"name": "nope"}),
-        ("remove_function", {"name": "hot"}), ("magic", {})), reply("好")])
-    parts = ["must be higher", "unknown pin. Available: led", "unknown input. Available: time_ms temp",
-             "name must be", 'line 2 ".period 15": RANGE', "no function", "ok: hot removed", "unknown tool"]
-    results = last_results(req[1])
-    assert len(results) == len(parts), results
-    for text, part in zip(results, parts):
-        assert part in text, (part, text)
-    yield "add_rule, errors, several calls at once"
-
-    b.say("閃爍", [call(("add_rule", {"type": "blink", "name": "b", "pin": "led",
-                                     "period_ms": 50})), reply("好")])
+    b.say("$ rule led blink 50")
     time.sleep(0.5)
-    runs = int(re.search(r"function b: running, every 50 ms, (\d+) runs", b.say("/status")[0])[1])
+    runs = int(re.search(r"function led_rule: running, every 50 ms, (\d+) runs", b.say("/status")[0])[1])
     assert runs >= 8, runs
-    assert "已移除" in b.say("/remove b")[0] and "沒有這個" in b.say("/remove b")[0]
-    yield "blink"
+    b.say("$ func rm led_rule")
+    yield "rules"
 
-    # Own function: the error goes back to the LLM without asking the user
-    bad = {"source": BAD, "description": "每 10 ms 計數"}
-    good = {"source": COUNTER, "description": "每 10 ms 計數"}
-    out, req = b.say("計數", [call(("load_function", bad)),
-                             call(("load_function", good)), reply("完成")], ["y"])
-    assert 'line 3 "lw t0, ctx.nope": NAME: unknown name \'ctx.nope\'' in last_results(req[1])[0], req[1]
-    assert last_results(req[2]) == ["ok: function count is running every 10 ms"]
-    assert "函式 count，每 10 ms" in out and "控制腳位：無" in out and "說明：每 10 ms 計數" in out, out
+    # Without the manual, nothing is loaded and nobody is asked. The rest of the answer was
+    # written without it as well.
+    b.say("/clear")
+    out, req = b.say("計數", [reply(load(COUNTER) + "\n" + load("mov r1")), reply("好")])
+    assert len(outputs(req[1])) == 1 and "Not loaded yet" in outputs(req[1])[0], req[1]
+    assert "hot5" not in out and "沒有操作板子" in out, out
+    b.say("/clear")
+    out, req = b.say("說明", [reply("$ help asm"), reply("好")])
+    manual = outputs(req[1])[0]
+    assert "ASSEMBLY MANUAL" in manual and "沒有操作板子" in out, req[1]
+    yield "assembly manual"
+
+    # The error goes back to the LLM without asking the user
+    out, req = b.say("計數", [reply(load(BAD)), reply(load(COUNTER)), reply("完成")], ["y"])
+    assert 'line 3 "lw t0, ctx.nope": NAME: unknown name \'ctx.nope\'' in outputs(req[1])[0], req[1]
+    assert outputs(req[2])[0].endswith("ok: function count is running every 10 ms"), req[2]
+    assert "函式 count，每 10 ms" in out and "控制腳位：無" in out and COUNTER in out, out
     assert "function count: running" in b.say("/status")[0]
-    b.say("/remove count")
-    out, req = b.say("計數", [call(("load_function", good), ("set_pin", {"pin": "led", "on": True}))], ["n"])
+    b.say("$ func rm count")
     # Nothing after a refusal, not even another request
-    assert "已取消。想怎麼改？" in out and "[set_pin]" not in out and "沒有操作" not in out, out
-    assert "led (GPIO8): off" in b.say("/status")[0]
+    out, _ = b.say("計數", [reply(load(COUNTER) + "\n$ pin led on")], ["n"])
+    assert "已取消。想怎麼改？" in out and "led is on" not in out and "沒有操作" not in out, out
     req = b.say("算了", [reply("好")])[1]
     assert [m["content"] for m in req[0]["messages"]][-3:-1] == [
-        "RESULT load_function: The user refused.", "已取消。想怎麼改？"], req
-    assert "no functions" in b.say("/status")[0]
-    yield "load_function: correction, permission, refusal"
+        "$ func load <<END\nThe user refused.", "已取消。想怎麼改？"], req
+    out = b.say("/status")[0]
+    assert "no functions" in out and "led (GPIO8): off" in out, out
+    yield "func load: correction, permission, refusal"
 
-    # The example of the prompt must be valid
-    example = req[0]["messages"][0]["content"].split("otherwise off:\n")[1].split("\n\n")[0]
+    # The example of the manual must be valid. Unusual forms of the command
+    example = manual.split("otherwise off:\n")[1].strip()
     assert example.startswith(".func hot5") and example.endswith("ret"), example
-    out, req = b.say("連續", [call(("load_function", {"source": example, "description": "連續 5 次"})),
-                            reply("好")], ["y"])
-    assert last_results(req[1]) == ["ok: function hot5 is running every 1000 ms"], req[1]
-    assert "控制腳位：led（GPIO8）" in out and "說明：連續 5 次" in out, out
-    b.say("/remove hot5")
-    yield "example of the prompt"
-
-    # A program shown without a CALL is handled like one: checked, and the user decides
-    shown = "我寫好了：\n\n```assembly\n" + example + "\n```\n請確認是否要載入？"
-    out, req = b.say("連續", [reply(shown.replace("li t4, 5", "li t7, 5")), reply(shown), reply("好")], ["y"])
-    assert 'li t7, 5": REG: \'t7\' does not exist' in last_results(req[1])[0], req[1]
-    assert last_results(req[2]) == ["ok: function hot5 is running every 1000 ms"], req[2]
-    assert "請確認是否要載入？" in out and "控制腳位：led" in out, out
-    b.say("/remove hot5")
-    out, _ = b.say("連續", [reply(example)], ["n"])
+    ok = "ok: function hot5 is running every 1000 ms"
+    for text in (load(example), f"```sh\n$ func load <<'EOF'\n{example}\n  EOF\n```",
+                 f"$ func load <<END\n{example}\n```\n載入了", f"$ func load <<END\n{example}",
+                 f"寫好了：\n\n```assembly\n{example}\n```\n請確認是否要載入？", example):
+        out, req = b.say("連續", [reply(text), reply("好")], ["y"])
+        assert outputs(req[1])[-1].endswith(ok) and "控制腳位：led（GPIO8）" in out, (text, req[1])
+    out, req = b.say("換", [reply(f"$ func rm hot5\n{load(COUNTER)}\n$ func rm count"), reply("好")], ["y"])
+    assert [o.split("\n")[1][:9] for o in outputs(req[1])] == ["ok: hot5 ", "ok: funct", "ok: count"], req[1]
+    # A program without a command is checked as well, and the user decides
+    shown = "```\n" + example + "\n```"
+    out, req = b.say("連續", [reply(shown.replace("li t4, 5", "li t7, 5")), reply(shown)], ["n"])
+    assert 'li t7, 5": REG: \'t7\' does not exist' in outputs(req[1])[0], req[1]
     assert "已取消。想怎麼改？" in out and "no functions" in b.say("/status")[0], out
     # Not complete: only shown
-    out, req = b.say("範例", [reply("像這樣：\n.func hot5\n…")])
-    assert "[load_function]" not in out and "沒有操作板子" in out, out
-    yield "program without CALL"
+    out, _ = b.say("範例", [reply("像這樣：\n.func hot5\n…")])
+    assert "func load" not in out and "沒有操作板子" in out, out
+    out, req = b.say("空的", [reply("$ func load <<END\nEND"), reply("$ func load"), reply("好")])
+    assert all("error: no program" in outputs(r)[0] for r in req[1:]), req
+    yield "programs in unusual text"
 
     # The same mistake again: not tried, then stopped, but remembered for a hint of the user
-    out, req = b.say("計數", [call(("load_function", bad)),
-                             call(("load_function", {**bad, "description": "other"})),
-                             call(("load_function", bad), ("set_pin", {"pin": "led", "on": True}))])
-    assert "exactly the same" in last_results(req[2])[0] and "一直重複" in out, out
-    assert "[set_pin]" not in out and "沒有操作板子" in out, out
+    out, req = b.say("計數", [reply(load(BAD)), reply(load(BAD)), reply(load(BAD) + "\n$ pin led on")])
+    assert "exactly the same" in outputs(req[2])[0] and "一直重複" in out, out
+    assert "led is on" not in out and "沒有操作板子" in out, out
     messages = b.say("改用 ctx.s0", [reply("好")])[1][0]["messages"]
-    assert "一直重複" in messages[-2]["content"] and "ctx.nope" in messages[-3]["content"] + messages[-7]["content"]
+    assert "一直重複" in messages[-2]["content"] and "ctx.nope" in messages[-7]["content"], messages
     # Not a mistake if something changed in between
-    rule = {"type": "blink", "name": "b", "pin": "led"}
-    off = ("set_pin", {"pin": "led", "on": False})
-    b.say("閃", [call(("add_rule", rule)), reply("好")])
-    out, req = b.say("關燈", [call(off), call(("remove_function", {"name": "b"}), off), reply("好")])
-    assert last_results(req[2]) == ["ok: b removed, its pins are off", "ok: led is off"], req[2]
+    b.say("$ rule led blink")
+    out, req = b.say("關燈", [reply("$ pin led off"), reply("$ func rm led_rule\n$ pin led off"), reply("好")])
+    assert outputs(req[2]) == ["$ func rm led_rule\nok: led_rule removed, its pins are off",
+                               "$ pin led off\nok: led is off"], req[2]
     yield "repeated mistakes"
-
-    # Text around calls, invented results, invalid JSON, line breaks inside strings
-    out, req = b.say("狀態", [call(("remove_function", {"name": "a"}), before="我看看\n",
-                                 after="\nRESULT ok\nCALL {\"name\":\"magic\"}\n完成了"), reply("好")])
-    assert "我看看" in out and "完成了" not in out and "magic" not in out, out
-    assert last_results(req[1]) == ["error: no function with this name"]
-    assert "RESULT" not in req[1]["messages"][-2]["content"]
-    out, req = b.say("狀態", [reply('CALL {"name": "set_pin", \nCALL oops'), reply("好")])
-    assert all("valid JSON" in r for r in last_results(req[1])) and last_results(req[1]), req[1]
-    raw = 'CALL {"name":"load_function","arguments":{"description":"d","source":"' + COUNTER + '"}}'
-    out, req = b.say("計數", [reply(raw), reply("好")], ["y"])
-    assert last_results(req[1]) == ["ok: function count is running every 10 ms"], req[1]
-    b.say("/remove count")
-    yield "calls in unusual text"
 
     # /debug shows only new messages, the reasoning and the untouched answer
     assert "用法" in b.say("/debug")[0]
     b.say("/debug on")
     first = json.dumps({"usage": {"prompt_tokens": 12, "completion_tokens": 34}, "choices": [
         {"finish_reason": "stop", "message": {"reasoning_content": "想一想", "content":
-            'CALL {"name":"set_pin","arguments":{"pin":"led","on":false}}\nRESULT ok'}}]})
+            '$ pin led off\nok: x'}}]})
     out, _ = b.say("關燈", [first, reply("好")])
     for part in ("--- 送出 ---\n[temp: 25 C\n", "]\n\n關燈\n", "--- 思考 ---\n想一想\n",
-                 "--- 回答 ---\nCALL {", "\nRESULT ok\n", "輸入 12、輸出 34 tokens，結束原因 stop",
-                 "--- 送出 ---\nRESULT set_pin: ok: led is off\n"):
+                 "--- 回答 ---\n$ pin led off\nok: x\n", "輸入 12、輸出 34 tokens，結束原因 stop",
+                 "--- 送出 ---\n$ pin led off\nok: led is off\n"):
         assert out.count(part) == 1, (part, out)
     b.say("/debug raw")
     out, _ = b.say("嗨", [reply("嗨")])
@@ -299,30 +226,29 @@ def test(b):
     assert out.count("沒有回答") == 2 and "請換個說法" in out, out
     assert "was empty" in req[1]["messages"][-1]["content"]
     # A cut off answer: not even its complete calls are executed
-    cut_off = reply('CALL {"name":"set_pin","arguments":{"pin":"led","on":true}}\nCALL {"na', "length")
+    cut_off = reply("$ pin led on\n$ func lo", "length")
     out, req = b.say("壞掉", [cut_off, cut_off])
-    assert "截斷" in out and "[set_pin]" not in out and "cut off" in req[1]["messages"][-1]["content"], out
+    assert "截斷" in out and "led is on" not in out and "cut off" in req[1]["messages"][-1]["content"], out
     assert "led (GPIO8): off" in b.say("/status")[0]
-    b.say("壞掉", [call(("get_status", {})), "{}"])
+    b.say("壞掉", [reply("$ status"), "{}"])
     out, req = b.say("嗨", [reply("<think>想想\n</think>\n\n好了")])
     assert "想想" not in out and "好了" in out
     assert len(req[0]["messages"]) == before + 2, "failed turns must be dropped"
     # Limit of rounds: a report without tools, or stop
-    status = call(("get_status", {}))
+    status = reply("$ status")
     out, req = b.say("一直試", [status] * 9 + [reply("沒有完成")])
     assert "last step" in req[-1]["messages"][-1]["content"] and "沒有完成" in out, out
     b.say("/clear")
-    out, _ = b.say("一直試", [status] * 9 + [call(("set_pin", {"pin": "led", "on": True}))])
-    assert "已嘗試 10 次" in out and "[set_pin]" not in out and "板子沒有變更" in out, out
+    out, _ = b.say("一直試", [status] * 9 + [reply("$ pin led on")])
+    assert "已嘗試 10 次" in out and "led is on" not in out and "板子沒有變更" in out, out
     # What was done is remembered, although the turn failed
-    led = call(("set_pin", {"pin": "led", "on": True}))
-    out, _ = b.say("開燈", [led, CANCEL])
+    out, _ = b.say("開燈", [reply("$ pin led on"), CANCEL])
     assert "已取消。先前成功的動作仍然有效" in out, out
     messages = b.say("剛剛做了什麼", [reply("開燈")])[1][0]["messages"]
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user", "assistant", "user"]
-    assert messages[3]["content"] == "RESULT set_pin: ok: led is on"
+    assert messages[3]["content"] == "$ pin led on\nok: led is on"
     assert messages[4]["content"].startswith("(Stopped here"), messages[4]
-    b.say("關燈", [call(("set_pin", {"pin": "led", "on": False})), reply("好")])
+    b.say("關燈", [reply("$ pin led off"), reply("好")])
     yield "failures, reasoning text, round limit"
 
     # Editing: backspace over Chinese, arrow keys, Ctrl-C, CR LF

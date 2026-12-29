@@ -4,7 +4,6 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
 #include "board.h"
@@ -38,7 +37,6 @@ struct entry {
 static volatile uint32_t slots[NUM_SLOTS][FASM_MAX_WORDS] __aligned(16);
 static bool slot_used[NUM_SLOTS];
 static struct entry table[RUNTIME_MAX_FUNCS];
-static atomic_t input_temp;
 
 /* Held by the loop during a whole round, so changes to the table and the slots
  * only happen between two rounds. Never held while assembling.
@@ -91,7 +89,9 @@ static void call(struct entry *e, int64_t now)
     int32_t ret;
 
     e->ctx.time_ms = (int32_t)now;
-    e->ctx.temp = (int32_t)atomic_get(&input_temp);
+    for (size_t i = 0; i < NUM_INPUTS; i++) {
+        inputs_get(i, &e->ctx.in[i]);
+    }
 
     crash_enter(e - table);
     ret = fn(&e->ctx);
@@ -319,11 +319,6 @@ bool runtime_find(const char *name, struct runtime_info *info)
         }
     }
     return false;
-}
-
-void runtime_set_temp(int32_t temp)
-{
-    atomic_set(&input_temp, temp);
 }
 
 int runtime_init(void)

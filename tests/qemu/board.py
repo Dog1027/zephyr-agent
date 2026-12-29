@@ -1,0 +1,77 @@
+"""The firmware in QEMU, for a program that plays the user and the LLM"""
+
+import codecs
+import json
+import os
+import re
+import select
+import subprocess
+import time
+
+from run import find_qemu
+
+TIMEOUT = 20  # seconds per step
+CANCEL = b"\x03"  # instead of an answer: Ctrl-C while waiting
+
+
+class Board:
+    def __init__(self, elf):
+        self.proc = subprocess.Popen(
+            [find_qemu(), "-nographic", "-machine", "virt", "-bios", "none", "-m", "256",
+             "-kernel", elf], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.buf = ""
+        self.log = ""
+
+    def wait(self, *patterns):
+        """Consumes output up to the first match of any pattern. Returns (index, match, before)"""
+        end = time.time() + TIMEOUT
+        while True:
+            hits = [(m.start(), i, m) for i, p in enumerate(patterns)
+                    for m in [re.search(p, self.buf, re.S)] if m]
+            if hits:
+                start, i, m = min(hits, key=lambda h: h[:2])
+                before, self.buf = self.buf[:start], self.buf[m.end():]
+                return i, m, before
+            if not select.select([self.proc.stdout], [], [], max(0, end - time.time()))[0]:
+                raise AssertionError(f"timeout waiting for {patterns}, got: {self.buf[-600:]!r}")
+            data = os.read(self.proc.stdout.fileno(), 65536)
+            if not data:
+                raise AssertionError("QEMU stopped")
+            text = self.decoder.decode(data).replace("\r", "")
+            self.buf += text
+            self.log += text
+
+    def send(self, data):
+        self.proc.stdin.write(data if isinstance(data, bytes) else data.encode())
+        self.proc.stdin.flush()
+
+    def say(self, line, llm=(), user=()):
+        """Sends a line and plays LLM and user until the next prompt. Returns (output, requests)"""
+        llm, user, out, requests = list(llm), list(user), "", []
+        self.send((line if isinstance(line, bytes) else line.encode()) + b"\r")
+        while True:
+            i, m, before = self.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ",
+                                     r"(?:^|\n)> ")
+            out += before
+            if i == 0:
+                path, length, body = m.groups()
+                assert len(body.encode()) == int(length), "Content-Length is wrong"
+                requests.append(json.loads(body) if body else path)
+                assert llm, f"unexpected request to the LLM after: {out[-300:]}"
+                body = llm.pop(0)
+                if body == CANCEL:
+                    self.send(body)
+                    continue
+                body = body.encode()
+                self.send(f"{len(body)}\n".encode() + body)
+            elif i == 1:
+                assert user, f"unexpected question: {out[-300:]}"
+                self.send(user.pop(0) + "\r")
+            else:
+                assert not llm and not user, f"not used: {llm} {user}, output: {out}"
+                return out, requests
+
+
+def reply(text, reason="stop"):
+    return json.dumps({"choices": [{"finish_reason": reason, "message": {"role": "assistant", "content": text}}]})

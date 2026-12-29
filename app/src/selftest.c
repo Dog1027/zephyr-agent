@@ -160,7 +160,7 @@ static void test_replace(void)
             && runtime_remove("number") == RUNTIME_E_NOT_FOUND);
 }
 
-/* The simulator for .test lines must calculate exactly like the CPU */
+/* The simulator used to judge programs of LLMs must calculate exactly like the CPU */
 static void test_simulator(void)
 {
     static const char *const ops[] = { "add", "sub", "and", "or", "xor", "sll", "srl", "sra", "slt",

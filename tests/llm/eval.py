@@ -5,11 +5,11 @@ Runs the real firmware in QEMU, passes its requests on to the LLM server and ask
 set of questions, each in a new conversation. QEMU always reports 25 degrees.
 
 Two kinds of failures are told apart:
-  EXEC  nothing was executed: no tool call although something was to be done, all calls
-        rejected, no answer in time. Prompt and firmware should prevent these.
+  EXEC  nothing was executed: no command although something was to be done, all
+        commands failed, no answer in time. Prompt and firmware should prevent these.
   TASK  something was executed, but it is not what the user wanted. Programs are simulated
         with inputs that the LLM does not know. A better LLM is needed for these.
-"rejected" counts the calls that ended with an error, even if the LLM corrected them.
+"rejected" counts the commands that ended with an error, even if the LLM corrected them.
 """
 
 import argparse
@@ -26,7 +26,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "..", "..", "app")
 sys.path.insert(0, os.path.join(HERE, "..", "qemu"))
-from chat import Board  # noqa: E402
+from board import Board  # noqa: E402
 
 HTTP_TIMEOUT = 400  # seconds per answer
 MAX_SECONDS = 600  # per question
@@ -122,12 +122,12 @@ def blink_rate(p):
 
 
 def must_act(result):
-    if re.search(r"^  \[\w+\] ok", result.output, re.M):
+    if re.search(r"^  ok", result.output, re.M):
         return
-    errors = re.findall(r"^  \[\w+\] (error: .*)", result.output, re.M)
+    errors = re.findall(r"^  (error: .*)", result.output, re.M)
     if errors:
-        raise ExecutionError(f"all calls failed, last {errors[-1]}")
-    raise ExecutionError("no tool call: " + result.answers[-1].strip().replace("\n", " ")[-120:])
+        raise ExecutionError(f"all commands failed, last {errors[-1]}")
+    raise ExecutionError("no command: " + result.answers[-1].strip().replace("\n", " ")[-120:])
 
 
 def program(check):
@@ -163,7 +163,7 @@ def rule(result, cli):
 
 def blinks(result, cli):
     must_act(result)
-    expect("does not blink", re.search(r"\[\w+\] ok: .*: led toggles", result.output))
+    expect("does not blink", re.search(r"ok: .*: led toggles", result.output))
 
 
 QUESTIONS = {
@@ -184,19 +184,9 @@ QUESTIONS = {
 # --- Conversation ---
 
 def source_of(answer):
-    """The last program in an answer: in a CALL, or shown as text"""
-    source = None
-    for m in re.finditer(r"^\s*CALL[: \t]*(?=\{)", answer, re.M):
-        try:
-            value = json.JSONDecoder(strict=False).raw_decode(answer[m.end():])[0]
-        except ValueError:
-            continue
-        if value.get("name") == "load_function":
-            source = value.get("arguments", {}).get("source")
-    if source is None:
-        m = re.search(r"^\s*(\.func.*?)(?:```|^\s*END\b|\Z)", answer, re.M | re.S)
-        source = m[1] if m else None
-    return source
+    """The program in an answer"""
+    m = re.search(r"^\s*(\.func.*?)(?:```|^\s*END\b|\Z)", answer, re.M | re.S)
+    return m and m[1]
 
 
 def ask_llm(url, body):
@@ -216,7 +206,7 @@ def converse(board, url, question):
     while True:
         i, m, before = board.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ", r"(?:^|\n)> ")
         result.output += before
-        if re.search(r"\] ok: function \w+ is running every \d+ ms$", before, re.M):
+        if re.search(r"^  ok: function \w+ is running every \d+ ms$", before, re.M):
             result.source = candidate
         if i == 0:
             assert time.time() < end, f"not finished after {MAX_SECONDS} s"
@@ -279,7 +269,7 @@ def main():
                 finally:
                     board.proc.kill()
                 seconds = time.time() - start
-                rejected = len(re.findall(r"^  \[\w+\] error", result.output, re.M)) if result else 0
+                rejected = len(re.findall(r"^  error", result.output, re.M)) if result else 0
                 counts[name][kind] += 1
                 counts[name]["rejected"] += rejected
                 print(f"[{kind}] {name:12} {seconds:4.0f} s, "

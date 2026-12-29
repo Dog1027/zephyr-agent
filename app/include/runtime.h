@@ -53,9 +53,6 @@ bool runtime_find(const char *name, struct runtime_info *info);
 /* Sets a pin directly. If a function uses it, returns false and its name. */
 bool runtime_set_pin(uint8_t gpio, bool high, char owner[FASM_MAX_NAME + 1]);
 
-/* Value of ctx.temp from the next round on */
-void runtime_set_temp(int32_t temp);
-
 #ifdef CONFIG_APP_SELFTEST
 size_t runtime_slots_used(void);
 /* Registers unchecked machine code, to test the crash handling */

@@ -11,13 +11,14 @@
 #include <zephyr/sys/util.h>
 
 #include "fasm.h"
+#include "inputs.h"
 
 #define FN_NUM_STATE 8
 
 /* Passed to every function; each function has its own copy */
 struct fn_ctx {
     int32_t time_ms;
-    int32_t temp; /* degrees Celsius */
+    int32_t in[NUM_INPUTS]; /* ctx.temp and so on, see inputs.h */
     int32_t s[FN_NUM_STATE]; /* kept between calls, cleared on load */
 };
 
@@ -32,6 +33,10 @@ struct fn_ctx {
 #define PIN_BIT(node) BIT(DT_GPIO_PIN(node, gpios))
 #define PINS_MASK     (DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (|)))
 extern const struct fasm_pin pins[NUM_PINS];
+
+/* By name, "GPIO8" or "8". NULL if there is none. */
+const struct fasm_pin *names_find_pin(const char *name);
+bool names_pin_is_on(const struct fasm_pin *pin);
 
 /* gpio_busy is left at 0; the runtime fills it in */
 extern const struct fasm_env names_env;

@@ -1,5 +1,8 @@
 #include "names.h"
 
+#include <stdio.h>
+#include <strings.h>
+
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/sys/util.h>
 
@@ -37,9 +40,11 @@ BUILD_ASSERT((DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (+))) == PINS_MASK,
         .name = (_name), .offset = offsetof(struct fn_ctx, _member), .perm = (_perm)              \
     }
 
+#define INPUT_FIELD(_name, _unit, _description, _read) FIELD(#_name, in[INPUT_##_name], FASM_R),
+
 static const struct fasm_field fields[] = {
     FIELD("time_ms", time_ms, FASM_R),
-    FIELD("temp", temp, FASM_R),
+    INPUTS(INPUT_FIELD)
     FIELD("s0", s[0], FASM_R | FASM_W),
     FIELD("s1", s[1], FASM_R | FASM_W),
     FIELD("s2", s[2], FASM_R | FASM_W),
@@ -64,3 +69,24 @@ const struct fasm_env names_env = {
     .pins = pins,
     .num_pins = ARRAY_SIZE(pins),
 };
+
+const struct fasm_pin *names_find_pin(const char *name)
+{
+    char number[8];
+
+    for (size_t i = 0; i < ARRAY_SIZE(pins); i++) {
+        snprintf(number, sizeof(number), "GPIO%u", pins[i].gpio);
+        if (strcasecmp(name, pins[i].name) == 0 || strcasecmp(name, number) == 0
+            || strcasecmp(name, number + 4) == 0) {
+            return &pins[i];
+        }
+    }
+    return NULL;
+}
+
+bool names_pin_is_on(const struct fasm_pin *pin)
+{
+    bool high = (board_gpio_read() & BIT(pin->gpio)) != 0;
+
+    return high != (pin->safe_level != 0);
+}
