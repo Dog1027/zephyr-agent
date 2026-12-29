@@ -26,6 +26,8 @@ static const struct fasm_call test_calls[] = {
     { "pin_get", "", 1, 0 },
     { "four", "", 4, 0 },
     { "i2c_read", "", 3, 0 },
+    { "delay_us", "", 1, FASM_CALL_NO_RESULT },
+    { "time_us", "", 0, 0 },
 };
 
 static const struct fasm_pin test_pins[] = {

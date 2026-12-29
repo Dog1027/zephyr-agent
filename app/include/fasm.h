@@ -77,7 +77,6 @@ enum fasm_err {
     FASM_E_PERM,
     FASM_E_RANGE,
     FASM_E_LABEL,
-    FASM_E_BACKWARD,
     FASM_E_NO_RET,
     FASM_E_UNINIT,
     FASM_E_PIN,
@@ -112,7 +111,8 @@ struct fasm {
         uint8_t len;
         bool defined;
         unsigned int line; /* first use */
-        uint32_t init; /* registers written on every path that jumps here */
+        uint32_t init; /* registers written on every path that leads here */
+        uint8_t word; /* where it is, if defined */
     } labels[FASM_MAX_LABELS];
     size_t num_labels;
     struct {
@@ -122,6 +122,7 @@ struct fasm {
     } fixups[FASM_MAX_WORDS];
     size_t num_fixups;
     uint32_t init; /* registers written on every path to this point */
+    uint32_t init_at_end; /* the same, before the last ret, fail or j */
     uint32_t known; /* registers holding a known constant */
     uint32_t value[32];
     bool terminated;

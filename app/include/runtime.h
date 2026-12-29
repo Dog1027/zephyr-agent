@@ -11,6 +11,7 @@
 
 #define RUNTIME_MAX_JOBS  8
 #define RUNTIME_ENTRIES   (RUNTIME_MAX_JOBS + 1) /* the last one is for runtime_call() */
+#define RUNTIME_TIMEOUT   256 /* instead of the N of fail: it ran longer than about 100 ms */
 #define RUNTIME_MAX_FAILS 3 /* consecutive failures before a job is stopped */
 
 enum runtime_err {
@@ -27,7 +28,7 @@ struct runtime_info {
     uint32_t gpio_used;
     uint32_t runs;
     uint32_t fails;
-    int32_t last_fail; /* N of the last "fail N", 0 if none */
+    int32_t last_fail; /* N of the last "fail N", RUNTIME_TIMEOUT, or 0 if none */
     bool disabled;
     bool waiting; /* not called, because a shared value has no value */
     uint32_t vars_in; /* shared values that it reads, bits are indexes */

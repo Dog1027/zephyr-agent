@@ -2,8 +2,7 @@
  *
  * To support another one, implement this in src/isa/<name>/ and select it in
  * CMakeLists.txt; nothing else in the firmware knows the instruction set. Programs
- * consist of 32-bit words, and jumps only go forward. All files except cpu.c are plain
- * C, for the host tests.
+ * consist of 32-bit words. All files except cpu.c are plain C, for the host tests.
  */
 #ifndef ISA_H
 #define ISA_H
@@ -25,8 +24,17 @@ extern const uint32_t isa_zero_regs;
  */
 bool isa_instruction(struct fasm *as, struct fasm_token t);
 
-/* Sets the distance in bytes of a jump emitted by fasm_jump() */
-void isa_patch_jump(uint32_t *word, uint32_t distance);
+/* Sets the distance in bytes of a jump emitted by fasm_jump(), negative for a loop */
+void isa_patch_jump(uint32_t *word, int32_t distance);
+
+/* Every program ends: before each jump back, this code subtracts the cost of the loop from what is
+ * left of ISA_BUDGET, and if that is used up, makes the function return ISA_TIMEOUT. The cost of an
+ * instruction is about its time: the budget is roughly 100 ms on a chip with 160 MHz.
+ */
+#define ISA_BUDGET  8000000
+#define ISA_TIMEOUT 256
+bool isa_emit_loop_check(struct fasm *as, uint32_t cost);
+uint32_t isa_cost(uint32_t word);
 
 /* --- Simulator: sim.c, only for tests --- */
 
@@ -69,7 +77,9 @@ void isa_write_input(char *buf, size_t cap, const struct isa_rule *rule, const c
 
 struct arch_esf;
 
-/* Calls an assembled function. While it runs, it can use calls_dispatch() of calls.h. */
+/* Calls an assembled function. While it runs, it can use calls_dispatch() of calls.h. When
+ * calls_time_is_up(), it ends at the next jump back.
+ */
 int32_t isa_call(uintptr_t code, void *ctx);
 
 /* Makes code that was just written visible to instruction fetches */

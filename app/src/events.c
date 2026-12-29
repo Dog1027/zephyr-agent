@@ -1,4 +1,5 @@
 #include "events.h"
+#include "runtime.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -116,7 +117,13 @@ void events_print(void)
             continue;
         }
         if (e.kind == EVENT_STOPPED) {
-            printk("[notify] %s kept failing and was stopped (error code %d)", e.program, (int)e.value);
+            printk("[notify] %s kept failing and was stopped (", e.program);
+            if (e.value == RUNTIME_TIMEOUT) {
+                printk("it ran too long)");
+            }
+            else {
+                printk("error code %d)", (int)e.value);
+            }
         }
         else {
             printk("[notify] %s: %d", e.program, (int)e.value);
@@ -138,7 +145,9 @@ void events_describe(struct mj_out *out)
             continue;
         }
         snprintf(line, sizeof(line), "\nnew: %s %s %d, %u times, the last %u s ago", e.program,
-            e.kind == EVENT_STOPPED ? "was stopped after failures, last code" : "notified the user:",
+            e.kind != EVENT_STOPPED ? "notified the user:"
+                : e.value == RUNTIME_TIMEOUT ? "was stopped because it ran too long, code"
+                                             : "was stopped after failures, last code",
             (int)e.value, (unsigned int)e.to_tell, (unsigned int)((k_uptime_get() - e.time) / 1000));
         mj_text(out, line);
     }

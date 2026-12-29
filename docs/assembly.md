@@ -33,7 +33,7 @@ cool:
         ret
 ```
 
-* **Instructions**: a subset of RV32IM, plus `call`, and `fail N` to report an error. No loops, stack or
+* **Instructions**: a subset of RV32IM, plus `call`, and `fail N` to report an error. No stack or
   subroutines.
 * **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
 * **Memory**: only by name. `ctx.time_ms`, `ctx.temp` and other inputs are read-only; `ctx.s0`–`ctx.s7` keep
@@ -51,9 +51,39 @@ cool:
 | `i2c_read` | device, register, 1–3 bytes | value, first byte highest; -1 on error |
 | `i2c_write` | device, register, value, 0–3 bytes | 0; -1 on error |
 | `i2c_direct_read` | device, bytes to skip, 1–3 bytes | as `i2c_read`, without sending a register |
+| `delay_us` | microseconds | |
+| `time_us` | | time in microseconds, for differences |
 
 For 16-bit commands, use the high byte as the register and the low byte as the value: `0x2400` is
 `i2c_write` with 0x24, 0x00 and 1 byte.
+
+### Loops and fast signals
+
+```asm
+.func   pulses                  # 20 pulses of 500 us
+        li   t0, 20
+again:
+        li   a0, led
+        li   a1, 1
+        call pin_set
+        li   a0, 500
+        call delay_us
+        li   a0, led
+        li   a1, 0
+        call pin_set
+        li   a0, 500
+        call delay_us
+        addi t0, t0, -1
+        bnez t0, again
+        ret
+```
+
+* One run may take about **100 ms**, then it is stopped with an error. So an endless loop does no harm. The assembler
+  adds three instructions in front of every jump back for this.
+* While a program runs, no other thread does, but interrupts still come. Everything else waits, so keep it short.
+* Measured on the ESP32-C6: a call of `pin_set` takes about 2 µs. While Wi-Fi was connected, 12,000 times
+  `delay_us` with 500 µs and a `pin_set` took 508 to 527 µs each.
+* The pin of `pin_set` must be set after the label, because it must be known in every round.
 
 ### Shared values
 
@@ -89,7 +119,7 @@ error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not
 ```
 
 * Only known names, instructions and registers, with values in range
-* Jumps only go forward, and the end is `ret`, `fail` or `j`, so every call ends
+* The end is `ret`, `fail` or `j`, and loops are limited, so every run ends
 * Registers are written before they are read, and all arguments of a call are set
 * A pin and a shared value belong to one running program at a time, and the pin for `pin_set` is a constant, set with `li` shortly before
 * At most 128 instructions

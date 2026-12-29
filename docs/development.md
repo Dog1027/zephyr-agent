@@ -58,6 +58,6 @@ Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just
 | `just test-asm` | Assembler: compared with GNU as, invalid and random programs | no |
 | `just test-json` | JSON code | no |
 | `just test-http` | HTTP client with a fake server | no |
-| `just test-qemu` | Function loop, and whole conversations with a scripted LLM | no |
-| `just board-test selftest` | Function loop on the chip, including crashes | yes |
+| `just test-qemu` | Program loop, and whole conversations with a scripted LLM | no |
+| `just board-test selftest` | Program loop on the chip, including crashes | yes |
 | `just board-test hwtest` | RAM, flash, temperature, BLE | yes |

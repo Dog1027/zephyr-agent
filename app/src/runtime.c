@@ -6,6 +6,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
+#include "calls.h"
 #include "crash.h"
 #include "events.h"
 #include "isa.h"
@@ -13,6 +14,9 @@
 #define NUM_SLOTS       (RUNTIME_MAX_JOBS + 1) /* one spare for replacing, and for runtime_call() */
 #define LOOP_STACK_SIZE 3072 /* the called firmware functions use it as well */
 #define LOOP_PRIORITY   K_PRIO_PREEMPT(1)
+#define RUN_PRIORITY    K_PRIO_COOP(0) /* while a program runs, for exact times. Interrupts still come. */
+
+BUILD_ASSERT(RUNTIME_TIMEOUT == ISA_TIMEOUT);
 
 struct entry {
     bool used;
@@ -147,6 +151,7 @@ static bool has_values(struct entry *e)
 
 static void call(struct entry *e, int64_t now)
 {
+    int priority = k_thread_priority_get(k_current_get());
     int32_t ret;
 
     e->ctx.time_ms = (int32_t)now;
@@ -157,7 +162,11 @@ static void call(struct entry *e, int64_t now)
 
     crash_enter(e - table);
     running = e;
+    k_thread_priority_set(k_current_get(), RUN_PRIORITY);
+    calls_begin();
     ret = isa_call(PORT_EXEC_ADDR(slots[e->slot]), &e->ctx);
+    k_thread_priority_set(k_current_get(), priority);
+    board_watchdog_feed();
     running = NULL;
     crash_leave();
 
@@ -201,7 +210,7 @@ static void loop(void *p1, void *p2, void *p3)
     ARG_UNUSED(p3);
 
     while (true) {
-        int64_t now;
+        int64_t now, end;
 
         k_mutex_lock(&table_lock, K_FOREVER);
         now = k_uptime_get();
@@ -209,10 +218,11 @@ static void loop(void *p1, void *p2, void *p3)
         k_mutex_unlock(&table_lock);
         board_watchdog_feed();
 
-        next += FASM_PERIOD_STEP;
-        if (next <= now) {
-            next = now + FASM_PERIOD_STEP;
-        }
+        /* After a long round, a pause of the same length: otherwise, programs with long loops
+         * would leave no time for the console
+         */
+        end = k_uptime_get();
+        next = MAX(next + FASM_PERIOD_STEP, end + (end - now));
         k_sleep(K_TIMEOUT_ABS_MS(next));
     }
 }

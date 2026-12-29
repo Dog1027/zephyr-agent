@@ -28,7 +28,6 @@ const char *fasm_err_name(enum fasm_err err)
         [FASM_E_PERM] = "PERM",
         [FASM_E_RANGE] = "RANGE",
         [FASM_E_LABEL] = "LABEL",
-        [FASM_E_BACKWARD] = "BACKWARD",
         [FASM_E_NO_RET] = "NO_RET",
         [FASM_E_UNINIT] = "UNINIT",
         [FASM_E_PIN] = "PIN",
@@ -287,20 +286,49 @@ static bool define_label(struct fasm *as, struct fasm_token t)
         return FASM_FAIL(as, FASM_E_LABEL, "label '" FASM_TOKEN_FMT "' is defined twice", FASM_TOKEN_ARG(t));
     }
     as->labels[idx].defined = true;
+    as->labels[idx].word = (uint8_t)as->num_words;
 
     for (size_t i = 0; i < as->num_fixups; i++) {
         if (!as->fixups[i].pending || as->fixups[i].label != idx) {
             continue;
         }
         isa_patch_jump(&as->code[as->fixups[i].word],
-            (uint32_t)(as->num_words - as->fixups[i].word) * 4);
+            (int32_t)(as->num_words - as->fixups[i].word) * 4);
         as->fixups[i].pending = false;
     }
 
-    /* After ret/fail/j, init is all ones, so it does not affect the result. */
+    /* After ret/fail/j, init is all ones, so it does not affect the result. If nothing has jumped
+     * here either, this is only reached from below. Assume the registers from above then:
+     * jump_back() checks it.
+     */
     as->init &= as->labels[idx].init;
+    if (as->terminated && as->init == UINT32_MAX) {
+        as->init = as->init_at_end;
+    }
+    as->labels[idx].init = as->init;
     as->known = isa_zero_regs;
     as->terminated = false;
+    return true;
+}
+
+/* The loop is limited by a check in front of the jump, which counts the instructions */
+static bool jump_back(struct fasm *as, uint32_t word, size_t label)
+{
+    size_t start = as->labels[label].word;
+    uint32_t cost = 0;
+
+    /* What follows the label was checked with these registers */
+    if ((as->init & as->labels[label].init) != as->labels[label].init) {
+        return FASM_FAIL(as, FASM_E_UNINIT, "at the jump back to '%.*s', not all registers are written that were written "
+            "when it was reached first", (int)as->labels[label].len, as->labels[label].name);
+    }
+    for (size_t i = start; i < as->num_words; i++) {
+        cost += isa_cost(as->code[i]);
+    }
+    if (!isa_emit_loop_check(as, cost) || !fasm_emit(as, word)) {
+        return false;
+    }
+    isa_patch_jump(&as->code[as->num_words - 1], ((int32_t)start - (int32_t)(as->num_words - 1)) * 4);
     return true;
 }
 
@@ -316,8 +344,7 @@ bool fasm_jump(struct fasm *as, uint32_t word)
         return false;
     }
     if (as->labels[idx].defined) {
-        return FASM_FAIL(as, FASM_E_BACKWARD, "jump back to '" FASM_TOKEN_FMT "', loops are not allowed",
-            FASM_TOKEN_ARG(t));
+        return jump_back(as, word, idx);
     }
     if (!fasm_emit(as, word)) {
         return false;
@@ -335,6 +362,7 @@ bool fasm_jump(struct fasm *as, uint32_t word)
 /* Nothing after ret/fail/j is reached except through a label. */
 void fasm_terminate(struct fasm *as)
 {
+    as->init_at_end = as->init;
     as->terminated = true;
     as->init = UINT32_MAX;
     as->known = isa_zero_regs;
@@ -551,7 +579,11 @@ static bool statement(struct fasm *as)
     if (!(t.s[0] == '.' ? directive(as, t) : instruction(as, t))) {
         return false;
     }
-    return at_end(as) || FASM_FAIL(as, FASM_E_SYNTAX, "unexpected text at the end of the line");
+    if (at_end(as)) {
+        return true;
+    }
+    return *as->p == ';' || *as->p == '/' ? FASM_FAIL(as, FASM_E_SYNTAX, "comments start with #")
+                                          : FASM_FAIL(as, FASM_E_SYNTAX, "unexpected text at the end of the line");
 }
 
 static bool finish(struct fasm *as)

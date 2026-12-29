@@ -231,6 +231,11 @@ static int print_result(const struct shell *sh, const struct runtime_info *resul
 {
     size_t n = ARRAY_SIZE(result->s);
 
+    if (result->last_fail == RUNTIME_TIMEOUT) {
+        shell_print(sh, "error: %s was stopped because it ran longer than about 100 ms. Is there an endless loop?",
+            result->name);
+        return -ENOEXEC;
+    }
     if (result->last_fail != 0) {
         shell_print(sh, "error: %s stopped with fail %d", result->name, (int)result->last_fail);
         return -EIO;

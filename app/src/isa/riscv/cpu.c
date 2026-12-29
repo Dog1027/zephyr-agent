@@ -1,4 +1,5 @@
 #include <zephyr/arch/cpu.h>
+#include <zephyr/sys/util.h>
 
 #include "calls.h"
 #include "isa.h"
@@ -7,6 +8,8 @@
  *   s2  ctx
  *   s3  where to return to
  *   s4  isa_service, called with the index of a function in a7
+ *   s5  budget for loops, negative when it is used up
+ *   s6  where to go then
  */
 int32_t isa_call(uintptr_t code, void *ctx)
 {
@@ -15,13 +18,29 @@ int32_t isa_call(uintptr_t code, void *ctx)
     __asm__ volatile("mv s2, %[ctx]\n"
                      "la s3, 1f\n"
                      "la s4, isa_service\n"
+                     "li s5, " STRINGIFY(ISA_BUDGET) "\n"
+                     "la s6, 2f\n"
                      "jr %[code]\n"
+                     "2:\n"
+                     "li a0, " STRINGIFY(ISA_TIMEOUT) "\n"
                      "1:\n"
                      : "=r"(result)
                      : [code] "r"(code), [ctx] "r"(ctx)
                      : "ra", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "a1", "a2", "a3", "a4", "a5",
-                     "a6", "a7", "s2", "s3", "s4", "memory");
+                     "a6", "a7", "s2", "s3", "s4", "s5", "s6", "memory");
     return result;
+}
+
+/* The result, and in the upper half whether the program must end */
+uint64_t isa_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5, int32_t a6,
+    uint32_t index);
+
+uint64_t isa_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5, int32_t a6,
+    uint32_t index)
+{
+    uint32_t result = (uint32_t)calls_dispatch(a0, a1, a2, a3, a4, a5, a6, index);
+
+    return ((uint64_t)calls_time_is_up() << 32) | result;
 }
 
 /* For the program, a call only changes a0: easier to write than the usual convention, where
@@ -46,7 +65,10 @@ __asm__(".text\n"
         "sw a4, 44(sp)\n"
         "sw a5, 48(sp)\n"
         "sw a6, 52(sp)\n"
-        "call calls_dispatch\n"
+        "call isa_dispatch\n"
+        "beqz a1, 1f\n"
+        "li s5, -1\n"
+        "1:\n"
         "lw ra, 0(sp)\n"
         "lw t0, 4(sp)\n"
         "lw t1, 8(sp)\n"

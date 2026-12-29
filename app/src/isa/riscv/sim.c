@@ -3,6 +3,7 @@
 
 #define INSN_RET  0x00098067U /* jr s3 */
 #define INSN_CALL 0x000A00E7U /* jalr s4 */
+#define INSN_TIMEOUT 0x000B0067U /* jr s6 */
 
 static int32_t sext12(uint32_t v)
 {
@@ -61,7 +62,7 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
     uint32_t x[32] = { 0 };
     size_t pc = 0;
 
-    /* s2 = ctx = 0. Jumps only go forward, so this ends */
+    x[21] = (uint32_t)sim->budget; /* s5. s2 = ctx = 0 */
     while (pc < num_words) {
         uint32_t w = code[pc];
         uint32_t rd = (w >> 7) & 31;
@@ -69,10 +70,13 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
         uint32_t f7 = w >> 25;
         uint32_t a = x[(w >> 15) & 31];
         uint32_t b = x[(w >> 20) & 31];
-        uint32_t jump = 4;
+        int32_t jump = 4;
 
         if (w == INSN_RET) {
             return (int32_t)x[10];
+        }
+        if (w == INSN_TIMEOUT) {
+            return ISA_TIMEOUT;
         }
         if (w == INSN_CALL) {
             if (!fsim_call(sim, env, x[17], &x[10], &x[10])) {
@@ -106,17 +110,15 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
             break;
         case 0x63:
             if (branch(f3, a, b)) {
-                jump = ((w >> 7) & 0x1E) | ((w >> 20) & 0x7E0) | ((w << 4) & 0x800);
+                jump = sext12((((w >> 7) & 0x1E) | ((w >> 20) & 0x7E0) | ((w << 4) & 0x800)) >> 1) * 2
+                    - (int32_t)((w >> 31) << 12);
             }
             break;
-        case 0x6F: jump = ((w >> 20) & 0x7FE) | ((w >> 9) & 0x800); break;
+        case 0x6F: jump = (int32_t)(((w >> 20) & 0x7FE) | ((w >> 9) & 0x800)) - (int32_t)((w >> 31) << 12); break;
         default: return -1;
         }
-        if (jump < 4) {
-            return -1;
-        }
         x[0] = 0;
-        pc += jump / 4;
+        pc += (size_t)(jump / 4); /* before the start is after the end */
     }
     return -1;
 }

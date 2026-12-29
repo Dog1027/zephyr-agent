@@ -307,6 +307,17 @@ def test(b):
                               reply("fine"), reply("fine")])
     assert "i2c_read is a function of the firmware" in outputs(req[1])[0], req[1]
     assert "a program has no period, that is given when it is started: start y MS" in outputs(req[2])[0], req[2]
+    # Loops, and one without an end
+    pulses = manual.split("20 short pulses on this pin:\n")[1].split("\n\n")[0].strip()
+    b.say("/clear")
+    out, req = b.say("pulses", [call("man asm"), call(load(pulses) + "\ncall pulses\nrm pulses"),
+                                call(load(".func forever\na: j a") + "\ncall forever"), call("start forever 10"), reply("fine")], ["y", "y"])
+    assert "\nok: pulses returned s0=0\n" in outputs(req[2])[0], req[2]
+    assert "forever was stopped because it ran longer than about 100 ms. Is there an endless loop?" in outputs(req[3])[0], req[3]
+    b.wait(r"\[notify\] forever kept failing and was stopped \(it ran too long\)\n> ")
+    assert "forever was stopped because it ran too long" in b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"]
+    b.say("! stop forever")
+    b.say("! rm forever")
     # It may not touch the pins of what is running
     b.say("! pin led blink")
     assert "GPIO_BUSY" in b.say("! call read")[0] and "running led_rule: " in b.say("/status")[0]

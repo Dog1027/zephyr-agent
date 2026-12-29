@@ -7,6 +7,18 @@
 #include "events.h"
 #include "runtime.h"
 
+static uint32_t began; /* in cycles */
+
+void calls_begin(void)
+{
+    began = k_cycle_get_32();
+}
+
+bool calls_time_is_up(void)
+{
+    return k_cycle_get_32() - began >= k_ms_to_cyc_floor32(CALLS_MAX_MS);
+}
+
 /* The assembler has checked the pin */
 static int32_t call_pin_set(const int32_t *a)
 {
@@ -25,9 +37,36 @@ static int32_t call_notify(const int32_t *a)
     return 0;
 }
 
+/* Not k_busy_wait(), so that the time from here on is exact */
+static int32_t call_delay_us(const int32_t *a)
+{
+    uint32_t start = k_cycle_get_32();
+    uint32_t end = MIN((uint32_t)MAX(a[0], 0), CALLS_MAX_MS * USEC_PER_MSEC);
+    uint32_t cycles = k_us_to_cyc_floor32(end);
+
+    while (k_cycle_get_32() - start < cycles && !calls_time_is_up()) {
+    }
+    return 0;
+}
+
+static int32_t call_time_us(const int32_t *a)
+{
+    ARG_UNUSED(a);
+    return (int32_t)(k_cyc_to_us_floor64(k_cycle_get_64()) & INT32_MAX);
+}
+
 #ifdef BOARD_I2C
 
 static const struct device *const i2c = DEVICE_DT_GET(BOARD_I2C);
+
+/* With a short circuit, the bus blocks each transfer for 500 ms. The program still ends, so this is
+ * no reason to reset the chip.
+ */
+static bool transfer_ok(int ret)
+{
+    board_watchdog_feed();
+    return ret == 0;
+}
 
 /* The first byte is the highest */
 static int32_t number(const uint8_t *data, int32_t n)
@@ -45,7 +84,7 @@ static int32_t call_i2c_read(const int32_t *a)
     uint8_t reg = (uint8_t)a[1], data[3];
 
     if (a[2] < 1 || a[2] > (int32_t)sizeof(data)
-        || i2c_write_read(i2c, (uint16_t)a[0], &reg, 1, data, (size_t)a[2]) != 0) {
+        || !transfer_ok(i2c_write_read(i2c, (uint16_t)a[0], &reg, 1, data, (size_t)a[2]))) {
         return -1;
     }
     return number(data, a[2]);
@@ -56,7 +95,7 @@ static int32_t call_i2c_direct_read(const int32_t *a)
     uint8_t data[32];
 
     if (a[2] < 1 || a[2] > 3 || a[1] < 0 || a[1] > (int32_t)sizeof(data) - a[2]
-        || i2c_read(i2c, data, (uint32_t)(a[1] + a[2]), (uint16_t)a[0]) != 0) {
+        || !transfer_ok(i2c_read(i2c, data, (uint32_t)(a[1] + a[2]), (uint16_t)a[0]))) {
         return -1;
     }
     return number(data + a[1], a[2]);
@@ -72,7 +111,7 @@ static int32_t call_i2c_write(const int32_t *a)
     for (int32_t i = 0; i < a[3]; i++) {
         data[1 + i] = (uint8_t)(a[2] >> (8 * (a[3] - 1 - i)));
     }
-    return i2c_write(i2c, data, (uint32_t)a[3] + 1, (uint16_t)a[0]) == 0 ? 0 : -1;
+    return transfer_ok(i2c_write(i2c, data, (uint32_t)a[3] + 1, (uint16_t)a[0])) ? 0 : -1;
 }
 
 #endif
@@ -90,9 +129,5 @@ int32_t calls_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a
     const int32_t a[] = { a0, a1, a2, a3, a4, a5, a6 };
     int32_t result = functions[index](a);
 
-    /* An I2C bus with a short circuit blocks each call for 500 ms. The program still ends,
-     * since it has no loops, so this is no reason to reset the chip.
-     */
-    board_watchdog_feed();
     return (calls[index].flags & FASM_CALL_NO_RESULT) != 0 ? a0 : result;
 }

@@ -43,6 +43,8 @@ REJECT = [
     ("lw t0, ctx.temp(a0)\nret", 3, "SYNTAX"),
     ("lw t0, ctx.temp+4\nret", 3, "SYNTAX"),
     ("li t0, 1\nsw t0, ctx.temp\nret", 4, "PERM"),
+    ("li t0, 1 ; one\nret", 3, "SYNTAX"),
+    ("li t0, 1 // one\nret", 3, "SYNTAX"),
     # shared values
     ("lw t0, ctx.humidity\nsw t0, ctx.humidity\nret", 4, "NAME"),
     ("li t0, 1\nsw t0, ctx.new\nret", 4, "NAME"),
@@ -57,9 +59,9 @@ REJECT = [
     ("li t0, 1\n.out new\nret", 4, "DIRECTIVE"),
     ("".join(f".out v{i}\n" for i in range(7)) + "ret", 9, "TOO_LARGE"),
     # jumps
-    ("loop:\nj loop", 4, "BACKWARD"),
-    ("ret\nback:\nli t0, 1\nbeq t0, t0, back\nret", 6, "BACKWARD"),
-    ("self: j self", 3, "BACKWARD"),
+    ("li t0, 1\nbeqz t0, b\nli t1, 1\nret\na:\nmv t2, t1\nret\nb:\nj a", 11, "UNINIT"),  # t1 is not written at b
+    ("j b\na:\nmv t2, t1\nb:\nli t1, 1\nbnez t1, a\nret", 5, "UNINIT"),
+    ("li a0, led\nli a1, 1\na:\ncall pin_set\nj a", 6, "PIN"),  # not known in the second round
     ("j nowhere", 3, "LABEL"),
     ("j x\nx:\nx:\nret", 5, "LABEL"),
     ("j 8\nret", 3, "SYNTAX"),
@@ -291,6 +293,20 @@ def test_encoding(cli, prefix, tmp):
     return f"{len(kept)} programs, {pos} instructions identical to GNU as"
 
 
+def test_loops(cli, prefix, tmp):
+    """The jumps back, compared with GNU as"""
+    bodies = [[op + " t0, " + ("t1, " if op in B_OPS else "") + "back" if op != "j" else "j back"] for op in [*B_OPS, *Z_OPS, "j"]]
+    n = 0
+    for size in (0, 1, 7, 100):
+        for jump in bodies:
+            program = ["li t0, 1", "li t1, 2", "back:"] + ["div t2, t0, t1"] + ["mv t2, t0"] * size + jump + ["ret"]
+            gnu = program[:-2] + [f"addi s5, s5, -{10 + size + 4}", "bgez s5, .+8", "jr s6"] + program[-2:]
+            got = words(assemble(cli, [HEAD + "\n".join(program)])[0])
+            assert got == gnu_words(prefix, [to_gnu(line) for line in gnu], tmp), program
+            n += 1
+    return f"{n} loops identical to GNU as"
+
+
 def test_reject(cli):
     cases = [(HEAD + c, line, code) for c, line, code in REJECT] + REJECT_WHOLE
     for (src, line, code), out in zip(cases, assemble(cli, [c[0].rstrip("\n") for c in cases])):
@@ -345,6 +361,19 @@ SIMULATE = [
      ["humidity=65", "humidity=-1"], ["0 off off 65 0", "0 off off -1 0"]),
     ("".join(f".out v{i}\n" for i in range(6)) + "li t0, 5\nsw t0, ctx.v5\nsw t0, ctx.v0\nlw t1, ctx.light\n"
      "sw t1, ctx.s0\nlw t1, ctx.v5\nsw t1, ctx.s1\nret", ["light=3"], ["0 off off 3 5"]),
+    # loops: backwards, nested, entered in the middle, and endless ones
+    ("li t0, 5\nli t1, 0\na:\nadd t1, t1, t0\naddi t0, t0, -1\nbnez t0, a\nsw t1, ctx.s0\nret", ["x1"], ["0 off off 15 0"]),
+    ("li t0, 0\nj test\na:\naddi t0, t0, 1\ntest:\nlw t1, ctx.temp\nblt t0, t1, a\nsw t0, ctx.s0\nret",
+     ["temp=0", "temp=7", "temp=70000"], ["0 off off 0 0", "0 off off 7 0", "0 off off 70000 0"]),
+    ("li t0, 0\nli t1, 0\nb:\nli t2, 0\na:\naddi t0, t0, 1\naddi t2, t2, 1\nblt t2, t1, a\naddi t1, t1, 1\n"
+     "li t3, 4\nble t1, t3, b\nsw t0, ctx.s0\nret", ["x1"], ["0 off off 11 0"]),
+    ("lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\na: j a", ["x1", "s0=5 x3"], ["256 off off 1 0", "256 off off 6 0"]),
+    # the longest one: the offset has all bits
+    ("li t0, 3\na:\n" + "addi t1, t0, 1\n" * 118 + "addi t0, t0, -1\nbnez t0, a\nret", ["x1"], ["0 off off 0 0"]),
+    ("li t0, 2\na:\ncall time_us\nmv t1, a0\nli a0, 30\ncall delay_us\ncall time_us\nsub t1, a0, t1\nsw t1, ctx.s0\n"
+     "addi t0, t0, -1\nbnez t0, a\nret", ["x1"], ["0 off off 30 0"]),
+    ("li t0, 20\na:\nli a0, led\nli a1, 1\ncall pin_set\nli a0, 500\ncall delay_us\nli a0, led\nli a1, 0\ncall pin_set\nli a0, 500\n"
+     "call delay_us\naddi t0, t0, -1\nbnez t0, a\nret", ["count"], ["0 off off 0 0 40 20000"]),
     # a failure ends the step
     (COUNT + "li t1, 3\nblt t0, t1, ok\nfail 42\nok: ret", ["x2", "x5"],
      ["0 off off 2 0", "42 off off 3 0"]),
@@ -394,6 +423,7 @@ def main():
                 return r.stdout.strip()
 
             tests = [("encoding", pool.submit(test_encoding, cli, prefix, tmp)),
+                     ("loops", pool.submit(test_loops, cli, prefix, tempfile.mkdtemp(dir=tmp))),
                      ("reject", pool.submit(test_reject, cli)),
                      ("simulate", pool.submit(test_simulate, cli)),
                      ("accept", pool.submit(test_accept, cli))]

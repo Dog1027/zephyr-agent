@@ -12,6 +12,8 @@ enum {
     REG_S2 = 18, /* ctx */
     REG_S3 = 19, /* return address */
     REG_S4 = 20, /* isa_service */
+    REG_S5 = 21, /* what is left of ISA_BUDGET */
+    REG_S6 = 22, /* where to go when it is used up */
 };
 
 enum format {
@@ -204,9 +206,25 @@ static bool emit_li(struct fasm *as, uint8_t rd, uint32_t v)
 
 const uint32_t isa_zero_regs = 1U << REG_ZERO;
 
-void isa_patch_jump(uint32_t *word, uint32_t distance)
+void isa_patch_jump(uint32_t *word, int32_t distance)
 {
-    *word |= (*word & 0x7F) == INSN_JAL ? enc_j_offset(distance) : enc_b_offset(distance);
+    uint32_t off = (uint32_t)distance;
+
+    *word |= (*word & 0x7F) == INSN_JAL ? enc_j_offset(off) : enc_b_offset(off);
+}
+
+/* Divisions take much longer than everything else */
+uint32_t isa_cost(uint32_t word)
+{
+    return (word & 0xFE00407FU) == OP(0x01, 4) ? 10 : 1;
+}
+
+bool isa_emit_loop_check(struct fasm *as, uint32_t cost)
+{
+    cost += 4; /* these and the jump */
+    return fasm_emit(as, enc_i(INSN_ADDI, REG_S5, REG_S5, -(int32_t)cost))
+        && fasm_emit(as, BR(5) | (REG_S5 << 15) | enc_b_offset(8)) /* bgez: skip the next one */
+        && fasm_emit(as, enc_i(INSN_JALR, REG_ZERO, REG_S6, 0));
 }
 
 static bool load_store(struct fasm *as, bool store)

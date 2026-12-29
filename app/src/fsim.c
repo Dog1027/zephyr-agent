@@ -1,10 +1,13 @@
 #include "fsim.h"
 
+#include "isa.h"
+
 #include <string.h>
 
 void fsim_init(struct fsim *sim)
 {
     memset(sim, 0, sizeof(*sim));
+    sim->budget = ISA_BUDGET;
 }
 
 bool fsim_access(struct fsim *sim, uint32_t offset, bool store, uint32_t *value)
@@ -31,10 +34,19 @@ bool fsim_call(struct fsim *sim, const struct fasm_env *env, uint32_t index, con
         return false;
     }
     if (strcmp(env->calls[index].name, "pin_set") == 0) {
-        sim->pins_on = args[1] != 0 ? sim->pins_on | bit : sim->pins_on & ~bit;
+        uint32_t before = sim->pins_on;
+
+        sim->pins_on = args[1] != 0 ? before | bit : before & ~bit;
+        sim->pin_changes += sim->pins_on != before;
     }
     else if (strcmp(env->calls[index].name, "pin_get") == 0) {
         value = (sim->pins_on & bit) != 0;
+    }
+    else if (strcmp(env->calls[index].name, "delay_us") == 0) {
+        sim->time_us += args[0];
+    }
+    else if (strcmp(env->calls[index].name, "time_us") == 0) {
+        value = sim->time_us;
     }
     *result = (env->calls[index].flags & FASM_CALL_NO_RESULT) != 0 ? args[0] : value;
     return true;

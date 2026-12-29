@@ -2,12 +2,13 @@
  *
  * To add one, write call_<name>() in calls.c and add a line here; everything else, including
  * what the LLM is told, follows from that. Arguments and result are numbers, -1 is an error. It
- * should not wait: all programs share one thread.
+ * should not wait for long: nothing else runs in the meantime.
  * The watchdog resets the chip if a single call takes about a second.
  */
 #ifndef CALLS_H
 #define CALLS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "board.h"
@@ -36,12 +37,20 @@
     X(notify, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                                             \
         "a0 = number, which is shown to the user at once, and to you with the next message. Call " \
         "it when something happens, not in every run")                                            \
+    X(delay_us, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                  \
+        "waits: a0 = microseconds. A run may take 100 ms in all")                                 \
+    X(time_us, 0, 0, "result: time in microseconds, to measure a duration as the difference of two")  \
     CALLS_I2C(X)
 
 #define CALL_INDEX(_name, _args, _flags, _help) CALL_##_name,
 enum { CALLS(CALL_INDEX) NUM_CALLS };
 
 extern const struct fasm_call calls[NUM_CALLS];
+
+/* Time for one run of a program: call calls_begin() before */
+#define CALLS_MAX_MS 100
+void calls_begin(void);
+bool calls_time_is_up(void);
 
 /* Called by the program through isa_call(): arguments and index of the function */
 int32_t calls_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5,

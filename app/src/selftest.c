@@ -177,6 +177,70 @@ static void test_shared_values(void)
     check("unused names are free again", !runtime_get_var(0, &var));
 }
 
+static int32_t run(const char *src)
+{
+    static const int32_t no_args[FN_NUM_STATE];
+    enum runtime_err err = runtime_call(src, strlen(src), no_args, &as, &info);
+
+    if (err != RUNTIME_OK) {
+        printk("  line %u %s: %s\n", as.err_line, fasm_err_name(as.err), as.err_msg);
+        return -1;
+    }
+    return info.s[0];
+}
+
+static bool is_timeout(const char *src, uint32_t max_ms)
+{
+    int64_t start = k_uptime_get();
+    uint32_t ms;
+
+    run(src);
+    ms = (uint32_t)(k_uptime_get() - start);
+    printk("  stopped after %u ms, code %d\n", ms, info.last_fail);
+    return info.last_fail == RUNTIME_TIMEOUT && ms <= max_ms;
+}
+
+/* Times are only checked roughly: QEMU is not exact */
+static void test_loops(void)
+{
+    int32_t us;
+
+    check("a loop: 1 + 2 + ... + 1000", run(HEAD("sum") "li t0, 1000\nli t1, 0\nagain:\nadd t1, t1, t0\n"
+        "addi t0, t0, -1\nbnez t0, again\nsw t1, ctx.s0\nret\n") == 500500);
+    check("nested loops, and one that is entered in the middle",
+        run(HEAD("nest") "li t0, 0\nli t1, 0\nouter:\nli t2, 0\nj test\ninner:\naddi t0, t0, 1\naddi t2, t2, 1\n"
+                         "test:\nblt t2, t1, inner\naddi t1, t1, 1\nli t3, 10\nble t1, t3, outer\nsw t0, ctx.s0\nret\n") == 55);
+    us = run(HEAD("delay") "li t0, 100\ncall time_us\nmv t1, a0\nagain:\nli a0, 200\ncall delay_us\naddi t0, t0, -1\n"
+                           "bnez t0, again\ncall time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
+    printk("  100 times delay_us 200: %d us\n", us);
+    check("delay_us and time_us", us >= 20000 && us < 25000);
+    /* s0: average of a delay of 10 us in 0.01 us, s1: the longest one in us */
+    us = run(HEAD("short") "li t0, 1000\nli t2, 0\ncall time_us\nmv t1, a0\nmv t3, a0\nagain:\nli a0, 10\ncall delay_us\n"
+                           "call time_us\nsub t4, a0, t3\nmv t3, a0\nble t4, t2, less\nmv t2, t4\nless:\naddi t0, t0, -1\n"
+                           "bnez t0, again\nsub t1, a0, t1\nli t0, 10\ndiv t1, t1, t0\nsw t1, ctx.s0\nsw t2, ctx.s1\nret\n");
+    printk("  delay_us 10 with time_us: average %d.%02d us, longest %d us\n", us / 100, us % 100, info.s[1]);
+    check("delay_us 10", us >= 1000 && us < 3000);
+    us = run(HEAD("fast") "li t0, 1000\ncall time_us\nmv t1, a0\nli a0, led\nagain:\nli a0, led\nandi a1, t0, 1\n"
+                          "call pin_set\naddi t0, t0, -1\nbnez t0, again\ncall time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
+    printk("  1000 times pin_set: %d us\n", us);
+    check("1000 times pin_set", us > 0 && us < 50000);
+    board_pin_set(LED, false);
+    check("endless loop", is_timeout(HEAD("endless") "again:\nj again\n", 200));
+    check("endless loop with divisions", is_timeout(HEAD("divide") "li t0, -7\nli t1, 3\nagain:\ndiv t2, t0, t1\n"
+        "div t2, t0, t1\ndiv t2, t0, t1\ndiv t2, t0, t1\nj again\n", 400));
+    check("endless loop with loads", is_timeout(HEAD("loads") "again:\nlw t0, ctx.s0\nmul t0, t0, t0\nsw t0, ctx.s0\n"
+        "j again\n", 200));
+    check("endless loop with calls", is_timeout(HEAD("wait") "again:\nli a0, 7000\ncall delay_us\nj again\n", 120));
+    check("a long delay", is_timeout(HEAD("long") "again:\nli a0, 0x7FFFFFFF\ncall delay_us\nj again\n", 120));
+    /* It must leave time for others, until it is stopped after 3 failures */
+    load(HEAD("busy") "again:\nj again\n");
+    k_msleep(50);
+    check("a program that takes too long is stopped", runtime_find("busy", &info));
+    k_msleep(1500);
+    check("after 3 runs", runtime_find("busy", &info) && info.disabled && info.runs == 3);
+    runtime_stop("busy");
+}
+
 static void test_reject(void)
 {
     uint32_t runs;
@@ -190,7 +254,7 @@ static void test_reject(void)
         rejected(HEAD("other") "li a0, 10\nli a1, 1\ncall pin_set\nret\n", FASM_E_PIN,
             5));
     check("a bad new version is rejected",
-        rejected(HEAD("toggle") "again:\nj again\n", FASM_E_BACKWARD, 4));
+        rejected(HEAD("toggle") "li t0, 1\nnope t0\n", FASM_E_INSN, 4));
     k_msleep(300);
     check("the old version keeps running",
         runtime_find("toggle", &info) && info.runs > runs && info.period_ms == 100);
@@ -366,6 +430,7 @@ void selftest_run(const struct crash_info *crash)
         test_once();
         test_calls();
         test_shared_values();
+        test_loops();
         test_run();
         test_reject();
         test_replace();

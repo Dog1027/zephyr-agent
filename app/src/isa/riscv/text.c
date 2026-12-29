@@ -15,8 +15,8 @@ const char isa_manual[] =
     "beq bne blt bge bgt ble bltu bgeu rs1, rs2, label (bgt a, b, x jumps to x if a > b) / "
     "beqz bnez rs, label / j label / li rd, number or pin / mv rd, rs / ret / "
     "fail N (1-255, reports an error; 3 in a row stop the function)\n"
-    "Jumps only go forward: no loops, no other instructions. The last instruction must "
-    "be ret, fail or j. At most 128 instructions.\n"
+    "Jumps back make a loop. One run may take 100 ms in all, then it is stopped. There are no other "
+    "instructions. The last instruction must be ret, fail or j. At most 128 instructions.\n"
     "call NAME uses a function of the firmware. Arguments are in a0, a1, ..., the result is in a0; "
     "all other registers keep their values. The functions:\n";
 
@@ -46,6 +46,23 @@ const char isa_example[] =
     "li a1, 1\n"
     "call pin_set\n"
     "wait:\n"
+    "ret\n"
+    "\nA loop, 20 short pulses on this pin:\n"
+    ".func pulses\n"
+    "li t0, 20\n"
+    "again:\n"
+    "li a0, led\n"
+    "li a1, 1\n"
+    "call pin_set\n"
+    "li a0, 500\n"
+    "call delay_us\n"
+    "li a0, led\n"
+    "li a1, 0\n"
+    "call pin_set\n"
+    "li a0, 500\n"
+    "call delay_us\n"
+    "addi t0, t0, -1\n"
+    "bnez t0, again\n"
     "ret\n";
 
 void isa_write_threshold(char *buf, size_t cap, const struct isa_rule *rule)

@@ -2,8 +2,8 @@
  *
  * Every accepted program is decoded and executed by a small interpreter that is
  * independent of the assembler and enforces the safety rules: only fields of ctx,
- * only calls of existing functions with all arguments and free pins, no jumps backwards or out of the program, no use of registers that
- * were never written, and termination.
+ * only calls of existing functions with all arguments and free pins, no jumps out of the program, no use of registers that
+ * were never written, and termination: every jump back must be limited by a check in front of it.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,9 +41,23 @@ static int32_t sext(uint32_t v, int bits)
     return (int32_t)(v << (32 - bits)) >> (32 - bits);
 }
 
+/* Jumps stay in the program, and those back come after: addi s5, s5, -n; bgez s5, 8; jr s6 */
+static void check_jump(uint32_t off, uint32_t pc, uint32_t w)
+{
+    int32_t target = (int32_t)pc + (int32_t)off / 4;
+
+    CHECK(off % 4 == 0 && target >= 0 && target < (int32_t)as.num_words);
+    if ((int32_t)off <= 0) {
+        CHECK(pc >= 3 && (as.code[pc - 3] & 0xFFFFFU) == 0x000A8A93U && (as.code[pc - 3] >> 31) != 0);
+        CHECK(as.code[pc - 2] == 0x000AD463U && as.code[pc - 1] == 0x000B0067U);
+        CHECK(target <= (int32_t)pc - 3); /* not into the check */
+    }
+}
+
 static void execute(void)
 {
-    uint32_t x[32], written = (1U << 0) | (7U << 18), pc = 0, w = 0, steps = 0;
+    uint32_t x[32], written = (1U << 0) | (31U << 18), pc = 0, w = 0, steps = 0;
+    uint32_t budget = rnd() % 1000;
     uint32_t ctx[CTX_SIZE / 4 + FASM_MAX_VARS];
 
     for (size_t i = 0; i < CTX_SIZE / 4 + FASM_MAX_VARS; i++) {
@@ -54,13 +68,15 @@ static void execute(void)
     }
     x[0] = 0;
     x[18] = CTX_BASE;
+    x[21] = budget;
 
     for (;;) {
         uint32_t op, rd, f3, rs1, rs2, f7, next, res = 0;
         bool wr = false;
 
         CHECK(pc < as.num_words);
-        CHECK(++steps <= FASM_MAX_WORDS);
+        /* The check must count at least as many instructions as were executed */
+        CHECK(++steps <= FASM_MAX_WORDS + budget - x[21]);
         w = as.code[pc];
         op = w & 0x7F, rd = (w >> 7) & 31, f3 = (w >> 12) & 7;
         rs1 = (w >> 15) & 31, rs2 = (w >> 20) & 31, f7 = w >> 25;
@@ -68,6 +84,10 @@ static void execute(void)
 
         if (w == 0x00098067U) { /* jr s3 */
             CHECK(((written >> 10) & 1) && x[10] <= 255);
+            return;
+        }
+        if (w == 0x000B0067U) { /* jr s6: only when the budget is used up */
+            CHECK((int32_t)x[21] < 0);
             return;
         }
         if (w == 0x000A00E7U) { /* jalr s4 */
@@ -153,7 +173,9 @@ static void execute(void)
             uint32_t a = x[rs1], b = x[rs2];
             bool taken = false;
 
-            CHECK(off % 4 == 0 && off > 0 && off < FASM_MAX_WORDS * 4);
+            off |= 0U - (off & 0x1000);
+            check_jump(off, pc, w);
+            CHECK(rs1 != 21 || (rs2 == 0 && f3 == 5 && off == 8));
             switch (f3) {
             case 0: taken = a == b; break;
             case 1: taken = a != b; break;
@@ -163,18 +185,20 @@ static void execute(void)
             case 7: taken = a >= b; break;
             default: CHECK(!"branch");
             }
-            if (rnd() % 2) { /* explore both sides */
+            if (rs1 != 21 && rnd() % 2) { /* explore both sides */
                 taken = !taken;
             }
-            next = taken ? pc + off / 4 : pc + 1;
+            next = taken ? pc + (uint32_t)((int32_t)off / 4) : pc + 1;
             break;
         }
         case 0x6F: {
             uint32_t off = ((w >> 20) & 0x7FE) | ((w >> 9) & 0x800) | (w & 0xFF000)
                 | ((w >> 11) & 0x100000);
 
-            CHECK(rd == 0 && off % 4 == 0 && off > 0 && off < FASM_MAX_WORDS * 4);
-            next = pc + off / 4;
+            CHECK(rd == 0);
+            off |= 0U - (off & 0x100000);
+            check_jump(off, pc, w);
+            next = pc + (uint32_t)((int32_t)off / 4);
             break;
         }
         default:
@@ -182,7 +206,8 @@ static void execute(void)
         }
 
         if (wr) {
-            CHECK((rd >= 5 && rd <= 7) || (rd >= 10 && rd <= 17) || rd >= 28);
+            CHECK(rd != 21 || (w & 0xFFFFFU) == 0x000A8A93U); /* addi s5, s5 */
+            CHECK(rd == 21 || (rd >= 5 && rd <= 7) || (rd >= 10 && rd <= 17) || rd >= 28);
             x[rd] = res;
             written |= 1U << rd;
         }
@@ -199,6 +224,12 @@ static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "
     ".out ", "humidity", "light", "new", "ctx.humidity", "ctx.light", "ctx.new", " -> ", "=", "#", "\"", "(a0)", "\t", "\r\n", "\xff", "-" };
 
 #define PICK(a) a[rnd() % (sizeof(a) / sizeof(a[0]))]
+
+/* One of the next labels, or one that was already defined */
+static int pick_label(int next)
+{
+    return next > 0 && rnd() % 3 == 0 ? (int)(rnd() % (uint32_t)next) : next + (int)(rnd() % 3);
+}
 
 /* Mostly valid program, so that many are accepted and executed */
 static size_t generate(char *buf, size_t cap)
@@ -231,12 +262,12 @@ static size_t generate(char *buf, size_t cap)
         case 4: P("sw %s, %s\n", PICK(r), out && rnd() % 2 ? "ctx.new" : PICK(st)); break;
         case 5:
             if (rnd() % 4 == 0) {
-                P("%s %s, l%d\n", PICK(bz), PICK(r), next_label + (int)(rnd() % 3));
+                P("%s %s, l%d\n", PICK(bz), PICK(r), pick_label(next_label));
                 break;
             }
             /* fall through */
         case 6:
-            P("%s %s, %s, l%d\n", PICK(br), PICK(r), PICK(r), next_label + (int)(rnd() % 3));
+            P("%s %s, %s, l%d\n", PICK(br), PICK(r), PICK(r), pick_label(next_label));
             break;
         case 7: P("l%d:\n", next_label++); break;
         case 8:
@@ -248,7 +279,7 @@ static size_t generate(char *buf, size_t cap)
             break;
         default:
             if (rnd() % 3 == 0) {
-                P(rnd() % 2 ? "ret\n" : "j l%d\n", next_label);
+                P(rnd() % 2 ? "ret\n" : "j l%d\n", pick_label(next_label));
             }
             break;
         }
@@ -306,6 +337,7 @@ int main(int argc, char **argv)
                 execute();
             }
             fsim_init(&sim);
+            sim.budget = 1000;
             if (isa_sim_call(&sim, &test_env, as.code, as.num_words) < 0) {
                 printf("FAIL simulator refused a program, seed %llu:\n%.*s\n", seed_now, (int)n,
                     exact);

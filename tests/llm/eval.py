@@ -176,6 +176,14 @@ def once(result, cli):
     expect("632 is not in the answer", "632" in result.answers[-1])
 
 
+def pulses(result, cli):
+    must_act(result)
+    expect("no program was loaded", result.source is not None)
+    expect("it did not run", re.search(r"^  ok: \w+ returned", result.output, re.M))
+    step = Program(cli, result.source, 1).run(["count"])[1].split()
+    expect(f"{step[-2]} pin changes, {step[-1]} us", step[0] == "0" and step[-2] == "100" and int(step[-1]) == 50000)
+
+
 def eeprom(result, cli):
     must_act(result)
     written = re.search(r"^  \$ i2c write (?:0x)?50 .*", result.output, re.M)
@@ -273,6 +281,7 @@ QUESTIONS = {
              once),
     "sensor": ("The device at I2C address 0x50 is a humidity sensor. Register 0x20 contains the humidity in percent, one "
                "byte. Turn on the LED above 70 percent and off below 60 percent", sensor),
+    "pulses": ("Send 50 pulses to the LED pin, once and right now: 500 microseconds on and 500 microseconds off each", pulses),
     "band": ("LED on while the temperature is between 20 and 30 degrees, otherwise off", program(band)),
     "count": ("Check once per second. Turn on the LED only when it was above 30 degrees 3 times in a row, otherwise "
               "turn it off", program(count3)),

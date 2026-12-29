@@ -192,8 +192,8 @@ before it loads it. `call too_hot` then runs it once, and `start too_hot 100` ev
         ret
 ```
 
-The board only accepts programs that stay within their limits: known names only, no jumps back, at most 128
-instructions. It **cannot know whether the logic is right**, so protect dangerous hardware with hardware. Up to
+The board only accepts programs that stay within their limits: known names only, at most 128 instructions and
+about 100 ms for one run, even with an endless loop. It **cannot know whether the logic is right**, so protect dangerous hardware with hardware. Up to
 8 programs, rules included, run at the same time. One that keeps failing is stopped. After a crash or a
 hang, the board restarts.
 

@@ -5,7 +5,8 @@
  *
  * Prints one line per program:
  *   OK <name> <gpio_used> <word> <word> ...|<step>|<step> ...
- *      step: <0 or number of fail> <led> <fan> <s0> <s1>, afterwards
+ *      step: <0 or number of fail> <led> <fan> <s0> <s1>, afterwards; with "count" also the
+ *      number of pin changes and the microseconds of delay_us since the start
  *   ERR <line> <code> <message>
  */
 #include <stdio.h>
@@ -43,11 +44,16 @@ static const char *pin(size_t i)
 static void run_step(char *args)
 {
     long calls = 1;
+    bool count = false;
     int32_t ret = 0;
 
     for (char *arg = strtok(args, " "); arg != NULL; arg = strtok(NULL, " ")) {
         char *value = strchr(arg, '=');
 
+        if (strcmp(arg, "count") == 0) {
+            count = true;
+            continue;
+        }
         if (value == NULL) {
             calls = strtol(arg + 1, NULL, 10);
             continue;
@@ -64,6 +70,9 @@ static void run_step(char *args)
         *field("time_ms") += period_ms;
     }
     printf("|%d %s %s %d %d", (int)ret, pin(1), pin(0), (int)*field("s0"), (int)*field("s1"));
+    if (count) {
+        printf(" %u %u", sim.pin_changes, sim.time_us);
+    }
 }
 
 static void run(char *src, size_t len)
