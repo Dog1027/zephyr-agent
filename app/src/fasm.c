@@ -415,8 +415,8 @@ bool fasm_memory(struct fasm *as, bool store, uint8_t r, struct fasm_memory *out
 
 static bool instruction(struct fasm *as, struct fasm_token t)
 {
-    if (as->name[0] == '\0' || !as->has_period) {
-        return FASM_FAIL(as, FASM_E_DIRECTIVE, ".func and .period must come first");
+    if (as->name[0] == '\0') {
+        return FASM_FAIL(as, FASM_E_DIRECTIVE, ".func must come first");
     }
     as->terminated = false;
     return isa_instruction(as, t);
@@ -448,6 +448,9 @@ static bool directive(struct fasm *as, struct fasm_token t)
 
         if (as->has_period) {
             return FASM_FAIL(as, FASM_E_DIRECTIVE, ".period is given twice");
+        }
+        if (as->num_words > 0 || as->num_labels > 0) {
+            return FASM_FAIL(as, FASM_E_DIRECTIVE, ".period must come directly after .func");
         }
         if (!fasm_imm(as, FASM_PERIOD_STEP, FASM_PERIOD_MAX, &ms)) {
             return false;
@@ -498,8 +501,8 @@ static bool statement(struct fasm *as)
 
 static bool finish(struct fasm *as)
 {
-    if (as->name[0] == '\0' || !as->has_period) {
-        return fasm_fail_at(as, 0, FASM_E_DIRECTIVE, ".func or .period is missing");
+    if (as->name[0] == '\0') {
+        return fasm_fail_at(as, 0, FASM_E_DIRECTIVE, ".func is missing");
     }
     for (size_t i = 0; i < as->num_labels; i++) {
         if (!as->labels[i].defined) {

@@ -31,6 +31,7 @@ static char text[TEXT_SIZE];
 struct turn {
     bool changed; /* a command changed the board */
     bool refused; /* the user refused a command */
+    bool manual; /* read, but no command since then */
     int bad; /* answers without effect in a row */
     /* Commands that failed since the board was last changed */
     uint32_t failed[8];
@@ -173,6 +174,7 @@ static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
         struct shell_result result = run_command(turn, cmd, len, knows_manual);
         bool manual = strstr(result.output, COMMAND_MANUAL_TITLE) != NULL;
 
+        turn->manual = manual;
         printk("  %s\n", manual ? "（組語手冊）" : result.output);
         mj_text(out, result.output);
         cmd = shell_find(cmd + len, &len);
@@ -301,6 +303,12 @@ static int handle_response(struct turn *turn, size_t len, bool last)
         if (ret == 0 && !last && shell_is_command(content)) {
             return reject_answer(turn, "LLM 只寫出指令，沒有執行",
                 "This was only text, nothing was executed. Call the tool shell with this command.");
+        }
+        if (ret == 0 && !last && turn->manual) {
+            turn->manual = false; /* only once: it may have been a question about the manual */
+            return reject_answer(turn, "LLM 讀完手冊，但沒有載入程式",
+                "No program was loaded: you only read the manual. Call the tool shell now with load <<EOF "
+                "and the complete program, or tell the user that it is not done.");
         }
         return ret;
     }

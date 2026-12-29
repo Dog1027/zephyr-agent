@@ -153,8 +153,16 @@ static void loop(void *p1, void *p2, void *p3)
 
 /* --- Loading --- */
 
-/* With table_lock held. replaced is NULL for a new function. */
-static enum runtime_err install(struct entry *replaced, const char *name, uint32_t period_ms,
+/* A function that runs once never replaces another */
+static struct entry *replaced_by(const struct fasm *as)
+{
+    return as->period_ms != 0 ? find(as->name) : NULL;
+}
+
+/* With table_lock held. replaced is NULL for a new function. Returns NULL if the table is
+ * full.
+ */
+static struct entry *install(struct entry *replaced, const char *name, uint32_t period_ms,
     uint32_t gpio_used, const uint32_t *code, size_t num_words)
 {
     struct entry *e = replaced;
@@ -166,7 +174,7 @@ static enum runtime_err install(struct entry *replaced, const char *name, uint32
         }
     }
     if (e == NULL) {
-        return RUNTIME_E_FULL;
+        return NULL;
     }
 
     /* There are more slots than table entries, so one is always free. */
@@ -192,10 +200,23 @@ static enum runtime_err install(struct entry *replaced, const char *name, uint32
     e->next_due = k_uptime_get();
     crash_set_name(e - table, e->name);
     e->used = true;
-    return RUNTIME_OK;
+    return e;
 }
 
-enum runtime_err runtime_load(const char *src, size_t len, struct fasm *as)
+static void copy_info(const struct entry *e, struct runtime_info *info)
+{
+    memcpy(info->name, e->name, sizeof(info->name));
+    info->period_ms = e->period_ms;
+    info->gpio_used = e->gpio_used;
+    info->runs = e->runs;
+    info->fails = e->fails;
+    info->last_fail = e->last_fail;
+    info->disabled = e->disabled;
+    memcpy(info->s, e->ctx.s, sizeof(info->s));
+}
+
+/* With result, the function is called once and removed again before the loop can see it */
+static enum runtime_err load(const char *src, size_t len, struct fasm *as, struct runtime_info *result)
 {
     struct fasm_env env = names_env;
     enum runtime_err err = RUNTIME_E_ASM;
@@ -210,10 +231,19 @@ enum runtime_err runtime_load(const char *src, size_t len, struct fasm *as)
         struct entry *old;
 
         k_mutex_lock(&table_lock, K_FOREVER);
-        old = find(as->name);
+        old = replaced_by(as);
         env.gpio_busy = gpio_busy(old);
         if ((as->gpio_used & env.gpio_busy) == 0) {
-            err = install(old, as->name, as->period_ms, as->gpio_used, as->code, as->num_words);
+            struct entry *e =
+                install(old, as->name, as->period_ms, as->gpio_used, as->code, as->num_words);
+
+            err = e != NULL ? RUNTIME_OK : RUNTIME_E_FULL;
+            if (e != NULL && result != NULL) {
+                call(e, k_uptime_get());
+                copy_info(e, result);
+                slot_used[e->slot] = false;
+                e->used = false;
+            }
         }
         k_mutex_unlock(&table_lock);
 
@@ -224,6 +254,17 @@ enum runtime_err runtime_load(const char *src, size_t len, struct fasm *as)
 
     k_mutex_unlock(&load_lock);
     return err;
+}
+
+enum runtime_err runtime_load(const char *src, size_t len, struct fasm *as)
+{
+    return load(src, len, as, NULL);
+}
+
+enum runtime_err runtime_run_once(const char *src, size_t len, struct fasm *as,
+    struct runtime_info *result)
+{
+    return load(src, len, as, result);
 }
 
 enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as)
@@ -237,7 +278,7 @@ enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as)
     }
 
     k_mutex_lock(&table_lock, K_FOREVER);
-    old = find(as->name);
+    old = replaced_by(as);
     env.gpio_busy = gpio_busy(old);
     for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
         used += table[i].used;
@@ -298,14 +339,7 @@ bool runtime_get(size_t i, struct runtime_info *info)
     k_mutex_lock(&table_lock, K_FOREVER);
     used = e->used;
     if (used) {
-        memcpy(info->name, e->name, sizeof(info->name));
-        info->period_ms = e->period_ms;
-        info->gpio_used = e->gpio_used;
-        info->runs = e->runs;
-        info->fails = e->fails;
-        info->last_fail = e->last_fail;
-        info->disabled = e->disabled;
-        memcpy(info->s, e->ctx.s, sizeof(info->s));
+        copy_info(e, info);
     }
     k_mutex_unlock(&table_lock);
     return used;

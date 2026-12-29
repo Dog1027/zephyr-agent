@@ -85,7 +85,7 @@ enum fasm_err {
 struct fasm {
     /* Valid when fasm_assemble() returns FASM_OK */
     char name[FASM_MAX_NAME + 1];
-    uint32_t period_ms;
+    uint32_t period_ms; /* 0 without .period: to be run once */
     uint32_t gpio_used;
     uint32_t code[FASM_MAX_WORDS];
     size_t num_words;

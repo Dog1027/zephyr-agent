@@ -25,7 +25,7 @@ static const struct allowed {
     { "rule", "PIN on INPUT -gt N off INPUT -lt N",
         "permanent: switch the pin at limits, for example rule led on temp -gt 70 off temp -lt 65, "
         "or the other way round", true },
-    { "load", "<<EOF", "load and start the assembly function in the next lines, up to EOF", true },
+    { "load", "<<EOF", "run the assembly program in the next lines, up to EOF: once, or permanently if it has .period", true },
     { "kill", "NAME", "stop and remove a rule or function", true },
     { "man asm", "", "the assembly manual, read it before load" },
     { "help", "", "this list" },

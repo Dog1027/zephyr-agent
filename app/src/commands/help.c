@@ -7,9 +7,14 @@
 void command_print_manual(const struct shell *sh)
 {
     shell_print(sh, COMMAND_MANUAL_TITLE);
-    shell_print(sh, "The first line is .func name, the second line is .period ms, which is a multiple "
-                    "of 10. The function is called once per period and must run to ret.");
+    shell_print(sh, "The first line is .func name. Without .period, the program runs exactly once, right "
+                    "now, and you get s0-s7 as its result: for reading, calculating or trying "
+                    "something. For permanent behaviour, the second line is .period ms, a multiple of "
+                    "10: then it is called again and again, once per period. It must run to ret.");
     shell_print(sh, "%s%s", isa_manual, isa_example);
+    /* Without this, LLMs take the example for their own program and say that it is loaded */
+    shell_print(sh, "\nThis was only the manual: nothing is loaded yet. Next, call the tool shell with your "
+                    "own program as the command:\nload <<EOF\n.func name\n.period ms (only for permanent behaviour)\n...\nEOF");
 }
 
 static int cmd_man(const struct shell *sh, size_t argc, char **argv)

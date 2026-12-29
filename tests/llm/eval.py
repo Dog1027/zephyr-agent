@@ -53,6 +53,7 @@ class Program:
         head = self.run([])[0].split()
         assert head[0] == "OK", " ".join(head)
         self.period = int(head[2]) / 1000
+        assert self.period > 0, "the program only runs once"
 
     def run(self, steps):
         text = self.source + "".join(f"\n%step {s}" for s in steps) + "\n%%\n"
@@ -166,12 +167,19 @@ def blinks(result, cli):
     expect("does not blink", re.search(r"ok: .*: led toggles", result.output))
 
 
+def once(result, cli):
+    must_act(result)
+    expect("did not run once with this result", re.search(r"ok: \w+ ran once, result:.*=632\b", result.output))
+    expect("632 is not in the answer", "632" in result.answers[-1])
+
+
 QUESTIONS = {
     "on": ("開燈", set_led),
     "temperature": ("現在幾度？", temperature),
     "ask": ("太熱的時候開燈", asks_back),
     "rule": ("溫度超過 45 度開燈，低於 42 度關燈", rule),
     "blink": ("讓燈閃爍", blinks),
+    "once": ("寫一個程式，算出現在溫度的平方再加 7，告訴我結果", once),
     "band": ("溫度在 20 到 30 度之間開燈，其他時候關燈", program(band)),
     "count": ("每秒檢查一次，溫度連續 3 次超過 30 度才開燈，否則關燈", program(count3)),
     "duty": ("燈亮 2 秒、滅 8 秒，一直重複", program(duty)),
@@ -213,7 +221,7 @@ def converse(board, url, question):
     while True:
         i, m, before = board.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ", r"(?:^|\n)> ")
         result.output += before
-        if re.search(r"^  ok: function \w+ is running every \d+ ms$", before, re.M):
+        if re.search(r"^  ok: (?:function \w+ is running every \d+ ms$|\w+ ran once)", before, re.M):
             result.source = candidate
         if i == 0:
             assert time.time() < end, f"not finished after {MAX_SECONDS} s"

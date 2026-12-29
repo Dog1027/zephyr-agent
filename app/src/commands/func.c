@@ -39,33 +39,63 @@ static void print_error(const struct shell *sh, enum runtime_err err, const char
 /* The facts come from the program itself, not from the LLM */
 static bool user_agrees(const struct shell *sh, const char *source, size_t len)
 {
-    printk("\n--- 函式 %s，每 %u ms 執行一次 ---\n控制腳位：", as.name, (unsigned int)as.period_ms);
+    if (as.period_ms == 0) {
+        printk("\n--- 程式 %s，只執行一次 ---\n控制腳位：", as.name);
+    }
+    else {
+        printk("\n--- 函式 %s，每 %u ms 執行一次 ---\n控制腳位：", as.name, (unsigned int)as.period_ms);
+    }
     for (size_t i = 0; i < NUM_PINS; i++) {
         if ((as.gpio_used & BIT(pins[i].gpio)) != 0) {
             printk("%s（GPIO%u） ", pins[i].name, pins[i].gpio);
         }
     }
     printk("%s\n%.*s\n", as.gpio_used == 0 ? "無" : "", (int)len, source);
-    if (!console_confirm("要載入嗎？")) {
+    if (!console_confirm(as.period_ms == 0 ? "要執行嗎？" : "要載入嗎？")) {
         shell_print(sh, "The user refused.");
         return false;
     }
     return true;
 }
 
+/* s0 to the last one that is not 0 */
+static int print_result(const struct shell *sh, const struct runtime_info *result)
+{
+    size_t n = ARRAY_SIZE(result->s);
+
+    if (result->last_fail != 0) {
+        shell_print(sh, "error: %s ran once and stopped with fail %d", result->name, (int)result->last_fail);
+        return -EIO;
+    }
+    while (n > 1 && result->s[n - 1] == 0) {
+        n--;
+    }
+    shell_fprintf(sh, SHELL_NORMAL, "ok: %s ran once, result:", result->name);
+    for (size_t i = 0; i < n; i++) {
+        shell_fprintf(sh, SHELL_NORMAL, " s%u=%d", (unsigned int)i, (int)result->s[i]);
+    }
+    shell_print(sh, "");
+    return 0;
+}
+
 int command_load(const struct shell *sh, const char *source, size_t len, bool ask, const char *note)
 {
     enum runtime_err err = runtime_check(source, len, &as);
+    struct runtime_info result;
+    bool once = as.period_ms == 0;
 
     if (err == RUNTIME_OK) {
         if (ask ? !user_agrees(sh, source, len) : !command_confirm_pins(sh, as.gpio_used)) {
             return -ECANCELED;
         }
-        err = runtime_load(source, len, &as);
+        err = once ? runtime_run_once(source, len, &as, &result) : runtime_load(source, len, &as);
     }
     if (err != RUNTIME_OK) {
         print_error(sh, err, source, len);
         return -ENOEXEC;
+    }
+    if (once) {
+        return print_result(sh, &result);
     }
     shell_print(sh, "ok: function %s is running every %u ms%s", as.name, (unsigned int)as.period_ms,
         note);

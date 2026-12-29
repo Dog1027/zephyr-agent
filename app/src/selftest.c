@@ -85,6 +85,17 @@ static bool led_is_high(void)
     return (board_gpio_read() & LED) != 0;
 }
 
+static void test_once(void)
+{
+    static const char src[] = ".func once\nlw t0, ctx.s0\naddi t0, t0, 5\nsw t0, ctx.s0\nli t1, 0x100\n"
+                              "sw t1, GPIO_OUT_W1TC\nret\n";
+    enum runtime_err err = runtime_run_once(src, strlen(src), &as, &info);
+
+    check("run once", err == RUNTIME_OK && info.runs == 1 && info.s[0] == 5 && !led_is_high());
+    check("nothing of it stays", runtime_slots_used() == 0 && !runtime_find("once", &info));
+    board_gpio_safe(LED);
+}
+
 static void test_run(void)
 {
     int changes = 0;
@@ -293,6 +304,7 @@ void selftest_run(const struct crash_info *crash)
         progress.passed = 0;
         progress.failed = 0;
         printk("\n===== Runtime self-test =====\n");
+        test_once();
         test_run();
         test_reject();
         test_replace();

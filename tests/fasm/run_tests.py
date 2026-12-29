@@ -113,7 +113,8 @@ REJECT = [
 REJECT_WHOLE = [
     ("", 0, "DIRECTIVE"),
     ("ret", 1, "DIRECTIVE"),
-    (".func f\nret", 2, "DIRECTIVE"),
+    (".func f\nli t0, 1\n.period 10\nret", 3, "DIRECTIVE"),
+    (".func f\na:\n.period 10\nret", 3, "DIRECTIVE"),
     (".period 10\n.func f\nret", 1, "DIRECTIVE"),
     (".func 1f\n.period 10\nret", 1, "DIRECTIVE"),
     (".func a.b\n.period 10\nret", 1, "DIRECTIVE"),

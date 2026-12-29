@@ -159,11 +159,12 @@ def test(b):
     # Without the manual, nothing is loaded and nobody is asked. The rest of the answer was
     # written without it as well.
     b.say("/clear")
-    out, req = b.say("計數", [call(load(COUNTER), load("mov r1")), reply("好")])
+    out, req = b.say("計數", [call(load(COUNTER), load("mov r1")), reply("好"), reply("好")])
     assert "Not loaded yet" in outputs(req[1])[0] and outputs(req[1])[1].startswith("Not run"), req[1]
     assert "hot5" not in out and "沒有操作板子" in out, out
     b.say("/clear")
-    out, req = b.say("說明", [call("man asm"), reply("好")])
+    out, req = b.say("說明", [call("man asm"), reply("已載入"), reply("好")])
+    assert "No program was loaded" in req[2]["messages"][-1]["content"] and "沒有載入程式" in out, out
     manual = outputs(req[1])[0]
     assert "ASSEMBLY MANUAL" in manual and "沒有操作板子" in out, req[1]
     yield "assembly manual"
@@ -186,7 +187,8 @@ def test(b):
     yield "load: correction, permission, refusal"
 
     # The example of the manual must be valid. Unusual forms of the command
-    example = manual.split("otherwise off:\n")[1].strip()
+    example = manual.split("otherwise off:\n")[1].split("\n\n")[0].strip()
+    assert "nothing is loaded yet" in manual.split(example)[1], manual
     assert example.startswith(".func hot5") and example.endswith("ret"), example
     ok = "ok: function hot5 is running every 1000 ms"
     for text in (load(example), f"load <<'END'\n{example}\n  END\n", f"load <<EOF\n{example}",
@@ -198,6 +200,22 @@ def test(b):
     out, req = b.say("空的", [call("load <<EOF\nEOF"), call("load"), reply("好")])
     assert all("error: no program" in outputs(r)[0] for r in req[1:]), req
     yield "unusual forms of load"
+
+    # Without .period: runs once, returns a result, and nothing stays loaded
+    once = "load <<EOF\n.func read\nlw t0, ctx.temp\nsw t0, ctx.s1\nli t1, 0x100\nsw t1, GPIO_OUT_W1TC\nret\nEOF"
+    out, req = b.say("讀", [call(once), reply("25")], ["y"])
+    assert outputs(req[1]) == ["ok: read ran once, result: s0=0 s1=25"] and "只執行一次" in out, (out, req[1])
+    out = b.say("/status")[0]
+    assert "led (GPIO8): on" in out and "no functions" in out, out
+    out, req = b.say("壞", [call("load <<EOF\n.func x\nfail 7\nEOF"), reply("好")], ["y"])
+    assert outputs(req[1]) == ["error: x ran once and stopped with fail 7"], req[1]
+    # It may not touch the pins of a running function, nor replace one with its name
+    b.say("! pin led blink")
+    out, req = b.say("讀", [call(once, once.replace("read", "led_rule").replace("sw t1, GPIO_OUT_W1TC\n", "")), reply("好")], ["y"])
+    assert "GPIO_BUSY" in outputs(req[1])[0] and "led_rule ran once" in outputs(req[1])[1], req[1]
+    assert "function led_rule: running" in b.say("/status")[0]
+    b.say("! kill led_rule")
+    yield "programs that run once"
 
     # The same mistake again: not tried, then stopped, but remembered for a hint of the user
     out, req = b.say("計數", [call(load(BAD)), call(load(BAD)), call(load(BAD), "pin led on")])

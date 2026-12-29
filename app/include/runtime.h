@@ -1,4 +1,4 @@
-/* Loads checked functions into RAM and calls them periodically */
+/* Loads checked functions into RAM and calls them once or periodically */
 #ifndef RUNTIME_H
 #define RUNTIME_H
 
@@ -37,6 +37,12 @@ int runtime_init(void);
  * Running functions are not affected if this fails. as is working memory.
  */
 enum runtime_err runtime_load(const char *src, size_t len, struct fasm *as);
+
+/* The same for a function without .period: calls it once, right now, and forgets it. Its pins
+ * stay as it left them. result->s and last_fail are the result.
+ */
+enum runtime_err runtime_run_once(const char *src, size_t len, struct fasm *as,
+    struct runtime_info *result);
 
 /* Check and assemble without loading, including conflicts with the pins of other
  * functions. Returns RUNTIME_OK, RUNTIME_E_ASM or RUNTIME_E_FULL.
