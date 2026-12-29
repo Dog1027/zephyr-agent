@@ -15,9 +15,17 @@
 
 ## Another board
 
-Another board needs an overlay and a `.conf` in `app/boards/`, and the settings in `justfile`. A new chip
-also needs `app/src/port/<chip>/port.h` (see `board.h`) and a default for `APP_PORT` in `app/Kconfig`. The CPU
-must be 32-bit RISC-V, unless you add an instruction set. If something is missing, the build says what.
+The code is the same for all boards, and Zephyr selects the board: `west build -b <board>`, or `chip` in `justfile`.
+
+1. An overlay in `app/boards/` with `agent-pins` and the alias `agent-i2c`. The file name is that of the board, for
+   chips with several clusters with the cluster, such as `xiao_esp32c6_hpcore.overlay`.
+2. A line in `justfile`.
+3. For a new chip, `app/src/port/<chip>/port.h` (see `board.h`) and a default for `APP_PORT` in `app/Kconfig`.
+4. For chips that are not from Espressif, a `.conf` in `app/boards/` with the drivers. For Espressif chips, they are
+   already set in `app/Kconfig`.
+
+The CPU must be 32-bit RISC-V, unless you add an instruction set. If something is missing, the build says what. Run
+`just board-test selftest` first: it shows whether code can run from RAM.
 
 ## Connection to the LLM
 
@@ -25,7 +33,7 @@ must be 32-bit RISC-V, unless you add an instruction set. If something is missin
 * Lost connections and temporary server errors are retried 3 times. Commands run only after a complete answer,
   so a retry never repeats an action.
 * The conversation has 20 KB; the oldest turns are dropped.
-* HTTPS on the board would need an estimated 40–50 KB of RAM, of which about 50 KB are free. A proxy saves this
+* HTTPS on the board would need an estimated 40–50 KB of RAM, of which about 50 KB are free on the ESP32-C3. A proxy saves this
   and keeps the API key off the board. Open it only to the local network and set a spending limit.
 
 ## Rating an LLM
@@ -43,7 +51,7 @@ questions are in `tests/llm/eval.py`. To ask them in another language, pass a fi
 
 ## Tests
 
-Run these in the dev container:
+Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just`:
 
 | Command | Tests | Board |
 | --- | --- | --- |

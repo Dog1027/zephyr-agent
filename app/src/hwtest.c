@@ -1,4 +1,4 @@
-/* ESP32-C3 hardware test (just board-test hwtest).
+/* Hardware test (just board-test hwtest).
  *
  * Runs the automatic checks, then loops: blinks the LED, prints the chip
  * temperature and reports BOOT button presses. A BOOT press also reruns the
@@ -20,6 +20,7 @@
 #include <zephyr/sys/printk.h>
 
 #include "hwtest.h"
+#include "port.h"
 
 #include <hal/efuse_hal.h>
 #include <soc/soc.h>
@@ -214,9 +215,7 @@ typedef int32_t (*ram_fn_t)(int32_t x);
 /* volatile: every store must reach RAM before the code is executed */
 static volatile uint32_t code_slot[2] __aligned(16);
 
-/* Write "insn; ret" through the data bus address, then call it through the
- * instruction bus address of the same SRAM.
- */
+/* Write "insn; ret", then call it. On some chips, the same RAM has another address for code. */
 static int32_t ram_exec(uint32_t insn, int32_t x)
 {
     ram_fn_t fn = (ram_fn_t)MAP_DRAM_TO_IRAM((uintptr_t)code_slot);
@@ -265,7 +264,7 @@ static void run_tests(void)
     passed = 0;
     failed = 0;
 
-    printk("\n===== ESP32-C3 hardware test v%s =====\n", APP_VERSION_STRING);
+    printk("\n===== " PORT_NAME " hardware test v%s =====\n", APP_VERSION_STRING);
     print_chip_info();
     printk("\n");
 

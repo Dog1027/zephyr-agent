@@ -16,7 +16,7 @@
 #include "isa.h"
 
 #define STAGE_MAGIC 0x54455354U
-#define LED         8
+#define LED         DT_GPIO_PIN(DT_CHILD(AGENT_PINS, led), gpios)
 
 enum stage {
     STAGE_START,
@@ -333,7 +333,7 @@ void selftest_run(const struct crash_info *crash)
         test_simulator();
         test_fail();
         test_full();
-        if (!IS_ENABLED(CONFIG_SOC_SERIES_ESP32C3)) {
+        if (!IS_ENABLED(CONFIG_SOC_FAMILY_ESPRESSIF_ESP32)) {
             printk("[SKIP] crash tests: QEMU has no watchdog or retained memory\n");
             break;
         }

@@ -3,6 +3,7 @@ menu "Application"
 config APP_PORT
 	string "Directory in src/port/ for this chip"
 	default "esp32c3" if SOC_SERIES_ESP32C3
+	default "esp32c6" if SOC_SERIES_ESP32C6
 	default "sim" if BOARD_QEMU_RISCV32
 	default ""
 	help
@@ -11,7 +12,7 @@ config APP_PORT
 
 config APP_HW_TEST
 	bool "Hardware test instead of the application"
-	depends on SOC_SERIES_ESP32C3
+	depends on SOC_FAMILY_ESPRESSIF_ESP32
 
 config APP_SELFTEST
 	bool "Test the function runtime at boot"
@@ -19,5 +20,75 @@ config APP_SELFTEST
 	  Includes deliberate crashes, so the board reboots during the test.
 
 endmenu
+
+# What all chips of this family have, so that a board only needs an overlay. Before
+# Kconfig.zephyr, because the first default counts.
+if SOC_FAMILY_ESPRESSIF_ESP32
+
+configdefault HWINFO
+	default y
+
+configdefault SENSOR
+	default y
+
+configdefault WATCHDOG
+	default y
+
+# Settings in the storage partition
+configdefault FLASH
+	default y
+
+configdefault FLASH_MAP
+	default y
+
+configdefault NVS
+	default y
+
+configdefault SETTINGS
+	default y
+
+# Wi-Fi and HTTP
+configdefault WIFI
+	default y
+
+configdefault NETWORKING
+	default y
+
+configdefault NET_IPV4
+	default y
+
+configdefault NET_IPV6
+	default n
+
+configdefault NET_TCP
+	default y
+
+configdefault NET_DHCPV4
+	default y
+
+configdefault NET_SOCKETS
+	default y
+
+configdefault DNS_RESOLVER
+	default y
+
+configdefault HTTP_CLIENT
+	default y
+
+configdefault NET_MGMT_EVENT_QUEUE_TIMEOUT
+	default 5000
+
+configdefault NET_MGMT_EVENT_QUEUE_SIZE
+	default 16
+
+# Closed connections stay for 1.5 s, and tools can make requests follow quickly.
+# The default of 4 runs out, connecting then fails with ENOENT.
+configdefault NET_MAX_CONN
+	default 16
+
+configdefault NET_MAX_CONTEXTS
+	default 16
+
+endif
 
 source "Kconfig.zephyr"

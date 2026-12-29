@@ -1,4 +1,4 @@
-# ESP32-C3 LLM 硬體 agent
+# ESP32 LLM 硬體 agent
 
 [English](README.md)
 
@@ -14,14 +14,20 @@
 設定好了，超過 65 度開燈，低於 60 度關燈。
 ```
 
-硬體是 ESP32-C3（RV32IMC、約 400 KB SRAM），使用 Zephyr RTOS。韌體訊息為英文，提示詞要求 LLM 以使用者的語言回答。
+使用 Zephyr RTOS。韌體訊息為英文，提示詞要求 LLM 以使用者的語言回答。測試過的板子：
+
+| `chip` | Zephyr 板子 | LED | I2C SDA、SCL | 不能使用 |
+| --- | --- | --- | --- | --- |
+| `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO22、GPIO23 | GPIO12–13、24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO1、GPIO3 | GPIO12–19 |
 
 ## 快速開始
 
-需要一塊 ESP32-C3 板子，以及相容 OpenAI API、**支援工具呼叫**並接受區域網路連線的 LLM 伺服器。
+需要上表其中一塊板子，以及相容 OpenAI API、**支援工具呼叫**並接受區域網路連線的 LLM 伺服器。
 
 1. 在 dev container 中開啟專案。
-2. 確認 `justfile` 的板子、序列埠與燒錄設定，再編譯、燒錄並開啟聊天：`just run`
+2. 確認 `justfile` 的序列埠與燒錄設定，再編譯、燒錄並開啟聊天：`just run`；另一塊板子用
+   `just chip=esp32c3 run`。程式碼相同，每塊板子各自編譯成自己的韌體。
 3. 在聊天中輸入：
 
 ```
@@ -48,7 +54,7 @@
 ```
 序列埠終端機
    │ USB：只有聊天文字
-ESP32-C3：聊天、shell、白名單、組譯器、函式迴圈
+板子：聊天、shell、白名單、組譯器、函式迴圈
    │ Wi-Fi：HTTP
 LLM 伺服器（相容 OpenAI API）
 ```
@@ -118,7 +124,7 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 
 ## 硬體
 
-**腳位**只寫在 devicetree，也就是 `app/boards/esp32c3_devkitc.overlay`。加一個節點，再編譯、燒錄：
+**腳位**只寫在 devicetree，也就是 `app/boards/` 中該板子的 overlay。加一個節點，再編譯、燒錄：
 
 ```dts
 agent-pins {
@@ -132,9 +138,9 @@ agent-pins {
 };
 ```
 
-只支援輸出，開機時全部關閉。GPIO12–19（Flash 與 USB）不能使用。預設只開放 GPIO8 的 LED。
+只支援輸出，開機時全部關閉。預設只開放 LED。不能使用的腳位是給 Flash 與 USB 用的。
 
-**I2C**：SDA = GPIO1、SCL = GPIO3、100 kHz、3.3 V，在同一個檔案設定。內建的上拉電阻只適合短線。
+**I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
 
 ## 組語函式
 

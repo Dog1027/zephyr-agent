@@ -1,4 +1,4 @@
-# ESP32-C3 LLM hardware agent
+# ESP32 LLM hardware agent
 
 [繁體中文](README.zh-TW.md)
 
@@ -16,16 +16,21 @@ serial terminal and an LLM server.
 Done. The LED switches on above 65 °C and off below 60 °C.
 ```
 
-Runs on the ESP32-C3 (RV32IMC, about 400 KB SRAM) with Zephyr RTOS. The LLM is told to answer in the language of
-the user.
+Runs on Zephyr RTOS. The LLM is told to answer in the language of the user. Tested boards:
+
+| `chip` | Zephyr board | LED | I2C SDA, SCL | Not usable |
+| --- | --- | --- | --- | --- |
+| `esp32c6` (default) | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO22, GPIO23 | GPIO12–13, 24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`, also for modules with an LED on GPIO8 | GPIO8 | GPIO1, GPIO3 | GPIO12–19 |
 
 ## Quick start
 
-You need an ESP32-C3 board and an OpenAI-compatible LLM server **with tool calls** that accepts
+You need one of these boards and an OpenAI-compatible LLM server **with tool calls** that accepts
 connections from the local network.
 
 1. Open the project in its dev container.
-2. Check the board, port and flash settings in `justfile`, then build, flash and open the chat: `just run`
+2. Check the port and flash settings in `justfile`, then build, flash and open the chat: `just run`, or
+   `just chip=esp32c3 run` for the other board. Each board gets its own firmware, built from the same code.
 3. In the chat:
 
 ```
@@ -52,7 +57,7 @@ These settings are kept in flash. **The Wi-Fi password is stored as plain text.*
 ```
 Serial terminal
    │ USB: chat text only
-ESP32-C3: chat, shell, whitelist, assembler, function loop
+Board: chat, shell, whitelist, assembler, function loop
    │ Wi-Fi: HTTP
 LLM server (OpenAI-compatible)
 ```
@@ -132,8 +137,8 @@ forgotten and shown. Entries written by the LLM can be wrong: it really saved so
 
 ## Hardware
 
-**Pins** are defined only in the devicetree, `app/boards/esp32c3_devkitc.overlay`. Add a node, then build and
-flash:
+**Pins** are defined only in the devicetree, in the overlay of the board in `app/boards/`. Add a node, then build
+and flash:
 
 ```dts
 agent-pins {
@@ -147,10 +152,10 @@ agent-pins {
 };
 ```
 
-Only outputs are supported. All pins are off at boot. GPIO12–19 (flash and USB) cannot be used. By default,
-only the LED on GPIO8 is available.
+Only outputs are supported. All pins are off at boot. By default, only the LED is available. The pins that cannot
+be used are for flash and USB.
 
-**I2C**: SDA = GPIO1, SCL = GPIO3, 100 kHz, 3.3 V, set in the same file. The internal pull-ups are only enough
+**I2C**: 100 kHz, 3.3 V, on the pins in the table above. The bus is chosen in the same file. The internal pull-ups are only enough
 for short wires.
 
 ## Assembly functions

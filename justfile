@@ -4,7 +4,10 @@ set allow-duplicate-recipes
 import "zephyr.just"
 
 # --- Board-specific settings (edit per project) ---
-board := "esp32c3_devkitc/esp32c3"
+# esp32c3 or esp32c6, for example: just chip=esp32c3 run
+chip  := "esp32c6"
+board := if chip == "esp32c3" { "esp32c3_devkitc/esp32c3" } else { "xiao_esp32c6/esp32c6/hpcore" }
+build_dir := topdir / "build-" + chip
 baud  := "921600"
 # Serial port. The host's /dev is mounted at /host/dev in the dev container, so use
 # /host/dev/... here; a /host/dev/serial/by-id/... path is stable across re-plugs.
@@ -28,9 +31,9 @@ test-asm:
 
 # Build, flash and monitor a test firmware: just board-test hwtest | selftest
 board-test name: check-env
-    {{west}} build -b {{board}} -d {{topdir}}/build-{{name}} {{app_dir}} -- -DEXTRA_CONF_FILE={{name}}.conf
-    {{west}} flash -d {{topdir}}/build-{{name}} {{flash_args}}
-    {{west}} espressif monitor -p {{port}} -e {{topdir}}/build-{{name}}/zephyr/zephyr.elf
+    {{west}} build -b {{board}} -d {{build_dir}}-{{name}} {{app_dir}} -- -DEXTRA_CONF_FILE={{name}}.conf
+    {{west}} flash -d {{build_dir}}-{{name}} {{flash_args}}
+    {{west}} espressif monitor -p {{port}} -e {{build_dir}}-{{name}}/zephyr/zephyr.elf
 
 # Host tests for the JSON code (no board needed)
 test-json:
