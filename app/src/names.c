@@ -3,10 +3,10 @@
 #include <stdio.h>
 #include <strings.h>
 
-#include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/sys/util.h>
 
 #include "board.h"
+#include "calls.h"
 
 /* Node names may contain characters that are not allowed in assembly: water-pump
  * becomes water_pump
@@ -18,26 +18,20 @@
         .name = PIN_NAME(node),                                                                   \
         .description = DT_PROP(node, description),                                                \
         .gpio = DT_GPIO_PIN(node, gpios),                                                         \
-        .safe_level = (DT_GPIO_FLAGS(node, gpios) & GPIO_ACTIVE_LOW) != 0,                        \
         .confirm = DT_PROP(node, confirm),                                                        \
     },
 
 const struct fasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, PIN) };
 
-/* Programs know one set of GPIO registers, so there can only be one controller */
-#define CONTROLLER(node) DT_DEP_ORD(DT_GPIO_CTLR(node, gpios))
-
 #define CHECK_PIN(node)                                                                           \
     BUILD_ASSERT(PORT_GPIO_USABLE(DT_GPIO_PIN(node, gpios)),                                      \
         "agent-pins: this GPIO is not usable, see port.h of the board");                          \
-    BUILD_ASSERT(CONTROLLER(node) * NUM_PINS == DT_FOREACH_CHILD_SEP(AGENT_PINS, CONTROLLER, (+)), \
-        "agent-pins: all pins must be on the same GPIO controller");                              \
     BUILD_ASSERT(sizeof(PIN_NAME(node)) <= MAX_PIN_NAME + 1, "agent-pins: name is too long");
 DT_FOREACH_CHILD(AGENT_PINS, CHECK_PIN)
 
 /* The sum has the same value as the OR only if no bit occurs twice */
 BUILD_ASSERT((DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (+))) == PINS_MASK,
-    "agent-pins: a GPIO is used twice");
+    "agent-pins: a GPIO number is used twice");
 
 #define FIELD(_name, _member, _perm)                                                              \
     {                                                                                             \
@@ -59,17 +53,11 @@ static const struct fasm_field fields[] = {
     FIELD("s7", s[7], FASM_R | FASM_W),
 };
 
-static const struct fasm_reg regs[] = {
-    { "GPIO_OUT_W1TS", PORT_GPIO_SET, PINS_MASK, FASM_W, FASM_REG_GPIO_SET },
-    { "GPIO_OUT_W1TC", PORT_GPIO_CLEAR, PINS_MASK, FASM_W, FASM_REG_GPIO_CLEAR },
-    { "GPIO_IN", PORT_GPIO_IN, 0, FASM_R, FASM_REG_GPIO_IN },
-};
-
 const struct fasm_env names_env = {
     .fields = fields,
     .num_fields = ARRAY_SIZE(fields),
-    .regs = regs,
-    .num_regs = ARRAY_SIZE(regs),
+    .calls = calls,
+    .num_calls = NUM_CALLS,
     .pins = pins,
     .num_pins = ARRAY_SIZE(pins),
 };
@@ -86,11 +74,4 @@ const struct fasm_pin *names_find_pin(const char *name)
         }
     }
     return NULL;
-}
-
-bool names_pin_is_on(const struct fasm_pin *pin)
-{
-    bool high = (board_gpio_read() & BIT(pin->gpio)) != 0;
-
-    return high != (pin->safe_level != 0);
 }

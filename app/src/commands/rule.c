@@ -95,9 +95,7 @@ struct isa_rule command_rule(const struct fasm_pin *pin)
     snprintf(name, sizeof(name), "%s_rule", pin->name);
     return (struct isa_rule){
         .name = name,
-        .on_reg = pin->safe_level ? "GPIO_OUT_W1TC" : "GPIO_OUT_W1TS",
-        .off_reg = pin->safe_level ? "GPIO_OUT_W1TS" : "GPIO_OUT_W1TC",
-        .mask = BIT(pin->gpio),
+        .pin = pin->name,
     };
 }
 

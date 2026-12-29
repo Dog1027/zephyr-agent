@@ -1,4 +1,4 @@
-/* What functions may access: the ctx fields, registers and pins of README.md */
+/* What programs may access: the ctx fields and pins, and the functions of calls.h */
 #ifndef NAMES_H
 #define NAMES_H
 
@@ -36,7 +36,6 @@ extern const struct fasm_pin pins[NUM_PINS];
 
 /* By name, "GPIO8" or "8". NULL if there is none. */
 const struct fasm_pin *names_find_pin(const char *name);
-bool names_pin_is_on(const struct fasm_pin *pin);
 
 /* gpio_busy is left at 0; the runtime fills it in */
 extern const struct fasm_env names_env;

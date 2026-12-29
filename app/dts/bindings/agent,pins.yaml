@@ -3,7 +3,7 @@ description: |
   pin; the node name is the name used in the chat, by the tools and in .test lines.
 
   Everything else is derived from this: the pins the assembler accepts, their
-  safe level, the questions to the user and the description for the LLM.
+  polarity, the questions to the user and the description for the LLM.
 
 compatible: "agent,pins"
 

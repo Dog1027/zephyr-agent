@@ -14,10 +14,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "..", "..", "app")
 SOURCES = ["fasm.c", "fsim.c", "isa/riscv/asm.c", "isa/riscv/sim.c"]
 HEAD = ".func f\n.period 10\n"  # the code under test starts at line 3
-REGS = [f"a{i}" for i in range(1, 7)] + [f"t{i}" for i in range(7)]
+REGS = [f"a{i}" for i in range(7)] + [f"t{i}" for i in range(7)]
 FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
-HW = {"GPIO_OUT_W1TS": 0x60004008, "GPIO_OUT_W1TC": 0x6000400C,
-      "GPIO_IN": 0x6000403C, "TEST_HI": 0x60004FFC}
+PINS = {"fan": 10, "led": 8}
+CALLS = ["pin_set", "pin_get", "four"]
 R_OPS = "add sub and or xor sll srl sra slt sltu mul div divu rem remu".split()
 I_OPS = "addi andi ori xori slti sltiu".split()
 S_OPS = "slli srli srai".split()
@@ -34,14 +34,14 @@ LI_EDGES = [0, 1, -1, 2047, 2048, -2048, -2049, 4095, 4096, 0x7FF, 0x800, 0xFFF,
 REJECT = [
     # names and permissions
     ("lw t0, ctx.nope\nret", 3, "NAME"),
-    ("lw t0, GPIO_ENABLE\nret", 3, "NAME"),
+    ("lw t0, GPIO_ENABLE\nret", 3, "SYNTAX"),
+    ("li t0, 1\nsw t0, GPIO_OUT_W1TS\nret", 4, "SYNTAX"),
+    ("li t0, lamp\nret", 3, "NAME"),
     ("lw t0, 0x60004008\nret", 3, "SYNTAX"),
     ("lw t0, 4(a0)\nret", 3, "SYNTAX"),
     ("lw t0, ctx.temp(a0)\nret", 3, "SYNTAX"),
     ("lw t0, ctx.temp+4\nret", 3, "SYNTAX"),
     ("li t0, 1\nsw t0, ctx.temp\nret", 4, "PERM"),
-    ("li t0, 1\nsw t0, GPIO_IN\nret", 4, "PERM"),
-    ("lw t0, GPIO_OUT_W1TS\nret", 3, "PERM"),
     # jumps
     ("loop:\nj loop", 4, "BACKWARD"),
     ("ret\nback:\nli t0, 1\nbeq t0, t0, back\nret", 6, "BACKWARD"),
@@ -67,7 +67,6 @@ REJECT = [
     ("li t0, 1\nbeq t0, zero, x\nli t1, 1\nx:\nmv t2, t1\nret", 7, "UNINIT"),
     ("li t0, 1\nbeq t0, zero, x\nli t1, 1\nret\nx:\nmv t2, t1\nret", 8, "UNINIT"),
     # registers
-    ("li a0, 1\nret", 3, "REG"),
     ("li a7, 1\nret", 3, "REG"),
     ("li zero, 1\nret", 3, "REG"),
     *[(f"li {r}, 1\nret", 3, "REG") for r in ("sp", "ra", "gp", "tp", "s0", "s1", "x5", "a8", "t7")],
@@ -86,19 +85,25 @@ REJECT = [
     ("li t0, 99999999999999999999999\nret", 3, "RANGE"),
     ("fail 0", 3, "RANGE"),
     ("fail 256", 3, "RANGE"),
-    # writable bits
-    ("li t0, 0x1000\nsw t0, GPIO_OUT_W1TS\nret", 4, "REG_MASK"),
-    ("lw t0, ctx.temp\nsw t0, GPIO_OUT_W1TS\nret", 4, "REG_MASK"),
-    ("li t0, 1\nslli t0, t0, 12\nsw t0, GPIO_OUT_W1TS\nret", 5, "REG_MASK"),
-    ("li t0, 1\nlw t1, ctx.temp\nbeq t1, zero, x\nli t0, 2\nx:\nsw t0, GPIO_OUT_W1TS\nret",
-     8, "REG_MASK"),
+    # calls
+    ("call nope\nret", 3, "NAME"),
+    ("call\nret", 3, "NAME"),
+    ("call 8\nret", 3, "NAME"),
+    ("call pin_set\nret", 3, "UNINIT"),
+    ("li a0, led\ncall pin_set\nret", 4, "UNINIT"),
+    ("li a0, 1\nli a1, 1\nli a2, 1\ncall four\nret", 6, "UNINIT"),
+    ("li a1, 1\nlw a0, ctx.temp\ncall pin_set\nret", 5, "PIN"),
+    ("li a1, 1\nli a0, 9\ncall pin_set\nret", 5, "PIN"),
+    ("li a1, 1\nli a0, -248\ncall pin_set\nret", 5, "PIN"),
+    ("li a0, led\ncall pin_get\nli a1, 1\ncall pin_set\nret", 6, "PIN"),
+    ("li a0, led\nli a1, 1\nbeqz a1, x\nli a0, fan\nx:\ncall pin_set\nret", 8, "PIN"),
     # used by another function
-    ("li t0, 0x21\nsw t0, GPIO_OUT_W1TS\nret", 4, "GPIO_BUSY"),
+    ("li a0, water_pump\nli a1, 0\ncall pin_set\nret", 5, "GPIO_BUSY"),
     # size: 127 instructions + ret (2 words) = 129
     ("li t0, 1\n" * 127 + "ret", 130, "TOO_LARGE"),
     # unsupported instructions
     *[(f"{i}\nret", 3, "INSN") for i in (
-        "ecall", "ebreak", "fence.i", "csrr t0, mstatus", "jal x", "jalr t0", "call f", "la t0, x",
+        "ecall", "ebreak", "fence.i", "csrr t0, mstatus", "jal x", "jalr t0", "la t0, x",
         "lb t0, ctx.temp", "sh t0, ctx.s0", "lui t0, 1", "auipc t0, 0", "wfi", "mret", "ADD t0")],
     # syntax
     ("li t0 1\nret", 3, "SYNTAX"),
@@ -142,12 +147,14 @@ THRESHOLD = """\
         blt  t0, t2, off
         ret
 on:
-        li   t3, 0x400
-        sw   t3, GPIO_OUT_W1TS
+        li   a0, fan
+        li   a1, 1
+        call pin_set
         ret
 off:
-        li   t3, 0x400
-        sw   t3, GPIO_OUT_W1TC
+        li   a0, fan
+        li   a1, 0
+        call pin_set
         ret
 """
 
@@ -169,14 +176,16 @@ def to_gnu(line):
     """Translate one line of our dialect to standard assembly"""
     op, _, rest = line.partition(" ")
     if op == "ret":
-        return "li a0, 0\nret"
+        return "li a0, 0\njr s3"
     if op == "fail":
-        return f"li a0, {rest}\nret"
+        return f"li a0, {rest}\njr s3"
+    if op == "call":
+        return f"li a7, {CALLS.index(rest)}\njalr ra, 0(s4)"
     if op in ("lw", "sw"):
         r, name = rest.split(", ")
-        if name.startswith("ctx."):
-            return f"{op} {r}, {FIELDS[name[4:]]}(a0)"
-        return f"lui a7, %hi({HW[name]})\n{op} {r}, %lo({HW[name]})(a7)"
+        return f"{op} {r}, {FIELDS[name[4:]]}(s2)"
+    if op == "li" and rest.split(", ")[1] in PINS:
+        return f"li {rest.split(', ')[0]}, {PINS[rest.split(', ')[1]]}"
     return line
 
 
@@ -198,7 +207,7 @@ def random_program(rng, tag):
     reg = lambda: rng.choice(REGS)
     src = lambda: rng.choice(REGS + ["zero"])
     for _ in range(rng.randint(0, 45)):
-        kind = rng.randrange(9)
+        kind = rng.randrange(10)
         if kind == 0:
             body.append(f"{rng.choice(R_OPS)} {reg()}, {src()}, {src()}")
         elif kind == 1:
@@ -207,10 +216,10 @@ def random_program(rng, tag):
         elif kind == 2:
             body.append(f"{rng.choice(S_OPS)} {reg()}, {src()}, {rng.choice([0, 1, 31])}")
         elif kind == 3:
-            name = rng.choice([f"ctx.{f}" for f in FIELDS] + ["GPIO_IN", "TEST_HI"])
+            name = rng.choice([f"ctx.{f}" for f in FIELDS])
             body.append(f"lw {reg()}, {name}")
         elif kind == 4:
-            name = rng.choice([f"ctx.s{i}" for i in range(8)] + ["TEST_HI"])
+            name = rng.choice([f"ctx.s{i}" for i in range(8)])
             body.append(f"sw {src()}, {name}")
         elif kind == 5:
             n = labels + rng.randrange(4)
@@ -222,6 +231,8 @@ def random_program(rng, tag):
             labels += 1
         elif kind == 7:
             body.append(f"mv {reg()}, {src()}")
+        elif kind == 8:
+            body += rng.choice([["call pin_get"], ["call four"], [f"li a0, {rng.choice(list(PINS))}", "call pin_set"]])
         else:
             used.add(labels)
             body.append(rng.choice([f"j {tag}_{labels}", f"fail {rng.randint(1, 255)}", "ret"]))
@@ -283,18 +294,18 @@ def test_accept(cli):
         THRESHOLD,
         THRESHOLD.replace("\n", "\r\n"),
         HEAD + "li t0, 1\n" * 126 + "ret",
-        HEAD + "sw zero, GPIO_OUT_W1TS\nli t0, 0x7DF\nsw t0, GPIO_OUT_W1TC\nret",
+        HEAD + "li a0, led\nli a1, 1\ncall pin_set\ncall pin_set\nli a0, 10\ncall pin_set\nret",
     ])
     assert fan.startswith("OK fan 100 0x400 "), fan
     assert crlf == fan, crlf
     assert len(words(limit)) == 128, limit
-    assert const.startswith("OK f 10 0x7df "), const
+    assert const.startswith("OK f 10 0x500 "), const
     return "README example, CRLF, size limit, constants"
 
 
 # (code, steps, expected result after each step: fail number, led, fan, s0, s1)
 COUNT = "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
-LED_ON, LED_OFF = "li t5, 0x100\nsw t5, GPIO_OUT_W1TC\n", "li t5, 0x100\nsw t5, GPIO_OUT_W1TS\n"
+LED_ON, LED_OFF = ("li a0, led\nli a1, %d\ncall pin_set\n" % on for on in (1, 0))
 SIMULATE = [
     # state, inputs and pins are kept from step to step
     (COUNT + "ret", ["x3", "x20"], ["0 off off 3 0", "0 off off 23 0"]),
@@ -305,12 +316,12 @@ SIMULATE = [
     # every write counts, in order
     (LED_ON + LED_OFF + "ret", ["x1"], ["0 off off 0 0"]),
     (LED_OFF + LED_ON + "ret", ["x1"], ["0 on off 0 0"]),
-    (LED_ON + "sw zero, GPIO_OUT_W1TC\nret", ["x1"], ["0 on off 0 0"]),
+    (LED_ON + "li a0, fan\ncall pin_set\nli a1, 0\ncall pin_set\nret", ["x1"], ["0 on off 0 0"]),
     # time advances by one period per call, and can be set
     ("lw t0, ctx.time_ms\nsw t0, ctx.s0\nret", ["x1", "x5", "time_ms=1000 x2"],
      ["0 off off 0 0", "0 off off 50 0", "0 off off 1010 0"]),
     # outputs are read back
-    ("lw t0, GPIO_IN\nsw t0, ctx.s0\nret", ["x1"], ["0 off off 256 0"]),
+    (LED_ON + "call pin_get\nsw a0, ctx.s0\nli a0, fan\ncall pin_get\nsw a0, ctx.s1\nret", ["x1"], ["0 on off 1 0"]),
     # a failure ends the step
     (COUNT + "li t1, 3\nblt t0, t1, ok\nfail 42\nok: ret", ["x2", "x5"],
      ["0 off off 2 0", "42 off off 3 0"]),

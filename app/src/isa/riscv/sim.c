@@ -1,7 +1,8 @@
 /* Interpreter for the instructions that asm.c generates */
 #include "isa.h"
 
-#define INSN_RET 0x00008067U
+#define INSN_RET  0x00098067U /* jr s3 */
+#define INSN_CALL 0x000A00E7U /* jalr s4 */
 
 static int32_t sext12(uint32_t v)
 {
@@ -60,7 +61,7 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
     uint32_t x[32] = { 0 };
     size_t pc = 0;
 
-    /* a0 = ctx = 0. Jumps only go forward, so this ends */
+    /* s2 = ctx = 0. Jumps only go forward, so this ends */
     while (pc < num_words) {
         uint32_t w = code[pc];
         uint32_t rd = (w >> 7) & 31;
@@ -72,6 +73,13 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
 
         if (w == INSN_RET) {
             return (int32_t)x[10];
+        }
+        if (w == INSN_CALL) {
+            if (!fsim_call(sim, env, x[17], &x[10], &x[10])) {
+                return -1;
+            }
+            pc++;
+            continue;
         }
         switch (w & 0x7F) {
         case 0x37: x[rd] = w & 0xFFFFF000U; break;
@@ -87,12 +95,12 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
             }
             break;
         case 0x03:
-            if (!fsim_access(sim, env, a + (uint32_t)sext12(w >> 20), false, &x[rd])) {
+            if (!fsim_access(sim, a + (uint32_t)sext12(w >> 20), false, &x[rd])) {
                 return -1;
             }
             break;
         case 0x23:
-            if (!fsim_access(sim, env, a + (uint32_t)sext12((f7 << 5) | rd), true, &b)) {
+            if (!fsim_access(sim, a + (uint32_t)sext12((f7 << 5) | rd), true, &b)) {
                 return -1;
             }
             break;

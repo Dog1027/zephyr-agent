@@ -13,17 +13,17 @@
 
 struct fsim {
     uint32_t ctx[FSIM_CTX_WORDS];
-    uint32_t gpio_out; /* levels of the output pins */
-    uint32_t gpio_in; /* levels of all other pins */
+    uint32_t pins_on; /* bits are GPIO numbers */
 };
 
-/* All values 0, all pins at their safe level */
-void fsim_init(struct fsim *sim, const struct fasm_env *env);
+/* All values 0, all pins off */
+void fsim_init(struct fsim *sim);
 
-/* Load or store of 32 bits at addr: below 4 KB in ctx, otherwise a hardware register.
- * Returns false if nothing is there.
- */
-bool fsim_access(struct fsim *sim, const struct fasm_env *env, uint32_t addr, bool store,
-    uint32_t *value);
+/* Load or store of 32 bits at an offset in ctx. Returns false if nothing is there. */
+bool fsim_access(struct fsim *sim, uint32_t offset, bool store, uint32_t *value);
+
+/* Function env->calls[index]. Pins work; all others return 0. */
+bool fsim_call(struct fsim *sim, const struct fasm_env *env, uint32_t index, const uint32_t *args,
+    uint32_t *result);
 
 #endif

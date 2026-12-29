@@ -14,9 +14,6 @@ if(CONFIG_APP_PORT STREQUAL "" OR NOT EXISTS ${PORT_DIR}/port.h)
     "and select it with CONFIG_APP_PORT")
 endif()
 target_include_directories(app PRIVATE ${PORT_DIR})
-if(EXISTS ${PORT_DIR}/port.c)
-  target_sources(app PRIVATE ${PORT_DIR}/port.c)
-endif()
 
 # Instruction set of the functions, see include/isa.h
 if(CONFIG_RISCV AND NOT CONFIG_64BIT)
@@ -33,6 +30,7 @@ target_sources(app PRIVATE
 target_sources(app PRIVATE
   src/agent.c
   src/board.c
+  src/calls.c
   src/chat_config.c
   src/console.c
   src/crash.c

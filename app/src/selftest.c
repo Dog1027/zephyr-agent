@@ -16,7 +16,7 @@
 #include "isa.h"
 
 #define STAGE_MAGIC 0x54455354U
-#define LED         BIT(8)
+#define LED         8
 
 enum stage {
     STAGE_START,
@@ -36,20 +36,16 @@ static struct runtime_info info;
 
 #define HEAD(name, period) ".func " name "\n.period " #period "\n"
 
-/* Counts calls in s0, LED on when even (active low) */
+/* Counts calls in s0, LED on when odd */
 #define TOGGLE(period)                                                                            \
     HEAD("toggle", period)                                                                        \
     "lw t0, ctx.s0\n"                                                                             \
     "addi t0, t0, 1\n"                                                                            \
     "sw t0, ctx.s0\n"                                                                             \
     "andi t0, t0, 1\n"                                                                            \
-    "li t1, 0x100\n"                                                                              \
-    "beq t0, zero, off\n"                                                                         \
-    "sw t1, GPIO_OUT_W1TC\n"                                                                      \
-    "ret\n"                                                                                       \
-    "off:\n"                                                                                      \
-    "li t1, 0x100\n"                                                                              \
-    "sw t1, GPIO_OUT_W1TS\n"                                                                      \
+    "li a0, led\n"                                                                                \
+    "mv a1, t0\n"                                                                                 \
+    "call pin_set\n"                                                                              \
     "ret\n"
 
 #define COUNTER(name) HEAD(name, 10) "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
@@ -80,20 +76,20 @@ static bool rejected(const char *src, enum fasm_err err, unsigned int line)
     return load(src) == RUNTIME_E_ASM && as.err == err && as.err_line == line;
 }
 
-static bool led_is_high(void)
+static bool led_is_on(void)
 {
-    return (board_gpio_read() & LED) != 0;
+    return board_pin_is_on(LED);
 }
 
 static void test_once(void)
 {
-    static const char src[] = ".func once\nlw t0, ctx.s0\naddi t0, t0, 5\nsw t0, ctx.s0\nli t1, 0x100\n"
-                              "sw t1, GPIO_OUT_W1TC\nret\n";
+    static const char src[] = ".func once\nlw t0, ctx.s0\naddi t0, t0, 5\nsw t0, ctx.s0\nli a0, led\n"
+                              "li a1, 1\ncall pin_set\nret\n";
     enum runtime_err err = runtime_run_once(src, strlen(src), &as, &info);
 
-    check("run once", err == RUNTIME_OK && info.runs == 1 && info.s[0] == 5 && !led_is_high());
+    check("run once", err == RUNTIME_OK && info.runs == 1 && info.s[0] == 5 && led_is_on());
     check("nothing of it stays", runtime_slots_used() == 0 && !runtime_find("once", &info));
-    board_gpio_safe(LED);
+    board_pin_set(LED, false);
 }
 
 static void test_run(void)
@@ -102,14 +98,14 @@ static void test_run(void)
     int64_t end;
     bool last;
 
-    check("LED is off at first", led_is_high());
+    check("LED is off at first", !led_is_on());
     check("load", load(TOGGLE(100)) == RUNTIME_OK);
 
-    last = led_is_high();
+    last = led_is_on();
     end = k_uptime_get() + 1000;
     while (k_uptime_get() < end) {
         k_msleep(5);
-        if (led_is_high() != last) {
+        if (led_is_on() != last) {
             last = !last;
             changes++;
         }
@@ -120,6 +116,31 @@ static void test_run(void)
         runtime_find("toggle", &info) && info.s[0] == (int32_t)info.runs && info.runs >= 8);
 }
 
+/* A call may only change a0, and gets its arguments in order */
+static void test_calls(void)
+{
+    static const char *const regs[] = { "a1", "a2", "a3", "a4", "a5", "a6", "t0", "t1", "t2", "t3",
+        "t4", "t5", "t6" };
+    static char src[1024];
+    int n = snprintf(src, sizeof(src), ".func calls\n");
+    enum runtime_err err;
+
+    for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
+        n += snprintf(src + n, sizeof(src) - n, "li %s, %d\n", regs[i], 1 << i);
+    }
+    n += snprintf(src + n, sizeof(src) - n,
+        "li a0, led\ncall pin_get\nsw a0, ctx.s1\nli a0, led\ncall pin_set\nsw a0, ctx.s3\n"
+        "call pin_get\nsw a0, ctx.s2\nli a0, 0\n");
+    for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
+        n += snprintf(src + n, sizeof(src) - n, "add a0, a0, %s\n", regs[i]);
+    }
+    snprintf(src + n, sizeof(src) - n, "sw a0, ctx.s0\nlw a0, ctx.temp\nsw a0, ctx.s4\nret\n");
+    err = runtime_run_once(src, strlen(src), &as, &info);
+    check("calls keep all registers but a0", err == RUNTIME_OK && info.s[0] == (1 << ARRAY_SIZE(regs)) - 1);
+    check("calls return results", info.s[1] == 0 && info.s[2] == 1 && info.s[3] == LED);
+    board_pin_set(LED, false);
+}
+
 static void test_reject(void)
 {
     uint32_t runs;
@@ -127,11 +148,11 @@ static void test_reject(void)
     runtime_find("toggle", &info);
     runs = info.runs;
     check("pin of another function is rejected",
-        rejected(HEAD("other", 10) "li t0, 0x100\nsw t0, GPIO_OUT_W1TS\nret\n", FASM_E_GPIO_BUSY,
-            4));
+        rejected(HEAD("other", 10) "li a0, led\nli a1, 1\ncall pin_set\nret\n", FASM_E_GPIO_BUSY,
+            5));
     check("other pins are rejected",
-        rejected(HEAD("other", 10) "li t0, 0x400\nsw t0, GPIO_OUT_W1TS\nret\n", FASM_E_REG_MASK,
-            4));
+        rejected(HEAD("other", 10) "li a0, 10\nli a1, 1\ncall pin_set\nret\n", FASM_E_PIN,
+            5));
     check("a bad new version is rejected",
         rejected(HEAD("toggle", 10) "again:\nj again\n", FASM_E_BACKWARD, 4));
     k_msleep(300);
@@ -208,7 +229,7 @@ static void test_simulator(void)
         snprintf(src + n, sizeof(src) - n, "sw t2, ctx.s6\nli t2, 1\nsw t2, ctx.s7\nret\n");
 
         ok = load(src) == RUNTIME_OK;
-        fsim_init(&sim, &names_env);
+        fsim_init(&sim);
         ok = ok && isa_sim_call(&sim, &names_env, as.code, as.num_words) == 0;
         for (int wait = 0; ok && wait < 100; wait++) {
             if (runtime_find("sim", &info) && info.runs > 0) {
@@ -236,16 +257,16 @@ static void test_fail(void)
 
     /* Takes over the LED, switches it on and then fails */
     runtime_remove("toggle");
-    check("remove sets the safe level", led_is_high());
+    check("remove switches the pin off", !led_is_on());
     load(COUNTER("counter"));
-    check("load failing function", load(HEAD("bad", 20) "li t0, 0x100\nsw t0, GPIO_OUT_W1TC\n"
+    check("load failing function", load(HEAD("bad", 20) "li a0, led\nli a1, 1\ncall pin_set\n"
                                                         "fail 42\n") == RUNTIME_OK);
     k_msleep(15);
-    check("failing function switched the LED on", !led_is_high());
+    check("failing function switched the LED on", led_is_on());
     k_msleep(200);
     check("disabled after 3 failures", runtime_find("bad", &info) && info.disabled
             && info.runs == 3 && info.fails == 3 && info.last_fail == 42);
-    check("its LED is off again", led_is_high());
+    check("its LED is off again", !led_is_on());
     runtime_find("counter", &info);
     runs = info.runs;
     k_msleep(100);
@@ -305,6 +326,7 @@ void selftest_run(const struct crash_info *crash)
         progress.failed = 0;
         printk("\n===== Runtime self-test =====\n");
         test_once();
+        test_calls();
         test_run();
         test_reject();
         test_replace();

@@ -38,6 +38,7 @@ main ─┬─ menu            使用者的 / 指令
            └─ shell      白名單、用 Zephyr shell 執行
                 └─ commands/   每個指令一個檔案
                      ├─ names          腳位與程式可用的名稱
+                     ├─ calls          程式可以呼叫的韌體函式
                      ├─ board、port/   硬體；port/ 是唯一與晶片有關的部分
                      ├─ inputs         定期讀取的輸入
                      └─ runtime        函式：fasm（組譯）、isa/（指令集）、crash
@@ -51,6 +52,7 @@ main ─┬─ menu            使用者的 / 指令
 | --- | --- |
 | 輸出腳位 | devicetree 的 `agent-pins` 加一個節點（第 7 節） |
 | 輸入（感測器數值） | 寫一個讀取函式，在 `inputs.h` 的 `INPUTS` 加一行。`status`、`rule`、`ctx.<名稱>` 與提示詞都會跟著有 |
+| 組語可以呼叫的函式 | 在 `calls.c` 寫一個 `call_<名稱>()`，在 `calls.h` 的 `CALLS` 加一行（第 7 節） |
 | Zephyr 內建的指令 | 開啟它的 `CONFIG_`，在 `shell.c` 的 `allowed[]` 加一行 |
 | 自己的指令 | `commands/` 加一個檔案，再於 `allowed[]` 加一行，步驟寫在 `commands/commands.h` |
 | 使用者的 `/` 指令 | `menu.c` 的表加一行 |
@@ -67,14 +69,13 @@ main ─┬─ menu            使用者的 / 指令
 | --- | --- |
 | 1. `app/boards/<板子>.overlay` | `agent-pins`、console；溫度與看門狗用 Zephyr 的標準別名 `die-temp0`、`watchdog0`，沒有也能運作 |
 | 2. `app/boards/<板子>.conf` | 開啟網路、感測器等驅動 |
-| 3. `app/src/port/<晶片>/port.h` | Zephyr 沒有提供的部分：名稱、GPIO 暫存器位址、可用的 GPIO、RAM 執行位址、重開機後保留的變數。說明在 `board.h` |
+| 3. `app/src/port/<晶片>/port.h` | Zephyr 沒有提供的部分：名稱、可用的 GPIO、RAM 執行位址、重開機後保留的變數。說明在 `board.h` |
 | 4. `app/Kconfig` 的 `APP_PORT` | 加一行預設值 |
 | 5. `justfile` | `board`、序列埠與燒錄參數 |
 
 同一顆晶片的其他板子只需要 1、2、5。缺少 `port.h` 或 CPU 指令集時，編譯會直接報錯並說明要加什麼。
 
-目前的前提：CPU 是 32 位元 RISC-V、所有腳位在同一個 GPIO 控制器，且晶片有獨立的「設為高」與「設為低」暫存器。
-前兩項不符時也會在編譯時報錯。
+目前的前提：CPU 是 32 位元 RISC-V，且不同腳位的 GPIO 編號不重複。不符時也會在編譯時報錯。
 
 ### 決策流程
 
@@ -139,7 +140,7 @@ tool_calls: shell {"command": "pin led on"} → 白名單 → Zephyr shell 執�
 * 手冊結尾會提醒「還沒有載入」。LLM 讀完手冊或指令失敗後，沒有再下指令就回答時，韌體會提醒它，但不連續提醒兩次。
 * 組語手冊不放在系統提示詞中，由 LLM 用 `man asm` 取得；沒看過就載入函式時，韌體會直接把手冊交給它。
 * 使用**需確認**的輸出時，不論哪個指令都要先問使用者，由韌體直接詢問 y/n，不交給 LLM 判斷。
-* 「開」與「關」依腳位的安全值換算成高低電位，LLM 不需要知道 LED 是低電位動作。
+* 「開」與「關」由韌體依腳位極性換算成高低電位，LLM 不需要知道 LED 是低電位動作，在組語中也一樣。
 * `pin` 不能操作已被函式使用的腳位，會回報是哪個函式。
 * 使用者的每句話都會附上當時的溫度、腳位與函式狀態，LLM 不必先查詢。
 * 若 LLM 沒有執行任何指令，韌體會在回答後標示「這次沒有操作板子」，避免它謊稱已完成。
@@ -152,7 +153,7 @@ tool_calls: shell {"command": "pin led on"} → 白名單 → Zephyr shell 執�
 `rule` 不需要規則引擎。範本是韌體內的組語，填入參數後走一般的載入路徑，
 因此只有一套執行機制，GPIO 衝突、錯誤處理與移除也都共用。每條規則占用一個 slot。
 
-`rule led on temp -gt 65 off temp -lt 60` 展開後（LED 為低電位動作）：
+`rule led on temp -gt 65 off temp -lt 60` 展開後：
 
 ```asm
 .func led_rule
@@ -164,12 +165,14 @@ tool_calls: shell {"command": "pin led on"} → 白名單 → Zephyr shell 執�
         blt  t0, t2, off            # 低於 off 的門檻
         ret                         # 兩者之間：維持現狀
 on:
-        li   t3, 0x100
-        sw   t3, GPIO_OUT_W1TC
+        li   a0, led
+        li   a1, 1
+        call pin_set
         ret
 off:
-        li   t3, 0x100
-        sw   t3, GPIO_OUT_W1TS
+        li   a0, led
+        li   a1, 0
+        call pin_set
         ret
 ```
 
@@ -197,7 +200,7 @@ LLM 寫組語 → parser、檢查、組譯 → 使用者同意 → 寫入 RAM sl
 
 | 檢查能保證 | 檢查不能保證 |
 | --- | --- |
-| 只存取允許的記憶體與暫存器 | 邏輯正確 |
+| 只存取允許的記憶體，只呼叫允許的函式 | 邏輯正確 |
 | 不執行禁用指令 | 動作的時機恰當 |
 | 每次呼叫一定會結束 | |
 
@@ -220,12 +223,14 @@ LLM 寫組語 → parser、檢查、組譯 → 使用者同意 → 寫入 RAM sl
         lw   t0, ctx.temp
         li   t1, 60
         blt  t0, t1, cool
-        li   t2, 0x400          # GPIO10
-        sw   t2, GPIO_OUT_W1TS
+        li   a0, fan            # 腳位名稱可以當作數字
+        li   a1, 1
+        call pin_set
         ret
 cool:
-        li   t2, 0x400          # 標籤之後要重新設定常數（見第 6 節）
-        sw   t2, GPIO_OUT_W1TC
+        li   a0, fan
+        li   a1, 0
+        call pin_set
         ret
 ```
 
@@ -234,14 +239,15 @@ cool:
 
 | 寫法 | 組譯結果 |
 | --- | --- |
-| `lw t0, ctx.temp` | `lw t0, 偏移(a0)` |
-| `sw t2, GPIO_OUT_W1TS` | `lui a7, 高位` + `sw t2, 低位(a7)` |
-| `ret` | `li a0, 0` + `ret`（成功） |
-| `fail N` | `li a0, N` + `ret`（回報錯誤，N 為 1–255） |
+| `lw t0, ctx.temp` | `lw t0, 偏移(s2)` |
+| `call pin_set` | `li a7, 函式編號` + `jalr s4` |
+| `ret` | `li a0, 0` + `jr s3`（成功） |
+| `fail N` | `li a0, N` + `jr s3`（回報錯誤，N 為 1–255） |
 
 * **位址只能用名稱表示**，不接受數字位址或 `偏移(暫存器)`。名稱表就是白名單。
-* 可用的 CPU 暫存器：`a1`–`a6`、`t0`–`t6`。
-  `zero` 可以讀取，不能寫入。`a0` 固定指向 `ctx`，`a7` 保留給組譯器，其餘不開放。
+* 可用的 CPU 暫存器：`a0`–`a6`、`t0`–`t6`。
+  `zero` 可以讀取，不能寫入。`a7` 保留給組譯器，其餘不開放。
+* `call` 的參數依序放在 `a0`、`a1`…，結果在 `a0`。與一般慣例不同，**其他暫存器都維持原值**，LLM 不必存回再取出。
 
 ### 支援的指令
 
@@ -255,8 +261,9 @@ cool:
 | 跳躍 | `beq` `bne` `blt` `bge` `bgt` `ble` `bltu` `bgeu` `bgtu` `bleu` `j` |
 | 與 0 比較 | `beqz` `bnez` `bltz` `bgez` `bgtz` `blez` |
 | 簡寫 | `li` `mv` `ret` `fail` |
+| 韌體函式 | `call`，可用的函式見第 7 節 |
 
-不支援函式呼叫、堆疊與迴圈。清單以外的指令一律拒收。
+不支援堆疊、迴圈與自訂的副程式。清單以外的指令一律拒收。
 
 ---
 
@@ -264,20 +271,20 @@ cool:
 
 由 parser 逐行檢查，不需要反組譯。
 
-1. **名稱**：`ctx` 欄位與硬體暫存器必須在表中，且讀寫權限相符。
+1. **名稱**：`ctx` 欄位、腳位與呼叫的函式必須在表中，且讀寫權限相符。
 2. **跳躍**：只能跳到後面的標籤，因此每次呼叫一定會結束。
 3. **結尾**：最後一條指令必須是 `ret`、`fail` 或 `j`，不能執行到程式碼之外。
 4. **先寫後讀**：CPU 暫存器在所有路徑上都必須先寫入才能讀取。
 5. **立即值**：超出指令範圍就拒收，不自動截斷。
-6. **可寫位元**：寫入有遮罩的硬體暫存器時，值必須是同一段程式碼中以 `li` 設定的常數，
-   且不超出遮罩。遇到標籤時，先前已知的常數一律作廢。
-7. **輸出衝突**：不能寫入已被其他函式使用的 GPIO；替換同名函式時，舊版不算衝突。
+6. **呼叫**：函式的每個參數都要先設定。`pin_set` 的腳位必須是同一段程式碼中以 `li` 設定的腳位，
+   韌體才能在執行前知道會用到哪些腳位。遇到標籤時，先前已知的常數一律作廢。
+7. **輸出衝突**：不能控制已被其他函式使用的腳位；替換同名函式時，舊版不算衝突。
 8. **大小**：每個函式組譯後最多 512 bytes（128 條指令）。
 
 錯誤格式固定，直接交回 LLM：
 
 ```
-error: line 7 "sw t2, GPIO_OUT_W1TS": REG_MASK: GPIO_OUT_W1TS: bit 12 not allowed
+error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not set
 ```
 
 | `code` | 意思 |
@@ -286,8 +293,8 @@ error: line 7 "sw t2, GPIO_OUT_W1TS": REG_MASK: GPIO_OUT_W1TS: bit 12 not allowe
 | `REG`、`NAME`、`PERM` | 不能使用的 CPU 暫存器、未知的名稱、讀寫權限不符 |
 | `RANGE`、`TOO_LARGE` | 數值超出範圍、程式太長 |
 | `LABEL`、`BACKWARD`、`NO_RET` | 標籤未定義或重複、往回跳、結尾不是 `ret` |
-| `UNINIT` | CPU 暫存器可能還沒寫入就被讀取 |
-| `REG_MASK`、`GPIO_BUSY` | 寫入不允許的位元或非常數、GPIO 已被其他函式使用 |
+| `UNINIT` | CPU 暫存器可能還沒寫入就被讀取，或少了參數 |
+| `PIN`、`GPIO_BUSY` | 不是腳位或不是常數、腳位已被其他函式使用 |
 
 ---
 
@@ -295,22 +302,28 @@ error: line 7 "sw t2, GPIO_OUT_W1TS": REG_MASK: GPIO_OUT_W1TS: bit 12 not allowe
 
 韌體內的靜態表。LLM 看到的腳位說明由同一份表產生，因此與實際檢查一致。
 
-**硬體暫存器**
+**可呼叫的函式**
 
-| 名稱 | 位址 | 權限 | 說明 |
-| --- | --- | --- | --- |
-| `GPIO_OUT_W1TS` | `0x60004008` | 寫 | 設為高電位 |
-| `GPIO_OUT_W1TC` | `0x6000400C` | 寫 | 設為低電位 |
-| `GPIO_IN` | `0x6000403C` | 讀 | 讀取腳位 |
+程式只能透過這些函式使用硬體，不能直接讀寫暫存器。底層是 Zephyr 驅動，因此換板子時程式不用改。
 
-* 可寫的 GPIO 只有下面列出的腳位，不能包含 GPIO12–17（Flash）與 GPIO18–19（USB）。
-* 不開放：時脈、電源、Flash、中斷、DMA、watchdog 與 eFuse。
-* 腳位方向與周邊由韌體先設定好。
+| 函式 | 參數 | 結果 |
+| --- | --- | --- |
+| `pin_set` | 腳位、1 開或 0 關 | 無 |
+| `pin_get` | 腳位 | 1 開、0 關 |
+| `i2c_read` | 裝置位址、暫存器、位元組數 1–3 | 讀到的數值，先收到的在高位；裝置沒有回應時為 -1 |
+| `i2c_write` | 裝置位址、暫存器、數值、位元組數 0–3 | 0；裝置沒有回應時為 -1 |
+
+* 表在 `app/include/calls.h`，`man asm` 的說明也由它產生。
+* 實測 ESP32-C3：裝置不存在時約 0.2 ms 就回報 -1；匯流排短路時每次呼叫會等 500 ms，迴圈會變慢，但不會重開機。
+* 函式與所有程式共用一個 thread，不能等待太久。需要等感測器量測時，把進度存在 `ctx.s0`，下次執行再讀取。
+* **I2C 預設關閉**，因為目前沒有接裝置。啟用時在板子的 `.overlay` 以別名 `agent-i2c` 指定匯流排，
+  並在 `.conf` 設定 `CONFIG_I2C=y`、`CONFIG_I2C_SHELL=y`；做法可參考 `tests/qemu/i2c.overlay`。
+* 限制：一次最多 3 個位元組，且暫存器編號為 8 位元。使用 16 位元命令或必須一次讀完較多資料的裝置（例如 SHT3x）還不支援。
 
 **腳位**
 
 腳位只寫在 devicetree，也就是 `app/boards/esp32c3_devkitc.overlay` 的 `agent-pins`。
-組譯器的白名單、安全值、指令與給 LLM 的說明都由它產生。新增一支腳只要加一個節點，再重新編譯、燒錄：
+組譯器的白名單、極性、指令與給 LLM 的說明都由它產生。新增一支腳只要加一個節點，再重新編譯、燒錄：
 
 ```dts
 agent-pins {
@@ -332,7 +345,7 @@ agent-pins {
 | 欄位 | 說明 |
 | --- | --- |
 | 節點名稱 | 聊天與指令中使用的名稱，`-` 會換成 `_`（`water_pump`） |
-| `gpios` | 腳位與極性。關閉的電位就是安全值，用於開機、函式停用或移除時 |
+| `gpios` | 腳位與極性。開機、函式停用或移除時一律關閉 |
 | `description` | 接了什麼，以簡短英文寫給 LLM 看 |
 | `confirm` | 開啟前一定要詢問使用者，例如馬達、加熱器 |
 
@@ -363,12 +376,12 @@ agent-pins {
 
 | 檔案 | 內容 |
 | --- | --- |
-| `app/src/fasm.c` | 通用：語法、標籤、名稱與權限、可寫位元、腳位衝突、先寫後讀 |
+| `app/src/fasm.c` | 通用：語法、標籤、名稱與權限、呼叫、腳位衝突、先寫後讀 |
 | `app/src/fsim.c` | 通用：模擬的 `ctx` 與腳位（只用於測試，不在正式韌體中） |
 | `app/src/isa/riscv/asm.c` | 指令表、CPU 暫存器、編碼 |
 | `app/src/isa/riscv/sim.c` | 執行機器碼（同上） |
 | `app/src/isa/riscv/text.c` | 給 LLM 的手冊與範例、`rule` 的範本 |
-| `app/src/isa/riscv/cpu.c` | 指令快取同步、例外原因 |
+| `app/src/isa/riscv/cpu.c` | 呼叫程式與韌體函式、指令快取同步、例外原因 |
 
 要支援另一種 CPU：建立新資料夾並實作 `isa.h`，再到 `app/CMakeLists.txt` 選用。
 限制是機器碼以 32-bit 為單位、最多 32 個 CPU 暫存器。測試中與 GNU 組譯器的比對、
@@ -431,7 +444,7 @@ LLM 在執行時**不附測資**：預期答案若也由 LLM 撰寫，它誤解�
 | --- | --- |
 | 註冊 | 加入表中，從下一輪開始執行 |
 | 替換 | 名稱相同時換成新版，狀態清為 0，舊 slot 釋放 |
-| 移除 | 停止執行，輸出設為安全值，slot 釋放 |
+| 移除 | 停止執行，關閉它的腳位，slot 釋放 |
 
 * 迴圈執行一輪時會持有 mutex，三種操作都要先取得它，因此**只在兩輪之間生效**，
   不會改到執行中的程式碼。解析與組譯時不持有 mutex，不會拖慢迴圈。
@@ -440,7 +453,7 @@ LLM 在執行時**不附測資**：預期答案若也由 LLM 撰寫，它誤解�
 
 ### 錯誤處理
 
-* **函式回傳 `fail`**：連續 3 次就停用該函式，輸出設為安全值並回報，其他函式繼續執行。
+* **函式回傳 `fail`**：連續 3 次就停用該函式，關閉它的腳位並回報，其他函式繼續執行。
 * **例外或卡死**：代表檢查器或組譯器有 bug。記錄位址、原因與函式名稱後重開機
   （迴圈停住約 1 秒會由 watchdog 觸發），開機後不載入任何函式。記錄存放在 RTC 記憶體，
   重開機後仍保留，斷電則消失。
@@ -556,7 +569,7 @@ LLM 在執行時**不附測資**：預期答案若也由 LLM 撰寫，它誤解�
 | `just test-asm` | 組譯器與模擬器：與 GNU 組譯器比對、拒收、模擬、隨機輸入 | 否 |
 | `just test-json` | JSON 讀寫與隨機輸入 | 否 |
 | `just test-http` | HTTP 連線：在電腦上連到假的伺服器 | 否 |
-| `just test-qemu` | 執行環境的自我測試（不含當機測試），以及與模擬 LLM 的完整對話 | 否 |
+| `just test-qemu` | 執行環境的自我測試（不含當機測試），與模擬 LLM 的完整對話，以及模擬的 I2C 裝置 | 否 |
 | `just eval <模型>` | 以固定題目評估真正的 LLM（第 9 節），需要 LLM 伺服器 | 否 |
 | `just board-test selftest` | 執行環境：完整自我測試，過程中會重開機兩次 | 是 |
 | `just board-test hwtest` | 硬體測試：RAM、Flash、溫度、BLE、RAM 執行 | 是 |

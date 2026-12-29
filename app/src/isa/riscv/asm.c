@@ -5,8 +5,13 @@
 
 enum {
     REG_ZERO = 0,
-    REG_A0 = 10, /* reserved: ctx pointer, then return value */
-    REG_A7 = 17, /* reserved: address scratch register. LLMs like to use t6, but rarely a7 */
+    REG_RA = 1,
+    REG_A0 = 10,
+    REG_A7 = 17, /* reserved: index of the called function */
+    /* Set by isa_call() */
+    REG_S2 = 18, /* ctx */
+    REG_S3 = 19, /* return address */
+    REG_S4 = 20, /* isa_service */
 };
 
 enum format {
@@ -24,6 +29,7 @@ enum format {
     FMT_MV, /* rd, rs */
     FMT_RET,
     FMT_FAIL, /* 1-255 */
+    FMT_CALL, /* name */
 };
 
 struct insn {
@@ -41,7 +47,7 @@ struct insn {
 #define INSN_LW 0x00002003U
 #define INSN_SW 0x00002023U
 #define INSN_JAL 0x0000006FU
-#define INSN_RET 0x00008067U
+#define INSN_JALR 0x00000067U
 
 static const struct insn insns[] = {
     { "add", FMT_R, OP(0x00, 0) },
@@ -91,6 +97,7 @@ static const struct insn insns[] = {
     { "mv", FMT_MV, INSN_ADDI },
     { "ret", FMT_RET, 0 },
     { "fail", FMT_FAIL, 0 },
+    { "call", FMT_CALL, 0 },
 };
 
 /* --- Registers --- */
@@ -103,7 +110,7 @@ static bool reg(struct fasm *as, uint8_t *out)
         *out = REG_ZERO;
         return true;
     }
-    if (t.len == 2 && t.s[0] == 'a' && t.s[1] >= '1' && t.s[1] <= '6') {
+    if (t.len == 2 && t.s[0] == 'a' && t.s[1] >= '0' && t.s[1] <= '6') {
         *out = (uint8_t)(10 + t.s[1] - '0');
         return true;
     }
@@ -111,13 +118,13 @@ static bool reg(struct fasm *as, uint8_t *out)
         *out = (uint8_t)(t.s[1] <= '2' ? 5 + t.s[1] - '0' : 28 + t.s[1] - '3');
         return true;
     }
-    if (fasm_token_is(t, "a0") || fasm_token_is(t, "a7")) {
-        return FASM_FAIL(as, FASM_E_REG, FASM_TOKEN_FMT " is reserved, use only a1-a6 or t0-t6", FASM_TOKEN_ARG(t));
+    if (fasm_token_is(t, "a7")) {
+        return FASM_FAIL(as, FASM_E_REG, FASM_TOKEN_FMT " is reserved, use only a0-a6 or t0-t6", FASM_TOKEN_ARG(t));
     }
     if (t.len == 0) {
         return FASM_FAIL(as, FASM_E_SYNTAX, "expected a register");
     }
-    return FASM_FAIL(as, FASM_E_REG, "'" FASM_TOKEN_FMT "' does not exist here, use only a1-a6 or t0-t6", FASM_TOKEN_ARG(t));
+    return FASM_FAIL(as, FASM_E_REG, "'" FASM_TOKEN_FMT "' does not exist here, use only a0-a6 or t0-t6", FASM_TOKEN_ARG(t));
 }
 
 static bool src_reg(struct fasm *as, uint8_t *out)
@@ -204,29 +211,18 @@ void isa_patch_jump(uint32_t *word, uint32_t distance)
 
 static bool load_store(struct fasm *as, bool store)
 {
-    uint32_t base = store ? INSN_SW : INSN_LW;
-    uint32_t addr_reg = REG_A0;
-    struct fasm_memory mem;
     int32_t offset;
     uint8_t r;
 
     if (!(store ? src_reg(as, &r) : dst_reg(as, &r)) || !fasm_expect(as, ',')
-        || !fasm_memory(as, store, r, &mem)) {
+        || !fasm_memory(as, store, &offset)) {
         return false;
     }
-    if (mem.is_reg) {
-        if (!fasm_emit(as, INSN_LUI | ((uint32_t)REG_A7 << 7) | hi20(mem.addr))) {
-            return false;
-        }
-        addr_reg = REG_A7;
-    }
-    offset = mem.is_reg ? lo12(mem.addr) : (int32_t)mem.addr;
-
     if (store) {
-        return fasm_emit(as, enc_s(base, addr_reg, r, offset));
+        return fasm_emit(as, enc_s(INSN_SW, REG_S2, r, offset));
     }
     fasm_set_unknown(as, r);
-    return fasm_emit(as, enc_i(base, r, addr_reg, offset));
+    return fasm_emit(as, enc_i(INSN_LW, r, REG_S2, offset));
 }
 
 /* --- Instructions --- */
@@ -259,6 +255,7 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
     uint8_t rd, rs1, rs2;
     int32_t value;
     int64_t wide;
+    uint32_t index;
 
     for (size_t i = 0; i < ARRAY_LEN(insns); i++) {
         if (fasm_token_is(t, insns[i].name)) {
@@ -325,7 +322,7 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
         return true;
 
     case FMT_LI:
-        if (!dst_reg(as, &rd) || !fasm_expect(as, ',') || !fasm_number(as, &wide)) {
+        if (!dst_reg(as, &rd) || !fasm_expect(as, ',') || !fasm_value(as, &wide)) {
             return false;
         }
         fasm_set_const(as, rd, (uint32_t)wide);
@@ -344,11 +341,17 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
         if (in->fmt == FMT_FAIL && !fasm_imm(as, 1, 255, &value)) {
             return false;
         }
-        if (!fasm_emit(as, enc_i(INSN_ADDI, REG_A0, REG_ZERO, value)) || !fasm_emit(as, INSN_RET)) {
+        if (!fasm_emit(as, enc_i(INSN_ADDI, REG_A0, REG_ZERO, value))
+            || !fasm_emit(as, enc_i(INSN_JALR, REG_ZERO, REG_S3, 0))) {
             return false;
         }
         fasm_terminate(as);
         return true;
+
+    case FMT_CALL:
+        return fasm_call(as, REG_A0, &index)
+            && fasm_emit(as, enc_i(INSN_ADDI, REG_A7, REG_ZERO, (int32_t)index))
+            && fasm_emit(as, enc_i(INSN_JALR, REG_RA, REG_S4, 0));
 
     default:
         return FASM_FAIL(as, FASM_E_INSN, "unsupported instruction");

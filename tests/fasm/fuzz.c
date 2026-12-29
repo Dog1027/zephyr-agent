@@ -1,8 +1,8 @@
 /* Feeds random and mutated programs to the assembler (build with ASan/UBSan).
  *
  * Every accepted program is decoded and executed by a small interpreter that is
- * independent of the assembler and enforces the safety rules: only whitelisted
- * addresses, no jumps backwards or out of the program, no use of registers that
+ * independent of the assembler and enforces the safety rules: only fields of ctx,
+ * only calls of existing functions with all arguments and free pins, no jumps backwards or out of the program, no use of registers that
  * were never written, and termination.
  */
 #include <stdio.h>
@@ -43,7 +43,7 @@ static int32_t sext(uint32_t v, int bits)
 
 static void execute(void)
 {
-    uint32_t x[32], written = (1U << 0) | (1U << 1) | (1U << 10), pc = 0, w = 0, steps = 0;
+    uint32_t x[32], written = (1U << 0) | (7U << 18), pc = 0, w = 0, steps = 0;
     uint32_t ctx[CTX_SIZE / 4];
 
     for (size_t i = 0; i < CTX_SIZE / 4; i++) {
@@ -53,7 +53,7 @@ static void execute(void)
         x[i] = rnd();
     }
     x[0] = 0;
-    x[10] = CTX_BASE;
+    x[18] = CTX_BASE;
 
     for (;;) {
         uint32_t op, rd, f3, rs1, rs2, f7, next, res = 0;
@@ -66,9 +66,28 @@ static void execute(void)
         rs1 = (w >> 15) & 31, rs2 = (w >> 20) & 31, f7 = w >> 25;
         next = pc + 1;
 
-        if (w == 0x00008067U) {
-            CHECK(x[10] <= 255);
+        if (w == 0x00098067U) { /* jr s3 */
+            CHECK(((written >> 10) & 1) && x[10] <= 255);
             return;
+        }
+        if (w == 0x000A00E7U) { /* jalr s4 */
+            const struct fasm_call *call;
+
+            CHECK(as.code[pc - 1] >> 20 == x[17] && x[17] < test_env.num_calls);
+            call = &test_env.calls[x[17]];
+            for (int i = 0; i < call->num_args; i++) {
+                CHECK((written >> (10 + i)) & 1);
+            }
+            if ((call->flags & FASM_CALL_USES_PIN) != 0) {
+                CHECK(x[10] == 8 || x[10] == 10); /* a pin, and not busy */
+                CHECK((as.gpio_used >> x[10]) & 1);
+            }
+            if ((call->flags & FASM_CALL_NO_RESULT) == 0) {
+                x[10] = rnd();
+                written |= 1U << 10;
+            }
+            pc = next;
+            continue;
         }
         if (op == 0x33 || op == 0x63 || op == 0x23) {
             CHECK((written >> rs1) & (written >> rs2) & 1);
@@ -113,26 +132,12 @@ static void execute(void)
                 + (uint32_t)(store ? sext((f7 << 5) | rd, 12) : sext(w >> 20, 12));
 
             CHECK(f3 == 2);
-            if (addr - CTX_BASE < CTX_SIZE) {
-                uint32_t off = addr - CTX_BASE;
-
-                CHECK(off % 4 == 0 && (!store || off >= CTX_IN_SIZE));
-                if (store) {
-                    ctx[off / 4] = x[rs2];
-                }
-                res = ctx[off / 4];
+            CHECK(addr - CTX_BASE < CTX_SIZE && addr % 4 == 0);
+            CHECK(!store || addr - CTX_BASE >= CTX_IN_SIZE);
+            if (store) {
+                ctx[(addr - CTX_BASE) / 4] = x[rs2];
             }
-            else if (store) {
-                CHECK(addr == 0x60004008 || addr == 0x6000400C || addr == 0x60004FFC);
-                if (addr != 0x60004FFC) {
-                    CHECK((x[rs2] & ~0x7DFU) == 0); /* writable and not busy */
-                    CHECK((x[rs2] & ~as.gpio_used) == 0);
-                }
-            }
-            else {
-                CHECK(addr == 0x6000403C || addr == 0x60004FFC);
-                res = rnd();
-            }
+            res = ctx[(addr - CTX_BASE) / 4];
             wr = !store;
             break;
         }
@@ -171,9 +176,7 @@ static void execute(void)
         }
 
         if (wr) {
-            /* a0 may only change right before ret */
-            CHECK((rd >= 5 && rd <= 7) || (rd >= 11 && rd <= 17) || rd >= 28
-                || (rd == 10 && pc + 1 < as.num_words && as.code[pc + 1] == 0x00008067U));
+            CHECK((rd >= 5 && rd <= 7) || (rd >= 10 && rd <= 17) || rd >= 28);
             x[rd] = res;
             written |= 1U << rd;
         }
@@ -186,7 +189,7 @@ static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "
     "fail ", "a0", "a1", "a2", "a7", "t0", "t1", "t2", "t5", "t6", "zero", "sp", ", ", ", ", ",",
     "\n", "\n", "\n", "l1", "l2", "l3", "l1:", "l2:\n", "l3:\n", ":", "0", "1", "5", "0x400",
     "0x20", "-2048", "2047", "4096", "0xFFFFFFFF", "99999999999", "ctx.temp", "ctx.s0", "ctx.s7",
-    "ctx.", "GPIO_OUT_W1TS", "GPIO_OUT_W1TC", "GPIO_IN", "TEST_HI", ".func ", ".period ",
+    "ctx.", "call ", "pin_set", "pin_get", "four", "led", "fan", "water_pump", ".func ", ".period ",
     " -> ", "=", "#", "\"", "(a0)", "\t", "\r\n", "\xff", "-" };
 
 #define PICK(a) a[rnd() % (sizeof(a) / sizeof(a[0]))]
@@ -194,15 +197,15 @@ static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "
 /* Mostly valid program, so that many are accepted and executed */
 static size_t generate(char *buf, size_t cap)
 {
-    static const char *const r[] = { "a1", "a2", "a6", "t0", "t3", "t6" };
+    static const char *const r[] = { "a1", "a2", "a0", "t0", "t3", "t6" };
     static const char *const rr[] = { "add", "sub", "xor", "sltu", "mul", "div", "sra", "remu" };
     static const char *const ri[] = { "addi", "andi", "xori", "slti", "sltiu", "ori" };
     static const char *const br[] = { "beq", "bne", "blt", "bge", "bltu", "bgeu", "bgt", "ble",
         "bgtu", "bleu" };
     static const char *const bz[] = { "beqz", "bnez", "bltz", "bgez", "bgtz", "blez" };
-    static const char *const ld[] = { "ctx.temp", "ctx.s0", "ctx.s7", "GPIO_IN", "TEST_HI" };
-    static const char *const st[] = { "ctx.s0", "ctx.s3", "ctx.s7", "TEST_HI" };
-    static const char *const hw[] = { "GPIO_OUT_W1TS", "GPIO_OUT_W1TC" };
+    static const char *const ld[] = { "ctx.temp", "ctx.s0", "ctx.s7" };
+    static const char *const st[] = { "ctx.s0", "ctx.s3", "ctx.s7" };
+    static const char *const pin[] = { "led", "led", "fan", "8", "water_pump" };
     size_t n = 0;
     int next_label = 0, lines = (int)(rnd() % 40);
 
@@ -229,7 +232,13 @@ static size_t generate(char *buf, size_t cap)
             P("%s %s, %s, l%d\n", PICK(br), PICK(r), PICK(r), next_label + (int)(rnd() % 3));
             break;
         case 7: P("l%d:\n", next_label++); break;
-        case 8: P("li t3, %u\nsw t3, %s\n", 1U << (rnd() % 12), PICK(hw)); break;
+        case 8:
+            switch (rnd() % 4) {
+            case 0: P("call pin_get\n"); break;
+            case 1: P("li a3, 1\ncall four\n"); break;
+            default: P("li a0, %s\ncall pin_set\n", PICK(pin)); break;
+            }
+            break;
         default:
             if (rnd() % 3 == 0) {
                 P(rnd() % 2 ? "ret\n" : "j l%d\n", next_label);
@@ -289,7 +298,7 @@ int main(int argc, char **argv)
             for (int k = 0; k < 8; k++) {
                 execute();
             }
-            fsim_init(&sim, &test_env);
+            fsim_init(&sim);
             if (isa_sim_call(&sim, &test_env, as.code, as.num_words) < 0) {
                 printf("FAIL simulator refused a program, seed %llu:\n%.*s\n", seed_now, (int)n,
                     exact);

@@ -1,0 +1,23 @@
+/* A simulated EEPROM, to test I2C without a real device */
+/ {
+    aliases {
+        agent-i2c = &i2c0;
+    };
+
+    i2c0: i2c@100 {
+        compatible = "zephyr,i2c-emul-controller";
+        reg = <0x100 4>;
+        clock-frequency = <100000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        eeprom@50 {
+            compatible = "atmel,at24";
+            reg = <0x50>;
+            size = <256>;
+            pagesize = <8>;
+            address-width = <8>;
+            timeout = <5>;
+        };
+    };
+};

@@ -31,7 +31,7 @@ const char *fasm_err_name(enum fasm_err err)
         [FASM_E_BACKWARD] = "BACKWARD",
         [FASM_E_NO_RET] = "NO_RET",
         [FASM_E_UNINIT] = "UNINIT",
-        [FASM_E_REG_MASK] = "REG_MASK",
+        [FASM_E_PIN] = "PIN",
         [FASM_E_GPIO_BUSY] = "GPIO_BUSY",
         [FASM_E_TOO_LARGE] = "TOO_LARGE",
     };
@@ -194,6 +194,24 @@ bool fasm_imm(struct fasm *as, int32_t min, int32_t max, int32_t *out)
     return true;
 }
 
+bool fasm_value(struct fasm *as, int64_t *out)
+{
+    const char *start = as->p;
+    struct fasm_token t = fasm_ident(as);
+
+    for (size_t i = 0; t.len > 0 && i < as->env->num_pins; i++) {
+        if (fasm_token_is(t, as->env->pins[i].name)) {
+            *out = as->env->pins[i].gpio;
+            return true;
+        }
+    }
+    if (t.len > 0) {
+        return FASM_FAIL(as, FASM_E_NAME, "'" FASM_TOKEN_FMT "' is not a number or a pin", FASM_TOKEN_ARG(t));
+    }
+    as->p = start;
+    return fasm_number(as, out);
+}
+
 /* --- What is known about the CPU registers --- */
 
 void fasm_set_unknown(struct fasm *as, uint8_t rd)
@@ -321,94 +339,84 @@ void fasm_terminate(struct fasm *as)
     as->known = isa_zero_regs;
 }
 
-/* --- Named memory: the only way to form an address --- */
+/* --- Named memory --- */
 
-static bool lookup(struct fasm *as, bool *is_reg, size_t *index)
+bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
 {
-    const struct fasm_env *env = as->env;
     struct fasm_token t = fasm_ident(as);
 
-    if (t.len == 0) {
-        return FASM_FAIL(as, FASM_E_SYNTAX, "expected ctx.<field> or a register name, not an address");
+    if (t.len <= 4 || memcmp(t.s, "ctx.", 4) != 0) {
+        return FASM_FAIL(as, FASM_E_SYNTAX, "only ctx.<field> can be loaded and stored; for hardware use call");
     }
+    t.s += 4;
+    t.len -= 4;
+    for (size_t i = 0; i < as->env->num_fields; i++) {
+        const struct fasm_field *f = &as->env->fields[i];
 
-    if (t.len > 4 && memcmp(t.s, "ctx.", 4) == 0) {
-        struct fasm_token field = { t.s + 4, t.len - 4 };
-
-        for (size_t i = 0; i < env->num_fields; i++) {
-            if (fasm_token_is(field, env->fields[i].name)) {
-                *is_reg = false;
-                *index = i;
-                return true;
-            }
+        if (!fasm_token_is(t, f->name)) {
+            continue;
         }
-    }
-    else {
-        for (size_t i = 0; i < env->num_regs; i++) {
-            if (fasm_token_is(t, env->regs[i].name)) {
-                *is_reg = true;
-                *index = i;
-                return true;
-            }
+        if ((f->perm & (store ? FASM_W : FASM_R)) == 0) {
+            return FASM_FAIL(as, FASM_E_PERM, "%s cannot be %s", f->name, store ? "written" : "read");
         }
-    }
-
-    return FASM_FAIL(as, FASM_E_NAME, "unknown name '" FASM_TOKEN_FMT "'", FASM_TOKEN_ARG(t));
-}
-
-static const char *entry_name(const struct fasm *as, bool is_reg, size_t index)
-{
-    return is_reg ? as->env->regs[index].name : as->env->fields[index].name;
-}
-
-static uint8_t entry_perm(const struct fasm *as, bool is_reg, size_t index)
-{
-    return is_reg ? as->env->regs[index].perm : as->env->fields[index].perm;
-}
-
-static bool check_write(struct fasm *as, const struct fasm_reg *r, uint8_t rs)
-{
-    bool gpio = r->kind == FASM_REG_GPIO_SET || r->kind == FASM_REG_GPIO_CLEAR;
-    uint32_t v = as->value[rs];
-    uint32_t bad;
-
-    if (r->write_mask == UINT32_MAX && !gpio) {
+        *offset = f->offset;
         return true;
     }
-    if ((as->known & BIT32(rs)) == 0) {
-        return FASM_FAIL(as, FASM_E_REG_MASK, "%s: value must be a constant set after the last label",
-            r->name);
-    }
-
-    bad = v & ~r->write_mask;
-    if (bad != 0) {
-        return FASM_FAIL(as, FASM_E_REG_MASK, "%s: bit %d not allowed", r->name, __builtin_ctz(bad));
-    }
-
-    if (gpio) {
-        bad = v & as->env->gpio_busy;
-        if (bad != 0) {
-            return FASM_FAIL(as, FASM_E_GPIO_BUSY, "GPIO%d is used by another function",
-                __builtin_ctz(bad));
-        }
-        as->gpio_used |= v;
-    }
-    return true;
+    return FASM_FAIL(as, FASM_E_NAME, "unknown name 'ctx." FASM_TOKEN_FMT "'", FASM_TOKEN_ARG(t));
 }
 
-bool fasm_memory(struct fasm *as, bool store, uint8_t r, struct fasm_memory *out)
-{
-    size_t index;
+/* --- Calls of the firmware: the only way to the hardware --- */
 
-    if (!lookup(as, &out->is_reg, &index)) {
-        return false;
+/* The pin must be known now, to find out whether another function uses it */
+static bool claim_pin(struct fasm *as, const struct fasm_call *call, uint8_t r)
+{
+    const struct fasm_env *env = as->env;
+
+    if ((as->known & BIT32(r)) == 0) {
+        return FASM_FAIL(as, FASM_E_PIN, "%s: set the pin right before the call, for example li a0, %s",
+            call->name, env->num_pins > 0 ? env->pins[0].name : "8");
     }
-    if ((entry_perm(as, out->is_reg, index) & (store ? FASM_W : FASM_R)) == 0) {
-        return FASM_FAIL(as, FASM_E_PERM, "%s cannot be %s", entry_name(as, out->is_reg, index),
-            store ? "written" : "read");
+    for (size_t i = 0; i < env->num_pins; i++) {
+        uint32_t bit = BIT32(env->pins[i].gpio);
+
+        if (as->value[r] != env->pins[i].gpio) {
+            continue;
+        }
+        if ((env->gpio_busy & bit) != 0) {
+            return FASM_FAIL(as, FASM_E_GPIO_BUSY, "%s is used by another function", env->pins[i].name);
+        }
+        as->gpio_used |= bit;
+        return true;
     }
-    out->addr = out->is_reg ? as->env->regs[index].addr : as->env->fields[index].offset;
-    return !store || !out->is_reg || check_write(as, &as->env->regs[index], r);
+    return FASM_FAIL(as, FASM_E_PIN, "%s: %ld is not a pin", call->name, (long)(int32_t)as->value[r]);
+}
+
+bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index)
+{
+    struct fasm_token t = fasm_ident(as);
+
+    for (size_t i = 0; i < as->env->num_calls; i++) {
+        const struct fasm_call *call = &as->env->calls[i];
+
+        if (!fasm_token_is(t, call->name)) {
+            continue;
+        }
+        for (uint8_t arg = 0; arg < call->num_args; arg++) {
+            if ((as->init & BIT32(first_arg + arg)) == 0) {
+                return FASM_FAIL(as, FASM_E_UNINIT, "%s needs %u arguments, number %u is not set",
+                    call->name, call->num_args, arg + 1U);
+            }
+        }
+        if ((call->flags & FASM_CALL_USES_PIN) != 0 && !claim_pin(as, call, first_arg)) {
+            return false;
+        }
+        if ((call->flags & FASM_CALL_NO_RESULT) == 0) {
+            fasm_set_unknown(as, first_arg);
+        }
+        *index = (uint32_t)i;
+        return true;
+    }
+    return FASM_FAIL(as, FASM_E_NAME, "there is no function '" FASM_TOKEN_FMT "' to call", FASM_TOKEN_ARG(t));
 }
 
 /* --- Statements --- */

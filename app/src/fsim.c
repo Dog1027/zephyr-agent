@@ -2,59 +2,40 @@
 
 #include <string.h>
 
-#include "isa.h"
-
-static uint32_t pins_mask(const struct fasm_env *env)
-{
-    uint32_t mask = 0;
-
-    for (size_t i = 0; i < env->num_pins; i++) {
-        mask |= 1U << env->pins[i].gpio;
-    }
-    return mask;
-}
-
-void fsim_init(struct fsim *sim, const struct fasm_env *env)
+void fsim_init(struct fsim *sim)
 {
     memset(sim, 0, sizeof(*sim));
-    for (size_t i = 0; i < env->num_pins; i++) {
-        sim->gpio_out |= (uint32_t)env->pins[i].safe_level << env->pins[i].gpio;
-    }
 }
 
-bool fsim_access(struct fsim *sim, const struct fasm_env *env, uint32_t addr, bool store,
-    uint32_t *value)
+bool fsim_access(struct fsim *sim, uint32_t offset, bool store, uint32_t *value)
 {
-    if (addr < sizeof(sim->ctx) && addr % 4 == 0) {
-        uint32_t *field = &sim->ctx[addr / 4];
-
-        if (store) {
-            *field = *value;
-        }
-        else {
-            *value = *field;
-        }
-        return true;
+    if (offset >= sizeof(sim->ctx) || offset % 4 != 0) {
+        return false;
     }
-
-    for (size_t i = 0; i < env->num_regs; i++) {
-        if (env->regs[i].addr != addr) {
-            continue;
-        }
-        if (!store) {
-            uint32_t out = pins_mask(env);
-
-            *value = env->regs[i].kind == FASM_REG_GPIO_IN
-                ? (sim->gpio_in & ~out) | (sim->gpio_out & out)
-                : 0;
-        }
-        else if (env->regs[i].kind == FASM_REG_GPIO_SET) {
-            sim->gpio_out |= *value;
-        }
-        else if (env->regs[i].kind == FASM_REG_GPIO_CLEAR) {
-            sim->gpio_out &= ~*value;
-        }
-        return true;
+    if (store) {
+        sim->ctx[offset / 4] = *value;
     }
-    return false;
+    else {
+        *value = sim->ctx[offset / 4];
+    }
+    return true;
+}
+
+bool fsim_call(struct fsim *sim, const struct fasm_env *env, uint32_t index, const uint32_t *args,
+    uint32_t *result)
+{
+    uint32_t bit = 1U << (args[0] & 31);
+    uint32_t value = 0; /* result may be the same memory as args */
+
+    if (index >= env->num_calls) {
+        return false;
+    }
+    if (strcmp(env->calls[index].name, "pin_set") == 0) {
+        sim->pins_on = args[1] != 0 ? sim->pins_on | bit : sim->pins_on & ~bit;
+    }
+    else if (strcmp(env->calls[index].name, "pin_get") == 0) {
+        value = (sim->pins_on & bit) != 0;
+    }
+    *result = (env->calls[index].flags & FASM_CALL_NO_RESULT) != 0 ? args[0] : value;
+    return true;
 }

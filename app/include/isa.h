@@ -21,7 +21,7 @@
 extern const uint32_t isa_zero_regs;
 
 /* Reads the operands of instruction t, checks them and emits the code. A function
- * gets ctx as its argument and returns 0 or the number of "fail".
+ * returns 0 or the number of "fail". It is called with isa_call().
  */
 bool isa_instruction(struct fasm *as, struct fasm_token t);
 
@@ -31,7 +31,7 @@ void isa_patch_jump(uint32_t *word, uint32_t distance);
 /* --- Simulator: sim.c, only for tests --- */
 
 /* Calls the function once, with ctx at address 0. Returns its result, or -1 if the code
- * does something the assembler should have refused. Memory: fsim_access().
+ * does something the assembler should have refused.
  */
 int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_t *code,
     size_t num_words);
@@ -47,9 +47,7 @@ extern const char isa_example[];
 struct isa_rule {
     const char *name;
     int period_ms;
-    uint32_t mask; /* of the pin */
-    const char *on_reg; /* hardware register to write mask to */
-    const char *off_reg;
+    const char *pin;
     /* Only for isa_write_threshold() */
     const char *input; /* ctx field */
     bool above; /* on if input > on_value, off if < off_value; otherwise the reverse */
@@ -64,6 +62,9 @@ void isa_write_blink(char *buf, size_t cap, const struct isa_rule *rule);
 /* --- CPU: cpu.c, not in the host tests --- */
 
 struct arch_esf;
+
+/* Calls an assembled function. While it runs, it can use calls_dispatch() of calls.h. */
+int32_t isa_call(uintptr_t code, void *ctx);
 
 /* Makes code that was just written visible to instruction fetches */
 void isa_sync_code(void);

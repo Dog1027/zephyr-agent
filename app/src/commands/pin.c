@@ -73,7 +73,7 @@ static int cmd_pin(const struct shell *sh, size_t argc, char **argv)
     if (on && !command_confirm_pins(sh, BIT(pin->gpio))) {
         return -ECANCELED;
     }
-    if (!runtime_set_pin(pin->gpio, on != (pin->safe_level != 0), owner)) {
+    if (!runtime_set_pin(pin->gpio, on, owner)) {
         shell_print(sh, "error: the pin is used by function %s. If the user wants that, stop it first: kill %s",
             owner, owner);
         return -EBUSY;

@@ -1,3 +1,4 @@
+#include "board.h"
 #include "commands.h"
 #include "inputs.h"
 #include "runtime.h"
@@ -31,7 +32,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
     shell_print(sh, "uptime: %u s", (unsigned int)(k_uptime_get() / 1000));
     for (size_t i = 0; i < NUM_PINS; i++) {
         shell_print(sh, "pin %s (GPIO%u): %s", pins[i].name, pins[i].gpio,
-            names_pin_is_on(&pins[i]) ? "on" : "off");
+            board_pin_is_on(pins[i].gpio) ? "on" : "off");
     }
     for (size_t i = 0; i < RUNTIME_MAX_FUNCS; i++) {
         if (runtime_get(i, &info)) {

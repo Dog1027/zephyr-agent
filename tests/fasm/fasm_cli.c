@@ -31,9 +31,7 @@ static uint32_t *field(const char *name)
 
 static const char *pin(size_t i)
 {
-    const struct fasm_pin *p = &test_env.pins[i];
-
-    return ((sim.gpio_out >> p->gpio) & 1) != p->safe_level ? "on" : "off";
+    return ((sim.pins_on >> test_env.pins[i].gpio) & 1) != 0 ? "on" : "off";
 }
 
 static void run_step(char *args)
@@ -74,7 +72,7 @@ static void run(char *src, size_t len)
     for (size_t i = 0; i < as.num_words; i++) {
         printf(" %08x", as.code[i]);
     }
-    fsim_init(&sim, &test_env);
+    fsim_init(&sim);
     while (steps != NULL) {
         char *line = steps + strlen("\n%step ");
         char *end = strchr(line, '\n');

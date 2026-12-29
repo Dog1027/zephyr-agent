@@ -48,9 +48,9 @@ def test(b):
     assert body["messages"][1]["content"].endswith("off\nno functions loaded]\n\n你好")
     assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
-    for line in ("- led: On-board LED. GPIO8, bit value 0x100, on = GPIO_OUT_W1TC, off = GPIO_OUT_W1TS\n",
-                 '- water_pump: Pump for the "tank". GPIO5, bit value 0x20, on = GPIO_OUT_W1TS, '
-                 "off = GPIO_OUT_W1TC. The firmware asks the user before switching it on\n"):
+    for line in ("- led: On-board LED. GPIO8\n",
+                 '- water_pump: Pump for the "tank". GPIO5. '
+                 "The firmware asks the user before switching it on\n"):
         assert line in body["messages"][0]["content"], line
     # The manual is only sent on request
     system = body["messages"][0]["content"]
@@ -167,6 +167,7 @@ def test(b):
     out, req = b.say("說明", [call("man asm"), reply("已載入"), reply("好")])
     assert "No program was loaded" in req[2]["messages"][-1]["content"] and "沒有載入程式" in out, out
     manual = outputs(req[1])[0]
+    assert "\ncall pin_set - a0 = pin" in manual and "i2c" not in manual, manual
     assert "ASSEMBLY MANUAL" in manual and "沒有操作板子" in out, req[1]
     yield "assembly manual"
 
@@ -203,7 +204,7 @@ def test(b):
     yield "unusual forms of load"
 
     # Without .period: runs once, returns a result, and nothing stays loaded
-    once = "load <<EOF\n.func read\nlw t0, ctx.temp\nsw t0, ctx.s1\nli t1, 0x100\nsw t1, GPIO_OUT_W1TC\nret\nEOF"
+    once = "load <<EOF\n.func read\nlw t0, ctx.temp\nsw t0, ctx.s1\nli a0, led\nli a1, 1\ncall pin_set\nret\nEOF"
     out, req = b.say("讀", [call(once), reply("25")], ["y"])
     assert outputs(req[1]) == ["ok: read ran once, result: s0=0 s1=25"] and "只執行一次" in out, (out, req[1])
     out = b.say("/status")[0]
@@ -212,7 +213,7 @@ def test(b):
     assert outputs(req[1]) == ["error: x ran once and stopped with fail 7"], req[1]
     # It may not touch the pins of a running function, nor replace one with its name
     b.say("! pin led blink")
-    out, req = b.say("讀", [call(once, once.replace("read", "led_rule").replace("sw t1, GPIO_OUT_W1TC\n", "")), reply("好")], ["y"])
+    out, req = b.say("讀", [call(once, once.replace("read", "led_rule").replace("call pin_set\n", "")), reply("好")], ["y"])
     assert "GPIO_BUSY" in outputs(req[1])[0] and "led_rule ran once" in outputs(req[1])[1], req[1]
     assert "function led_rule: running" in b.say("/status")[0]
     b.say("! kill led_rule")

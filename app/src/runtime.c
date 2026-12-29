@@ -13,10 +13,8 @@
 LOG_MODULE_REGISTER(runtime, LOG_LEVEL_INF);
 
 #define NUM_SLOTS       (RUNTIME_MAX_FUNCS + 1) /* one spare for replacing */
-#define LOOP_STACK_SIZE 2048
+#define LOOP_STACK_SIZE 3072 /* the called firmware functions use it as well */
 #define LOOP_PRIORITY   K_PRIO_PREEMPT(1)
-
-typedef int32_t (*fn_t)(struct fn_ctx *ctx);
 
 struct entry {
     bool used;
@@ -75,7 +73,7 @@ static uint32_t gpio_busy(const struct entry *except)
 
 static void disable(struct entry *e)
 {
-    board_gpio_safe(e->gpio_used);
+    board_pins_off(e->gpio_used);
     e->gpio_used = 0; /* other functions may use the pins now */
     e->disabled = true;
     /* Not printk: that would make the loop wait for the serial port */
@@ -85,7 +83,6 @@ static void disable(struct entry *e)
 
 static void call(struct entry *e, int64_t now)
 {
-    fn_t fn = (fn_t)PORT_EXEC_ADDR(slots[e->slot]);
     int32_t ret;
 
     e->ctx.time_ms = (int32_t)now;
@@ -94,9 +91,8 @@ static void call(struct entry *e, int64_t now)
     }
 
     crash_enter(e - table);
-    ret = fn(&e->ctx);
+    ret = isa_call(PORT_EXEC_ADDR(slots[e->slot]), &e->ctx);
     crash_leave();
-    board_after_call();
 
     e->runs++;
     if (ret == 0) {
@@ -189,7 +185,7 @@ static struct entry *install(struct entry *replaced, const char *name, uint32_t 
 
     if (replaced != NULL) {
         slot_used[replaced->slot] = false;
-        board_gpio_safe(replaced->gpio_used & ~gpio_used);
+        board_pins_off(replaced->gpio_used & ~gpio_used);
     }
 
     memset(e, 0, sizeof(*e));
@@ -301,7 +297,7 @@ enum runtime_err runtime_remove(const char *name)
     k_mutex_lock(&table_lock, K_FOREVER);
     e = find(name);
     if (e != NULL) {
-        board_gpio_safe(e->gpio_used);
+        board_pins_off(e->gpio_used);
         slot_used[e->slot] = false;
         e->used = false;
         err = RUNTIME_OK;
@@ -311,7 +307,7 @@ enum runtime_err runtime_remove(const char *name)
     return err;
 }
 
-bool runtime_set_pin(uint8_t gpio, bool high, char owner[FASM_MAX_NAME + 1])
+bool runtime_set_pin(uint8_t gpio, bool on, char owner[FASM_MAX_NAME + 1])
 {
     bool ok = true;
 
@@ -323,7 +319,7 @@ bool runtime_set_pin(uint8_t gpio, bool high, char owner[FASM_MAX_NAME + 1])
         }
     }
     if (ok) {
-        board_gpio_write(gpio, high);
+        board_pin_set(gpio, on);
     }
     k_mutex_unlock(&table_lock);
     return ok;

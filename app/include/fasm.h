@@ -27,28 +27,21 @@ struct fasm_field {
     uint8_t perm;
 };
 
-enum fasm_reg_kind {
-    FASM_REG_OTHER = 0,
-    FASM_REG_GPIO_SET, /* written bits are GPIO numbers to be claimed and set */
-    FASM_REG_GPIO_CLEAR,
-    FASM_REG_GPIO_IN,
-};
-
-/* Hardware register, always accessed as 32 bits */
-struct fasm_reg {
+/* Function of the firmware: call <name>, with the arguments in the first argument registers */
+struct fasm_call {
     const char *name;
-    uint32_t addr;
-    uint32_t write_mask; /* writable bits; UINT32_MAX = any value */
-    uint8_t perm;
-    uint8_t kind; /* enum fasm_reg_kind */
+    const char *help;
+    uint8_t num_args;
+    uint8_t flags;
 };
+#define FASM_CALL_USES_PIN  0x1U /* drives the pin in the first argument, a constant */
+#define FASM_CALL_NO_RESULT 0x2U /* changes no register */
 
-/* Output pin */
+/* Output pin. Its name can be used as a number: li a0, led */
 struct fasm_pin {
     const char *name;
     const char *description;
     uint8_t gpio;
-    uint8_t safe_level; /* 0 or 1: off, output when no function uses the pin */
     bool confirm; /* the user must agree before it is switched on */
 };
 
@@ -56,8 +49,8 @@ struct fasm_pin {
 struct fasm_env {
     const struct fasm_field *fields;
     size_t num_fields;
-    const struct fasm_reg *regs;
-    size_t num_regs;
+    const struct fasm_call *calls;
+    size_t num_calls;
     const struct fasm_pin *pins;
     size_t num_pins;
     uint32_t gpio_busy; /* GPIOs used by other functions */
@@ -76,7 +69,7 @@ enum fasm_err {
     FASM_E_BACKWARD,
     FASM_E_NO_RET,
     FASM_E_UNINIT,
-    FASM_E_REG_MASK,
+    FASM_E_PIN,
     FASM_E_GPIO_BUSY,
     FASM_E_TOO_LARGE,
 };
@@ -127,7 +120,7 @@ struct fasm {
 enum fasm_err fasm_assemble(struct fasm *as, const struct fasm_env *env, const char *src,
     size_t len);
 
-/* Stable identifier for the protocol, e.g. "REG_MASK" */
+/* Stable identifier for the protocol, e.g. "PIN" */
 const char *fasm_err_name(enum fasm_err err);
 
 #endif

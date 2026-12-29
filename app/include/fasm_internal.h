@@ -31,14 +31,16 @@ bool fasm_token_is(struct fasm_token t, const char *s);
 bool fasm_number(struct fasm *as, int64_t *out); /* -2^31 to 2^32-1 */
 bool fasm_imm(struct fasm *as, int32_t min, int32_t max, int32_t *out);
 
-/* ctx.<field> or a hardware register: the only way to form an address. Checks the
- * permission and, for a store, the value in CPU register r.
+/* A number or the name of a pin */
+bool fasm_value(struct fasm *as, int64_t *out);
+
+/* ctx.<field>, the only memory. Checks the permission and returns the offset in ctx. */
+bool fasm_memory(struct fasm *as, bool store, int32_t *offset);
+
+/* Name of a firmware function. Checks its arguments, which are in the CPU registers from
+ * first_arg on; the result replaces the first one.
  */
-struct fasm_memory {
-    bool is_reg;
-    uint32_t addr; /* offset in ctx, or address of the hardware register */
-};
-bool fasm_memory(struct fasm *as, bool store, uint8_t r, struct fasm_memory *out);
+bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index);
 
 /* --- CPU registers, numbered 0-31 ---
  *

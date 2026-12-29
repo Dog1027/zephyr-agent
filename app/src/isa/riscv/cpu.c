@@ -1,6 +1,68 @@
 #include <zephyr/arch/cpu.h>
 
+#include "calls.h"
 #include "isa.h"
+
+/* Programs use these registers, see asm.c:
+ *   s2  ctx
+ *   s3  where to return to
+ *   s4  isa_service, called with the index of a function in a7
+ */
+int32_t isa_call(uintptr_t code, void *ctx)
+{
+    register int32_t result __asm__("a0");
+
+    __asm__ volatile("mv s2, %[ctx]\n"
+                     "la s3, 1f\n"
+                     "la s4, isa_service\n"
+                     "jr %[code]\n"
+                     "1:\n"
+                     : "=r"(result)
+                     : [code] "r"(code), [ctx] "r"(ctx)
+                     : "ra", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "a1", "a2", "a3", "a4", "a5",
+                     "a6", "a7", "s2", "s3", "s4", "memory");
+    return result;
+}
+
+/* For the program, a call only changes a0: easier to write than the usual convention, where
+ * most registers are lost.
+ */
+__asm__(".text\n"
+        ".align 2\n"
+        ".globl isa_service\n"
+        "isa_service:\n"
+        "addi sp, sp, -64\n"
+        "sw ra, 0(sp)\n"
+        "sw t0, 4(sp)\n"
+        "sw t1, 8(sp)\n"
+        "sw t2, 12(sp)\n"
+        "sw t3, 16(sp)\n"
+        "sw t4, 20(sp)\n"
+        "sw t5, 24(sp)\n"
+        "sw t6, 28(sp)\n"
+        "sw a1, 32(sp)\n"
+        "sw a2, 36(sp)\n"
+        "sw a3, 40(sp)\n"
+        "sw a4, 44(sp)\n"
+        "sw a5, 48(sp)\n"
+        "sw a6, 52(sp)\n"
+        "call calls_dispatch\n"
+        "lw ra, 0(sp)\n"
+        "lw t0, 4(sp)\n"
+        "lw t1, 8(sp)\n"
+        "lw t2, 12(sp)\n"
+        "lw t3, 16(sp)\n"
+        "lw t4, 20(sp)\n"
+        "lw t5, 24(sp)\n"
+        "lw t6, 28(sp)\n"
+        "lw a1, 32(sp)\n"
+        "lw a2, 36(sp)\n"
+        "lw a3, 40(sp)\n"
+        "lw a4, 44(sp)\n"
+        "lw a5, 48(sp)\n"
+        "lw a6, 52(sp)\n"
+        "addi sp, sp, 64\n"
+        "ret\n");
 
 void isa_sync_code(void)
 {

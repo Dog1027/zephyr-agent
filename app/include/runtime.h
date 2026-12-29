@@ -49,7 +49,7 @@ enum runtime_err runtime_run_once(const char *src, size_t len, struct fasm *as,
  */
 enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as);
 
-/* Stop a function and set its outputs to their safe level */
+/* Stop a function and switch its pins off */
 enum runtime_err runtime_remove(const char *name);
 
 /* Copies table entry i, 0 to RUNTIME_MAX_FUNCS - 1. False if it is empty. */
@@ -57,7 +57,7 @@ bool runtime_get(size_t i, struct runtime_info *info);
 bool runtime_find(const char *name, struct runtime_info *info);
 
 /* Sets a pin directly. If a function uses it, returns false and its name. */
-bool runtime_set_pin(uint8_t gpio, bool high, char owner[FASM_MAX_NAME + 1]);
+bool runtime_set_pin(uint8_t gpio, bool on, char owner[FASM_MAX_NAME + 1]);
 
 #ifdef CONFIG_APP_SELFTEST
 size_t runtime_slots_used(void);

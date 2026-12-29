@@ -1,0 +1,72 @@
+#include "calls.h"
+
+#include <zephyr/drivers/i2c.h>
+#include <zephyr/sys/util.h>
+
+#include "board.h"
+
+/* The assembler has checked the pin */
+static int32_t call_pin_set(const int32_t *a)
+{
+    board_pin_set((uint8_t)a[0], a[1] != 0);
+    return 0;
+}
+
+static int32_t call_pin_get(const int32_t *a)
+{
+    return board_pin_is_on((uint8_t)a[0]);
+}
+
+#if defined(CONFIG_I2C) && DT_NODE_HAS_STATUS(DT_ALIAS(agent_i2c), okay)
+
+static const struct device *const i2c = DEVICE_DT_GET(DT_ALIAS(agent_i2c));
+
+static int32_t call_i2c_read(const int32_t *a)
+{
+    uint8_t reg = (uint8_t)a[1], data[3];
+    int32_t value = 0;
+
+    if (a[2] < 1 || a[2] > (int32_t)sizeof(data)
+        || i2c_write_read(i2c, (uint16_t)a[0], &reg, 1, data, (size_t)a[2]) != 0) {
+        return -1;
+    }
+    for (int32_t i = 0; i < a[2]; i++) {
+        value = (value << 8) | data[i];
+    }
+    return value;
+}
+
+static int32_t call_i2c_write(const int32_t *a)
+{
+    uint8_t data[4] = { (uint8_t)a[1] };
+
+    if (a[3] < 0 || a[3] > (int32_t)sizeof(data) - 1) {
+        return -1;
+    }
+    for (int32_t i = 0; i < a[3]; i++) {
+        data[1 + i] = (uint8_t)(a[2] >> (8 * (a[3] - 1 - i)));
+    }
+    return i2c_write(i2c, data, (uint32_t)a[3] + 1, (uint16_t)a[0]) == 0 ? 0 : -1;
+}
+
+#endif
+
+#define CALL(_name, _args, _flags, _help)                                                         \
+    { .name = #_name, .num_args = (_args), .flags = (_flags), .help = (_help) },
+const struct fasm_call calls[NUM_CALLS] = { CALLS(CALL) };
+
+#define FUNCTION(_name, _args, _flags, _help) call_##_name,
+static int32_t (*const functions[NUM_CALLS])(const int32_t *a) = { CALLS(FUNCTION) };
+
+int32_t calls_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5,
+    int32_t a6, uint32_t index)
+{
+    const int32_t a[] = { a0, a1, a2, a3, a4, a5, a6 };
+    int32_t result = functions[index](a);
+
+    /* An I2C bus with a short circuit blocks each call for 500 ms. The program still ends,
+     * since it has no loops, so this is no reason to reset the chip.
+     */
+    board_watchdog_feed();
+    return (calls[index].flags & FASM_CALL_NO_RESULT) != 0 ? a0 : result;
+}

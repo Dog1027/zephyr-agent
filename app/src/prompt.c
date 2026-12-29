@@ -50,9 +50,7 @@ static void write_hardware(struct mj_out *out)
         mj_text(out, p->name);
         mj_text(out, ": ");
         mj_text(out, p->description);
-        snprintf(line, sizeof(line), ". GPIO%u, bit value 0x%x, on = GPIO_OUT_%s, off = GPIO_OUT_%s%s\n",
-            p->gpio, (unsigned int)BIT(p->gpio), p->safe_level ? "W1TC" : "W1TS",
-            p->safe_level ? "W1TS" : "W1TC",
+        snprintf(line, sizeof(line), ". GPIO%u%s\n", p->gpio,
             p->confirm ? ". The firmware asks the user before switching it on" : "");
         mj_text(out, line);
     }

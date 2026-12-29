@@ -12,19 +12,24 @@
 
 /* --- Pins --- */
 
-static void write_reg(uint32_t addr, uint32_t value)
+/* In the same order as pins[] */
+#define SPEC(node) GPIO_DT_SPEC_GET(node, gpios),
+static const struct gpio_dt_spec specs[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, SPEC) };
+
+static const struct gpio_dt_spec *find_spec(uint8_t gpio)
 {
-    *(volatile uint32_t *)(uintptr_t)addr = value;
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        if (specs[i].pin == gpio) {
+            return &specs[i];
+        }
+    }
+    return NULL;
 }
 
 int board_init(void)
 {
-#ifdef CONFIG_GPIO
-#define SPEC(node) GPIO_DT_SPEC_GET(node, gpios),
-    static const struct gpio_dt_spec specs[] = { DT_FOREACH_CHILD(AGENT_PINS, SPEC) };
-
-    for (size_t i = 0; i < ARRAY_SIZE(specs); i++) {
-        /* Input as well, so that GPIO_IN shows the real level */
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        /* Input as well, to read the real level */
         int ret = gpio_is_ready_dt(&specs[i])
             ? gpio_pin_configure_dt(&specs[i], GPIO_INPUT | GPIO_OUTPUT_INACTIVE)
             : -ENODEV;
@@ -33,36 +38,32 @@ int board_init(void)
             return ret;
         }
     }
-#endif
-    board_gpio_safe(UINT32_MAX);
     return 0;
 }
 
-uint32_t board_gpio_read(void)
+void board_pin_set(uint8_t gpio, bool on)
 {
-    return *(volatile uint32_t *)(uintptr_t)PORT_GPIO_IN;
-}
+    const struct gpio_dt_spec *spec = find_spec(gpio);
 
-void board_gpio_write(uint8_t gpio, bool high)
-{
-    write_reg(high ? PORT_GPIO_SET : PORT_GPIO_CLEAR, BIT(gpio));
-    board_after_call();
-}
-
-void board_gpio_safe(uint32_t mask)
-{
-    for (size_t i = 0; i < ARRAY_SIZE(pins); i++) {
-        if ((mask & BIT(pins[i].gpio)) != 0) {
-            board_gpio_write(pins[i].gpio, pins[i].safe_level != 0);
-        }
+    if (spec != NULL) {
+        gpio_pin_set_dt(spec, on);
     }
 }
 
-void board_after_call(void)
+bool board_pin_is_on(uint8_t gpio)
 {
-#ifdef PORT_AFTER_WRITE
-    PORT_AFTER_WRITE();
-#endif
+    const struct gpio_dt_spec *spec = find_spec(gpio);
+
+    return spec != NULL && gpio_pin_get_dt(spec) == 1;
+}
+
+void board_pins_off(uint32_t mask)
+{
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        if ((mask & BIT(specs[i].pin)) != 0) {
+            board_pin_set(specs[i].pin, false);
+        }
+    }
 }
 
 /* --- Temperature --- */
