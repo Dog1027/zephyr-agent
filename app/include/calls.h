@@ -1,7 +1,8 @@
-/* Functions of the firmware that programs can use: call <name>
+/* Functions of the firmware for programs, and for the shell command call: call <name>
  *
  * To add one, write call_<name>() in calls.c and add a line here; everything else, including
- * what the LLM is told, follows from that. It should not wait: all programs share one thread.
+ * what the LLM is told, follows from that. Arguments and result are numbers, -1 is an error. It
+ * should not wait: all programs share one thread.
  * The watchdog resets the chip if a single call takes about a second.
  */
 #ifndef CALLS_H
@@ -19,7 +20,11 @@
         "number, first byte highest, or -1 if the device does not answer")                        \
     X(i2c_write, 4, 0,                                                                            \
         "a0 = device address, a1 = register, a2 = value, a3 = number of bytes 0-3, highest "      \
-        "first; result: 0, or -1 if the device does not answer")
+        "first; result: 0, or -1 if the device does not answer. For a 16-bit command such as "    \
+        "0x2400: a1 = 0x24, a2 = 0x00, a3 = 1")                                                   \
+    X(i2c_direct_read, 3, 0,                                                                      \
+        "reads without a register, for example the answer to a command: a0 = device address, "    \
+        "a1 = number of bytes to skip, a2 = number of bytes after them 1-3; result as i2c_read")
 #else
 #define CALLS_I2C(X)
 #endif
@@ -28,7 +33,7 @@
 #define CALLS(X)                                                                                  \
     X(pin_set, 2, FASM_CALL_USES_PIN | FASM_CALL_NO_RESULT, "a0 = pin, a1 = 1 on or 0 off")       \
     X(pin_get, 1, 0, "a0 = pin; result: 1 on, 0 off")                                             \
-    X(notify, 1, FASM_CALL_NO_RESULT,                                                             \
+    X(notify, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                                             \
         "a0 = number, which is shown to the user at once, and to you with the next message. Call " \
         "it when something happens, not in every run")                                            \
     CALLS_I2C(X)

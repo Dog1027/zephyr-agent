@@ -17,6 +17,7 @@ enum runtime_err {
     RUNTIME_E_ASM, /* details in struct fasm */
     RUNTIME_E_FULL,
     RUNTIME_E_NOT_FOUND,
+    RUNTIME_E_NO_VALUE, /* a shared value that it reads */
 };
 
 struct runtime_info {
@@ -27,6 +28,8 @@ struct runtime_info {
     uint32_t fails;
     int32_t last_fail; /* N of the last "fail N", 0 if none */
     bool disabled;
+    bool waiting; /* not called, because a shared value has no value */
+    uint32_t vars_in; /* shared values that it reads, bits are indexes */
     int32_t s[FN_NUM_STATE];
 };
 
@@ -55,6 +58,19 @@ enum runtime_err runtime_remove(const char *name);
 /* Copies table entry i, 0 to RUNTIME_MAX_FUNCS - 1. False if it is empty. */
 bool runtime_get(size_t i, struct runtime_info *info);
 bool runtime_find(const char *name, struct runtime_info *info);
+
+/* A value that one function writes and others read: .out in assembly. Those that read it are only
+ * called while it has a value; without one, their pins are off.
+ */
+struct runtime_var {
+    char name[FASM_MAX_VAR + 1];
+    char writer[FASM_MAX_NAME + 1]; /* empty if it was removed or stopped */
+    bool valid;
+    int32_t value;
+};
+
+/* i < FASM_MAX_VARS. False if it is not used. */
+bool runtime_get_var(size_t i, struct runtime_var *var);
 
 /* Sets a pin directly. If a function uses it, returns false and its name. */
 bool runtime_set_pin(uint8_t gpio, bool on, char owner[FASM_MAX_NAME + 1]);

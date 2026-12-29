@@ -193,7 +193,7 @@ def test(b):
     # Notifications: shown at once, above the line that is being typed, and told to the LLM once
     out, req = b.say("tell me above 20 degrees", [call("notify temp -gt 20"), reply("fine")])
     assert outputs(req[1]) == ["ok: function temp_gt_20 is running every 1000 ms: it tells the user when temp > 20\nNot saved. If "
-                               "the user wants it to survive a restart, run: save temp_gt_20"], req[1]
+                               "the user asked for it to survive a restart, now call save temp_gt_20 yourself"], req[1]
     b.send("turn on")
     b.wait(r"\[notify\] temp_gt_20: 25\n> turn on")
     messages = b.say(" the LED", [reply("fine")])[1][0]["messages"]
@@ -297,15 +297,15 @@ def test(b):
     out, req = b.say("search", [call("i2c scan"), call(
         "i2c write 50 4 92 34 56\nsleep 0.1\ni2c read 50 4 3", "i2c write 0x50 0x05\ni2c direct_read 50 2\ni2c read 50 6"),
         reply("fine")])
-    assert outputs(req[1]) == ["1 device found: 50"], req[1]
+    assert outputs(req[1]) == ["1 device found: 0x50"], req[1]
     assert outputs(req[2]) == [
-        "ok: device 50, register 04: wrote 3 bytes: 92 34 56\nok: waited 100 ms\n92 34 56\ndecimal: 146 52 86",
-        "ok: device 50, register 05: sent without data\n34 56\ndecimal: 13398 if the high byte is first, "
+        "ok: device 0x50, register 0x04: wrote 3 bytes: 92 34 56\nok: waited 100 ms\n92 34 56\ndecimal: 146 52 86",
+        "ok: device 0x50, register 0x05: sent without data\n34 56\ndecimal: 13398 if the high byte is first, "
         "22068 if the low byte is first\n56\ndecimal: 86"], req[2]
     # It may not be ready yet, so the same command may be tried again
     absent = call("i2c read 51 0 1")
     out, req = b.say("read", [absent, absent, absent, reply("fine"), reply("fine")])
-    assert all(outputs(x)[0] == "error: device 51 does not answer" for x in req[1:4]), req[-1]
+    assert all(outputs(x)[0] == "error: device 0x51 does not answer" for x in req[1:4]), req[-1]
     cases = {"i2c read": "error: ", "i2c read a0 0": "error: 'a0' is not a 7-bit device address: a hexadecimal number from 0 to 7f",
              "i2c read 50 0 -1": "error: '-1' is not a number of bytes", "i2c read 50 0 0": "error: '0' is",
              "i2c read 50 0 21": "error: '21' is", "i2c direct_read 50 ffffffff": "error: 'ffffffff' is",
@@ -327,8 +327,66 @@ def test(b):
             "40 3": "01 2c ff\ndecimal: 1 44 255"}.items():
         assert b.say(f"! i2c read 50 {args}")[0].endswith("\n" + expected), (args, expected)
     assert "decimal" not in b.say("! i2c read 50 40 9")[0]
-    assert "ok: device 50, register 0040: wrote 1 byte: 07" in b.say("! i2c write 50 0040 7")[0]
+    assert "ok: device 0x50, register 0x0040: wrote 1 byte: 07" in b.say("! i2c write 50 0040 7")[0]
     yield "I2C"
+
+    # The same functions as in programs
+    b.say("/clear")
+    b.say("! i2c write 50 40 01 2c")
+    for c, e in {"i2c_read 0x50 0x40 2": "ok: i2c_read returned 300 (0x12c)", "i2c_read 80 64 1": "ok: i2c_read returned 1 (0x1)",
+                 "i2c_write 0x50 0x40 -2 2": "ok: i2c_write returned 0 (0x0)", "pin_get led": "ok: pin_get returned 0 (0x0)",
+                 "i2c_read 0x51 0 1": "error: i2c_read returned -1. a0 = device address",
+                 "i2c_read 0x50 0x40": "error: i2c_read needs 3 numbers", "i2c_read 0x50 40h 1": "error: '40h' is not a number",
+                 "pin_set led 1": "error: there is no function 'pin_set' to call, only:\npin_get - ", "notify 1": "error: there is no",
+                 }.items():
+        assert e in b.say(f"! call {c}")[0], (c, e)
+    assert "ff fe" in b.say("! i2c read 50 40 2")[0]
+    assert "led (GPIO8): off" in b.say("/status")[0]
+    yield "call"
+
+    # A shared value: a program reads the "sensor", a rule and a notification use it
+    sensor = (".func sensor\n.period 100\n.out humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall i2c_read\nbltz a0, bad\n"
+              "sw a0, ctx.humidity\nret\nbad:\nfail 1")
+    b.say("! i2c write 50 20 41")
+    out, req = b.say("fan", [call("man asm"), call("rule led on humidity -gt 70 off humidity -lt 60"),
+                             call(load(sensor) + "\nrule led on humidity -gt 70 off humidity -lt 60\nsleep 0.5\nstatus"),
+                             reply("fine")], ["y"])
+    assert "no input 'humidity', only time_ms temp. Others, for example" in outputs(req[2])[0], req[2]
+    out = outputs(req[3])[0]
+    assert "led on when humidity > 70" in out and "\nhumidity: 65 (from sensor)\n" in out and "led (GPIO8): off" in out, out
+    b.say("! i2c write 50 20 50")
+    b.say("! sleep 0.5")
+    out = b.say("/status")[0]
+    assert "humidity: 80 (from sensor)" in out and "led (GPIO8): on" in out, out
+    # What is saved together must be complete
+    assert "It needs humidity, but sensor is not saved: also run save sensor" in b.say("! save led_rule")[0]
+    b.say("! save sensor", user=["y"])
+    assert "It needs" not in b.say("! save led_rule")[0]
+    # Without the sensor, the LED must not stay on
+    b.say("! kill sensor")
+    b.say("! sleep 0.3")
+    out = b.say("/status")[0]
+    assert "led (GPIO8): off" in out and "humidity: no value, no function writes it" in out, out
+    assert "function led_rule: waiting for a shared value, pins off" in out, out
+    assert "has no value yet" in b.say("once", [call("man asm"), call("load <<EOF\n.func x\nlw t0, ctx.humidity\nsw t0, ctx.s0\nret\nEOF"),
+                                                reply("no"), reply("no")], ["y"])[0]
+    b.say("! kill led_rule")
+    assert "humidity" not in b.say("/status")[0]
+    # The same without writing a program
+    b.say("! i2c write 50 20 41")
+    assert "ok: function read_humidity is running every 1000 ms: input humidity, now 65" in b.say("! input humidity i2c_read 0x50 0x20 1")[0]
+    b.say("! rule led on humidity -gt 70 off humidity -lt 60")
+    b.say("! i2c write 50 20 50")
+    b.say("! sleep 1.3")
+    out = b.say("/status")[0]
+    assert "humidity: 80 (from read_humidity)" in out and "led (GPIO8): on" in out, out
+    for c, e in {"input x i2c_read 0x51 0x20 1": "error: i2c_read returned -1", "input x nope 1": "error: there is no function 'nope'",
+                 "input temp i2c_read 0x50 0x20 1": "DIRECTIVE: temp has a fixed meaning", "input a-b i2c_read 0x50 0 1": "error: line 1",
+                 "input " + "x" * 16 + " i2c_read 0x50 0 1": "is longer than 15", "input x pin_set led 1": "there is no function 'pin_set'"}.items():
+        assert e in b.say("! " + c)[0], (c, b.log[-400:])
+    b.say("! kill read_humidity")
+    b.say("! kill led_rule")
+    yield "shared values, input"
 
     start = time.time()
     assert "ok: waited 1500 ms" in b.say("! sleep 1.5")[0] and 1.4 < time.time() - start < 3

@@ -22,6 +22,9 @@ struct entry {
     char name[FASM_MAX_NAME + 1];
     uint32_t period_ms;
     uint32_t gpio_used;
+    uint32_t vars_in;
+    uint32_t vars_out;
+    bool waiting;
     uint32_t runs;
     uint32_t fails;
     int32_t last_fail;
@@ -34,6 +37,14 @@ static volatile uint32_t slots[NUM_SLOTS][FASM_MAX_WORDS] __aligned(16);
 static bool slot_used[NUM_SLOTS];
 static struct entry table[RUNTIME_MAX_FUNCS];
 static const struct entry *running;
+
+/* Shared values. A name stays as long as a function uses it, even without one that writes it. */
+static fasm_vars var_names;
+static int32_t var_values[FASM_MAX_VARS];
+static uint32_t vars_valid;
+
+/* In ctx before the first value. Not in the documentation, as nobody measures it. */
+#define NO_VALUE INT32_MIN
 
 /* Held by the loop during a whole round, so changes to the table and the slots
  * only happen between two rounds. Never held while assembling.
@@ -68,14 +79,72 @@ static uint32_t gpio_busy(const struct entry *except)
     return mask;
 }
 
+/* Shared values written by all functions except the given one */
+static uint32_t vars_busy(const struct entry *except)
+{
+    uint32_t mask = 0;
+
+    for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
+        if (table[i].used && &table[i] != except) {
+            mask |= table[i].vars_out;
+        }
+    }
+    return mask;
+}
+
+static void free_unused_vars(void)
+{
+    uint32_t used = 0;
+
+    for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
+        if (table[i].used) {
+            used |= table[i].vars_in | table[i].vars_out;
+        }
+    }
+    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
+        if ((used & BIT(i)) == 0) {
+            var_names[i][0] = '\0';
+        }
+    }
+}
+
 /* --- Loop thread --- */
 
 static void disable(struct entry *e)
 {
     board_pins_off(e->gpio_used);
     e->gpio_used = 0; /* other functions may use the pins now */
+    vars_valid &= ~e->vars_out;
+    e->vars_out = 0;
     e->disabled = true;
     events_add(EVENT_STOPPED, e->name, e->last_fail);
+}
+
+static void copy_vars(struct entry *e, bool before)
+{
+    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
+        if (before && ((e->vars_in | e->vars_out) & BIT(i)) != 0) {
+            e->ctx.var[i] = (vars_valid & BIT(i)) != 0 ? var_values[i] : NO_VALUE;
+        }
+        else if (!before && (e->vars_out & BIT(i)) != 0 && e->ctx.var[i] != NO_VALUE) {
+            var_values[i] = e->ctx.var[i];
+            vars_valid |= BIT(i);
+        }
+    }
+}
+
+/* Whether everything that it reads has a value. If not, its pins must not stay on because of an
+ * old one.
+ */
+static bool has_values(struct entry *e)
+{
+    bool missing = (e->vars_in & ~vars_valid) != 0;
+
+    if (missing && !e->waiting) {
+        board_pins_off(e->gpio_used);
+    }
+    e->waiting = missing;
+    return !missing;
 }
 
 static void call(struct entry *e, int64_t now)
@@ -86,6 +155,7 @@ static void call(struct entry *e, int64_t now)
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         inputs_get(i, &e->ctx.in[i]);
     }
+    copy_vars(e, true);
 
     crash_enter(e - table);
     running = e;
@@ -95,6 +165,7 @@ static void call(struct entry *e, int64_t now)
 
     e->runs++;
     if (ret == 0) {
+        copy_vars(e, false);
         e->fails_in_a_row = 0;
         return;
     }
@@ -110,7 +181,7 @@ static void run_round(int64_t now)
     for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
         struct entry *e = &table[i];
 
-        if (!e->used || e->disabled || now < e->next_due) {
+        if (!e->used || e->disabled || now < e->next_due || !has_values(e)) {
             continue;
         }
         call(e, now);
@@ -157,8 +228,7 @@ static struct entry *replaced_by(const struct fasm *as)
 /* With table_lock held. replaced is NULL for a new function. Returns NULL if the table is
  * full.
  */
-static struct entry *install(struct entry *replaced, const char *name, uint32_t period_ms,
-    uint32_t gpio_used, const uint32_t *code, size_t num_words)
+static struct entry *install(struct entry *replaced, const struct fasm *as)
 {
     struct entry *e = replaced;
     size_t slot = 0;
@@ -176,26 +246,32 @@ static struct entry *install(struct entry *replaced, const char *name, uint32_t 
     while (slot_used[slot]) {
         slot++;
     }
-    for (size_t i = 0; i < num_words; i++) {
-        slots[slot][i] = code[i];
+    for (size_t i = 0; i < as->num_words; i++) {
+        slots[slot][i] = as->code[i];
     }
     isa_sync_code();
     slot_used[slot] = true;
 
     if (replaced != NULL) {
         slot_used[replaced->slot] = false;
-        events_forget(name);
-        board_pins_off(replaced->gpio_used & ~gpio_used);
+        events_forget(as->name);
+        board_pins_off(replaced->gpio_used & ~as->gpio_used);
+        vars_valid &= ~replaced->vars_out;
     }
 
     memset(e, 0, sizeof(*e));
-    strncpy(e->name, name, sizeof(e->name) - 1);
+    strncpy(e->name, as->name, sizeof(e->name) - 1);
     e->slot = (uint8_t)slot;
-    e->period_ms = period_ms;
-    e->gpio_used = gpio_used;
+    e->period_ms = as->period_ms;
+    e->gpio_used = as->gpio_used;
+    e->vars_in = as->vars_in;
+    e->vars_out = as->vars_out;
+    memcpy(var_names, as->vars, sizeof(var_names));
+    vars_valid &= ~as->vars_out;
     e->next_due = k_uptime_get();
     crash_set_name(e - table, e->name);
     e->used = true;
+    free_unused_vars();
     return e;
 }
 
@@ -208,6 +284,8 @@ static void copy_info(const struct entry *e, struct runtime_info *info)
     info->fails = e->fails;
     info->last_fail = e->last_fail;
     info->disabled = e->disabled;
+    info->waiting = e->waiting && !e->disabled;
+    info->vars_in = e->vars_in;
     memcpy(info->s, e->ctx.s, sizeof(info->s));
 }
 
@@ -218,6 +296,7 @@ static enum runtime_err load(const char *src, size_t len, struct fasm *as, struc
     enum runtime_err err = RUNTIME_E_ASM;
 
     k_mutex_lock(&load_lock, K_FOREVER);
+    env.vars = &var_names; /* only changes with load_lock held */
 
     /* The name, and with it the function being replaced, is only known after
      * assembling. Pin conflicts are rare: check them afterwards and assemble
@@ -229,9 +308,12 @@ static enum runtime_err load(const char *src, size_t len, struct fasm *as, struc
         k_mutex_lock(&table_lock, K_FOREVER);
         old = replaced_by(as);
         env.gpio_busy = gpio_busy(old);
-        if ((as->gpio_used & env.gpio_busy) == 0) {
-            struct entry *e =
-                install(old, as->name, as->period_ms, as->gpio_used, as->code, as->num_words);
+        env.vars_busy = vars_busy(old);
+        if (result != NULL && (as->vars_in & ~vars_valid) != 0) {
+            err = RUNTIME_E_NO_VALUE;
+        }
+        else if ((as->gpio_used & env.gpio_busy) == 0 && (as->vars_out & env.vars_busy) == 0) {
+            struct entry *e = install(old, as);
 
             err = e != NULL ? RUNTIME_OK : RUNTIME_E_FULL;
             if (e != NULL && result != NULL) {
@@ -239,6 +321,7 @@ static enum runtime_err load(const char *src, size_t len, struct fasm *as, struc
                 copy_info(e, result);
                 slot_used[e->slot] = false;
                 e->used = false;
+                free_unused_vars();
             }
         }
         k_mutex_unlock(&table_lock);
@@ -269,6 +352,7 @@ enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as)
     const struct entry *old;
     size_t used = 0;
 
+    env.vars = &var_names;
     if (fasm_assemble(as, &env, src, len) != FASM_OK) {
         return RUNTIME_E_ASM;
     }
@@ -276,12 +360,13 @@ enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as)
     k_mutex_lock(&table_lock, K_FOREVER);
     old = replaced_by(as);
     env.gpio_busy = gpio_busy(old);
+    env.vars_busy = vars_busy(old);
     for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
         used += table[i].used;
     }
     k_mutex_unlock(&table_lock);
 
-    if ((as->gpio_used & env.gpio_busy) != 0) {
+    if ((as->gpio_used & env.gpio_busy) != 0 || (as->vars_out & env.vars_busy) != 0) {
         fasm_assemble(as, &env, src, len);
         return RUNTIME_E_ASM;
     }
@@ -300,7 +385,9 @@ enum runtime_err runtime_remove(const char *name)
         events_forget(e->name);
         board_pins_off(e->gpio_used);
         slot_used[e->slot] = false;
+        vars_valid &= ~e->vars_out;
         e->used = false;
+        free_unused_vars();
         err = RUNTIME_OK;
     }
     k_mutex_unlock(&table_lock);
@@ -347,6 +434,25 @@ bool runtime_get(size_t i, struct runtime_info *info)
     return used;
 }
 
+bool runtime_get_var(size_t i, struct runtime_var *var)
+{
+    bool used;
+
+    memset(var, 0, sizeof(*var));
+    k_mutex_lock(&table_lock, K_FOREVER);
+    used = var_names[i][0] != '\0';
+    memcpy(var->name, var_names[i], sizeof(var->name));
+    var->valid = (vars_valid & BIT(i)) != 0;
+    var->value = var_values[i];
+    for (size_t k = 0; k < ARRAY_SIZE(table); k++) {
+        if (table[k].used && (table[k].vars_out & BIT(i)) != 0) {
+            memcpy(var->writer, table[k].name, sizeof(var->writer));
+        }
+    }
+    k_mutex_unlock(&table_lock);
+    return used;
+}
+
 bool runtime_find(const char *name, struct runtime_info *info)
 {
     for (size_t i = 0; i < RUNTIME_MAX_FUNCS; i++) {
@@ -386,8 +492,16 @@ size_t runtime_slots_used(void)
 
 void runtime_inject(const char *name, const uint32_t *code, size_t num_words)
 {
+    static struct fasm as;
+
+    memset(&as, 0, sizeof(as));
+    strncpy(as.name, name, sizeof(as.name) - 1);
+    as.period_ms = FASM_PERIOD_STEP;
+    memcpy(as.code, code, num_words * sizeof(*code));
+    as.num_words = num_words;
     k_mutex_lock(&table_lock, K_FOREVER);
-    install(NULL, name, FASM_PERIOD_STEP, 0, code, num_words);
+    memcpy(as.vars, var_names, sizeof(as.vars));
+    install(NULL, &as);
     k_mutex_unlock(&table_lock);
 }
 

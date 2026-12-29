@@ -29,19 +29,37 @@ static int32_t call_notify(const int32_t *a)
 
 static const struct device *const i2c = DEVICE_DT_GET(BOARD_I2C);
 
+/* The first byte is the highest */
+static int32_t number(const uint8_t *data, int32_t n)
+{
+    int32_t value = 0;
+
+    for (int32_t i = 0; i < n; i++) {
+        value = (value << 8) | data[i];
+    }
+    return value;
+}
+
 static int32_t call_i2c_read(const int32_t *a)
 {
     uint8_t reg = (uint8_t)a[1], data[3];
-    int32_t value = 0;
 
     if (a[2] < 1 || a[2] > (int32_t)sizeof(data)
         || i2c_write_read(i2c, (uint16_t)a[0], &reg, 1, data, (size_t)a[2]) != 0) {
         return -1;
     }
-    for (int32_t i = 0; i < a[2]; i++) {
-        value = (value << 8) | data[i];
+    return number(data, a[2]);
+}
+
+static int32_t call_i2c_direct_read(const int32_t *a)
+{
+    uint8_t data[32];
+
+    if (a[2] < 1 || a[2] > 3 || a[1] < 0 || a[1] > (int32_t)sizeof(data) - a[2]
+        || i2c_read(i2c, data, (uint32_t)(a[1] + a[2]), (uint16_t)a[0]) != 0) {
+        return -1;
     }
-    return value;
+    return number(data + a[1], a[2]);
 }
 
 static int32_t call_i2c_write(const int32_t *a)

@@ -5,7 +5,7 @@
 #include "fasm.h"
 
 #define CTX_IN_SIZE 12 /* read-only part of ctx */
-#define CTX_SIZE    44
+#define CTX_SIZE    44 /* without the shared values */
 
 static const struct fasm_field test_fields[] = {
     { "time_ms", 0, FASM_R },
@@ -25,6 +25,7 @@ static const struct fasm_call test_calls[] = {
     { "pin_set", "", 2, FASM_CALL_USES_PIN | FASM_CALL_NO_RESULT },
     { "pin_get", "", 1, 0 },
     { "four", "", 4, 0 },
+    { "i2c_read", "", 3, 0 },
 };
 
 static const struct fasm_pin test_pins[] = {
@@ -32,6 +33,8 @@ static const struct fasm_pin test_pins[] = {
     { "led", "LED", 8, false },
     { "water_pump", "Pump", 5, false }, /* busy */
 };
+
+static const fasm_vars test_vars = { "humidity", "", "light" /* busy */ };
 
 static const struct fasm_env test_env = {
     .fields = test_fields,
@@ -41,6 +44,9 @@ static const struct fasm_env test_env = {
     .pins = test_pins,
     .num_pins = sizeof(test_pins) / sizeof(test_pins[0]),
     .gpio_busy = 1U << 5,
+    .vars = &test_vars,
+    .vars_busy = 1U << 2,
+    .vars_offset = CTX_SIZE,
 };
 
 #endif

@@ -141,6 +141,35 @@ static void test_calls(void)
     board_pin_set(LED, false);
 }
 
+static void test_shared_values(void)
+{
+    static const char reader[] = HEAD("reader", 10) "lw t0, ctx.level\nsw t0, ctx.s0\nli a0, led\nli a1, 1\n"
+                                 "call pin_set\nret\n";
+    static const char writer[] = HEAD("writer", 10) ".out level\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
+                                 "li t1, 3\nblt t0, t1, wait\nsw t0, ctx.level\nwait:\nli t1, 30\n"
+                                 "blt t0, t1, ok\nfail 1\nok:\nret\n";
+    struct runtime_var var;
+
+    check("a shared value needs a function that writes it", load(reader) == RUNTIME_E_ASM);
+    load(writer);
+    check("reading and writing functions", load(reader) == RUNTIME_OK);
+    k_msleep(150);
+    check("the value arrives", runtime_find("reader", &info) && !info.waiting && info.s[0] >= 3 && led_is_on());
+    check("only one function may write it",
+        rejected(HEAD("other", 10) ".out level\nret\n", FASM_E_VAR_BUSY, 3));
+    k_msleep(400); /* the writer fails and is stopped */
+    check("without a value, the reader waits with its pins off",
+        runtime_find("reader", &info) && info.waiting && info.s[0] < 30 && !led_is_on()
+            && runtime_get_var(0, &var) && !var.valid && var.writer[0] == '\0');
+    load(HEAD("writer2", 10) ".out level\nli t0, 77\nsw t0, ctx.level\nret\n");
+    k_msleep(100);
+    check("another function can take over", runtime_find("reader", &info) && !info.waiting && info.s[0] == 77);
+    runtime_remove("writer");
+    runtime_remove("writer2");
+    runtime_remove("reader");
+    check("unused names are free again", !runtime_get_var(0, &var));
+}
+
 static void test_reject(void)
 {
     uint32_t runs;
@@ -327,6 +356,7 @@ void selftest_run(const struct crash_info *crash)
         printk("\n===== Runtime self-test =====\n");
         test_once();
         test_calls();
+        test_shared_values();
         test_run();
         test_reject();
         test_replace();

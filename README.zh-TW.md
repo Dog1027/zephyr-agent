@@ -10,7 +10,7 @@
 > 超過 65 度開燈，低於 60 度關
   $ rule led on temp -gt 65 off temp -lt 60
   ok: function led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
-  Not saved. If the user wants it to survive a restart, run: save led_rule
+  Not saved. If the user asked for it to survive a restart, now call save led_rule yourself
 設定好了，超過 65 度開燈，低於 60 度關燈。
 ```
 
@@ -61,7 +61,7 @@ LLM 伺服器（相容 OpenAI API）
 
 1. 提示詞要求 LLM 在缺少必要資訊（例如關閉門檻）時先問，否則直接做。小型模型常會自己選一個數值。
 2. 現在要做的事：下指令，看結果，再決定下一個指令。
-3. 要持續執行的事：使用 `pin blink`、`rule` 或 `notify`，之後不需要 LLM 也會繼續執行。
+3. 要持續執行的事：使用 `pin blink`、`input`、`rule` 或 `notify`，之後不需要 LLM 也會繼續執行。
 4. 以上都做不到時，才寫組語並以 `load` 載入。
 
 我們信任 LLM 的意圖，但不假設它不會寫錯。所有檢查與詢問都由韌體負責，不依賴 LLM。
@@ -77,11 +77,13 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | `pin PIN on\|off` | 開關腳位一次 |
 | `pin PIN blink MS` | 閃爍 |
 | `rule PIN on INPUT -gt N off INPUT -lt N` | 依門檻開關腳位，方向可以相反 |
+| `input NAME FUNCTION NUMBER...` | 把感測器的數值變成 `rule` 與 `notify` 能用的輸入 |
 | `notify INPUT -gt N` | 輸入高於（`-gt`）或低於（`-lt`）門檻時通知使用者 |
 | `i2c scan` | 列出連接的裝置 |
 | `i2c read ADDR REG [COUNT]` | 最多讀 32 個位元組；8 個以內會附上十進位 |
 | `i2c write ADDR REG [BYTE...]` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
 | `i2c direct_read ADDR [COUNT]` | 不送暫存器，直接讀 |
+| `call NAME NUMBER...` | 呼叫一次韌體函式，和組語能用的相同 |
 | `sleep SECONDS` | 等待，例如等量測完成，最多 60 秒 |
 | `load <<EOF` … `EOF` | 執行組語程式，**一定會先問使用者** |
 | `save NAME` | 重開機後自動啟動規則或函式 |
@@ -89,11 +91,23 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | `remember [NAME TEXT]`、`forget NAME` | 長期記憶；只輸入 `remember` 會列出全部 |
 | `help`、`man asm` | 指令清單、組語手冊 |
 
-* `i2c` 指令的數字都是十六進位。
+* `i2c` 指令的數字都是十六進位。`call` 與 `input` 是十進位，十六進位要加 `0x`。
 * 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。`help` 與給 LLM 的說明由同一張表產生。
 * 同一支腳的新 `rule` 或 `blink` 會取代舊的。
 * devicetree 中標示 `confirm` 的腳位，每次用指令開啟或開始控制前都要使用者同意；關閉則不用。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
+
+### 感測器數值
+
+晶片溫度 `temp` 是固定的輸入，其他輸入用 `input` 加入，之後板子每秒讀取一次：
+
+```
+! input humidity i2c_read 0x50 0x20 1
+! rule led on humidity -gt 70 off humidity -lt 60
+```
+
+`status` 會顯示數值。感測器連續失敗 3 次，或 `read_humidity` 被移除時，使用 `humidity` 的函式都會暫停並關閉腳位。
+需要計算的數值要用[組語函式](docs/assembly.md)。
 
 ### 通知
 

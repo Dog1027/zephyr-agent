@@ -12,7 +12,10 @@ void command_print_manual(const struct shell *sh)
                     "now: for reading, calculating or trying something. To return a number, only store "
                     "it: sw t0, ctx.s0. You get s0-s7 as decimal numbers; there is no screen and "
                     "nothing to print or convert. For permanent behaviour, the second line is .period ms, a multiple of "
-                    "10: then it is called again and again, once per period. It must run to ret.");
+                    "10: then it is called again and again, once per period. It must run to ret. Only such a "
+                    "permanent program can provide a value to rule and notify, if the command input is not enough "
+                    "because the value must be calculated: add the line .out NAME after .period and store it with "
+                    "sw t0, ctx.NAME. Leave the limits to rule and notify. If reading fails, use fail.");
     shell_fprintf(sh, SHELL_NORMAL, "%s", isa_manual);
     for (size_t i = 0; i < NUM_CALLS; i++) {
         shell_print(sh, "call %s - %s", calls[i].name, calls[i].help);

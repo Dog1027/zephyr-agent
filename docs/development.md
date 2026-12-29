@@ -6,10 +6,10 @@
 
 | To add | Change |
 | --- | --- |
-| Input, for example a sensor value | A read function and a line in `INPUTS` in `inputs.h` |
+| Input that is always there | A read function and a line in `INPUTS` in `inputs.h` |
 | Command | A file in `app/src/commands/` and a line in `allowed[]`; see `commands/commands.h` |
 | Zephyr's own shell command | Its `CONFIG_` option and a line in `allowed[]` |
-| Function for assembly programs | `calls.c` and a line in `CALLS` in `calls.h` |
+| Function for programs, `call` and `input` | `calls.c` and a line in `CALLS` in `calls.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
 | Other CPU | A folder in `app/src/isa/` that implements `isa.h`, selected in `app/CMakeLists.txt` |
 

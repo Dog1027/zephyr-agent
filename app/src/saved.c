@@ -204,17 +204,35 @@ const char *saved_name(size_t i)
     return names[i][0] != '\0' ? names[i] : NULL;
 }
 
-static void restore(size_t len)
+static bool read_record(size_t i, size_t *len)
+{
+    ssize_t n;
+    char key[12];
+
+    snprintf(key, sizeof(key), "func/%u", (unsigned int)i);
+    n = settings_load_one(key, &record, sizeof(record)) - (ssize_t)offsetof(__typeof__(record), source);
+    record.name[FASM_MAX_NAME] = '\0';
+    *len = n > 0 ? (size_t)n : 0;
+    return n > 0;
+}
+
+static bool restore(size_t i, bool print_error)
 {
     struct fasm as;
-    enum runtime_err err = runtime_load(record.source, len, &as);
+    enum runtime_err err;
     struct kept *k;
-    size_t start;
+    size_t start, len;
 
+    if (!read_record(i, &len)) {
+        return false;
+    }
+    err = runtime_load(record.source, len, &as);
     if (err != RUNTIME_OK) {
-        printk("The saved function %s was not loaded: %s\n", record.name,
-            err == RUNTIME_E_FULL ? "too many functions" : as.err_msg);
-        return;
+        if (print_error) {
+            printk("The saved function %s was not loaded: %s\n", record.name,
+                err == RUNTIME_E_FULL ? "too many functions" : as.err_msg);
+        }
+        return false;
     }
     saved_keep(record.name, record.source, len, false);
     k = find_kept(record.name, &start);
@@ -222,27 +240,38 @@ static void restore(size_t len)
         k->saved = true;
     }
     printk("Started the saved function %s\n", record.name);
+    return true;
 }
 
 void saved_restore(bool skip)
 {
-    for (size_t i = 0; IS_ENABLED(CONFIG_SETTINGS) && i < ARRAY_SIZE(names); i++) {
-        ssize_t len;
-        char key[12];
+    uint32_t left = 0, before;
+    size_t len;
 
-        snprintf(key, sizeof(key), "func/%u", (unsigned int)i);
-        len = settings_load_one(key, &record, sizeof(record)) - (ssize_t)offsetof(__typeof__(record), source);
-        if (len <= 0) {
+    for (size_t i = 0; IS_ENABLED(CONFIG_SETTINGS) && i < ARRAY_SIZE(names); i++) {
+        if (!read_record(i, &len)) {
             continue;
         }
-        record.name[FASM_MAX_NAME] = '\0';
         memcpy(names[i], record.name, sizeof(names[i]));
         if (skip) {
             printk("The saved function %s was not started because of this. Restart the board to try it "
                    "again, or remove it with: ! kill %s\n", record.name, record.name);
+            continue;
         }
-        else {
-            restore((size_t)len);
+        left |= BIT(i);
+    }
+    /* One that reads a shared value can only be loaded after the one that writes it */
+    do {
+        before = left;
+        for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+            if ((left & BIT(i)) != 0 && restore(i, false)) {
+                left &= ~BIT(i);
+            }
+        }
+    } while (left != 0 && left != before);
+    for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+        if ((left & BIT(i)) != 0) {
+            restore(i, true);
         }
     }
 }

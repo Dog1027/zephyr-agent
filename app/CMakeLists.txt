@@ -53,6 +53,7 @@ target_sources(app PRIVATE
 
 # Commands of the LLM, see src/commands/commands.h
 target_sources(app PRIVATE
+  src/commands/call.c
   src/commands/func.c
   src/commands/help.c
   src/commands/i2c.c

@@ -58,7 +58,7 @@ static int failed(const struct shell *sh, int err, uint32_t address)
         shell_print(sh, "error: the I2C bus is blocked. SDA or SCL is always low: check the wiring");
     }
     else {
-        shell_print(sh, "error: device %02x does not answer", address);
+        shell_print(sh, "error: device 0x%02x does not answer", address);
     }
     return -EIO;
 }
@@ -85,7 +85,7 @@ static int cmd_scan(const struct shell *sh, size_t argc, char **argv)
     }
     shell_fprintf(sh, SHELL_NORMAL, "%u device%s found:", (unsigned int)n, n == 1 ? "" : "s");
     for (size_t i = 0; i < n; i++) {
-        shell_fprintf(sh, SHELL_NORMAL, " %02x", found[i]);
+        shell_fprintf(sh, SHELL_NORMAL, " 0x%02x", found[i]);
     }
     shell_print(sh, "");
     return 0;
@@ -192,7 +192,7 @@ static int cmd_write(const struct shell *sh, size_t argc, char **argv)
         return failed(sh, ret, address);
     }
     /* With the bytes, so that the LLM sees if it wrote something else than it wanted */
-    shell_fprintf(sh, SHELL_NORMAL, "ok: device %02x, register ", (unsigned int)address);
+    shell_fprintf(sh, SHELL_NORMAL, "ok: device 0x%02x, register 0x", (unsigned int)address);
     for (size_t i = 0; i < reg_len; i++) {
         shell_fprintf(sh, SHELL_NORMAL, "%02x", data[i]);
     }

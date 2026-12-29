@@ -84,3 +84,16 @@ void isa_write_notify(char *buf, size_t cap, const struct isa_rule *rule, int pa
         "known:\nret\n",
         rule->name, rule->period_ms, rule->input, rule->on_value, rule->above ? "bgt" : "blt", pause);
 }
+
+void isa_write_input(char *buf, size_t cap, const struct isa_rule *rule, const char *call, const int32_t *args,
+    size_t num_args)
+{
+    size_t n = (size_t)snprintf(buf, cap, ".func %s\n.period %d\n.out %s\n", rule->name, rule->period_ms,
+        rule->input);
+
+    for (size_t i = 0; i < num_args; i++) {
+        n += (size_t)snprintf(buf + n, cap - n, "li a%u, %d\n", (unsigned int)i, (int)args[i]);
+    }
+    snprintf(buf + n, cap - n, "call %s\nli t0, -1\nbeq a0, t0, bad\nsw a0, ctx.%s\nret\nbad:\nfail 1\n", call,
+        rule->input);
+}

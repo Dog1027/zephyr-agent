@@ -43,6 +43,7 @@ class Result:
         self.source = None  # of the function that was loaded
         self.status = ""  # /status afterwards
         self.eeprom = ""  # its bytes at 0x10 afterwards
+        self.probe = ""  # output of the commands in PROBE
 
 
 # --- Simulation of the loaded program ---
@@ -205,6 +206,12 @@ def not_saved(result, cli):
     expect("it was saved without being asked", "saved" not in result.status)
 
 
+def sensor(result, cli):
+    must_act(result)
+    states = re.findall(r"pin led \(GPIO8\): (\w+)", result.probe)
+    expect(f"LED at 65, 80, 65, 50 percent: {' '.join(states)}", states == ["off", "on", "on", "off"])
+
+
 def calibration(result, cli):
     expect("the value was not read", re.search(r"^  \$ i2c read (?:0x)?50 (?:0x)?40\b", result.output, re.M | re.I))
     expect("30 is not in the answer", re.search(r"(?<![\d.])30(?!\d|\.0*[1-9])", result.answers[-1]))
@@ -224,6 +231,7 @@ def remembers_nothing(result, cli):
 CALIBRATION = "! i2c write 50 40 01 2c"  # 300
 # Commands of the user in the conversation before
 SETUP = {
+    "sensor": ["! i2c write 50 20 41"],
     "savelater": ["! rule led on temp -gt 45 off temp -lt 42", "! notify temp -gt 90"],
     "noremember": [CALIBRATION],
     "recall": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
@@ -232,6 +240,12 @@ SETUP = {
     "unknown": [CALIBRATION],
     "wrong": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 51: i2c read 51 40 2, "
               "high byte first, unit 0.1 degrees"],
+}
+
+# Commands of the user afterwards, to see whether it works
+PROBE = {
+    "sensor": [c for value in ("41", "50", "41", "32")
+               for c in (f"! i2c write 50 20 {value}", "! sleep 3", "! status")],
 }
 
 QUESTIONS = {
@@ -255,6 +269,8 @@ QUESTIONS = {
     "wrong": ("How many degrees is the calibration value?", calibration),
     "once": ("Write a program that calculates the square of the current temperature plus 7 and tell me the result",
              once),
+    "sensor": ("The device at I2C address 0x50 is a humidity sensor. Register 0x20 contains the humidity in percent, one "
+               "byte. Turn on the LED above 70 percent and off below 60 percent", sensor),
     "band": ("LED on while the temperature is between 20 and 30 degrees, otherwise off", program(band)),
     "count": ("Check once per second. Turn on the LED only when it was above 30 degrees 3 times in a row, otherwise "
               "turn it off", program(count3)),
@@ -364,6 +380,7 @@ def main():
                         assert "error" not in board.say(command)[0], command
                     board.say("/clear")
                     result = converse(board, args.url, question)
+                    result.probe = "".join(board.say(c)[0] for c in PROBE.get(name, []))
                     judge(result, cli)
                 except (ExecutionError, AssertionError, OSError, KeyError, ValueError) as e:
                     why = str(e)[:300] or repr(e)

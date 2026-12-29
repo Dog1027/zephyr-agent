@@ -25,7 +25,7 @@ static const struct allowed {
 #ifdef BOARD_I2C
     { "i2c scan", "", "list the addresses of the connected I2C devices" },
     { "i2c read", "ADDR REG [COUNT]",
-        "read COUNT bytes from register REG on. In all i2c commands, all numbers are hexadecimal" },
+        "read COUNT bytes from register REG on. In all i2c commands, all numbers are hexadecimal, with or without 0x" },
     { "i2c write", "ADDR REG [BYTE...]",
         "write every BYTE to register REG on, there is no COUNT. For devices with 16-bit commands, REG is the command, for example 2400", true },
     { "i2c direct_read", "ADDR [COUNT]",
@@ -33,15 +33,20 @@ static const struct allowed {
 #endif
     { "sleep", "SECONDS", "wait, for example 0.5 until a measurement is finished" },
     { "pin", "PIN blink MS", "permanent: toggle the pin every MS", true },
+    { "input", "NAME FUNCTION NUMBER...", "permanent: provide the result of a function as the input NAME for rule and "
+        "notify, read every second, for example input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in call", true },
     { "rule", "PIN on INPUT -gt N off INPUT -lt N",
         "permanent: switch the pin at limits, for example rule led on temp -gt 70 off temp -lt 65, "
         "or the other way round", true },
     { "notify", "INPUT -gt N",
         "permanent: tell the user each time INPUT gets above N, or below N with -lt", true },
     { "load", "<<EOF", "run the assembly program in the next lines, up to EOF: once, or permanently if it has .period", true },
+    { "call", "NAME NUMBER...", "call a function of the firmware once, as programs can: to try it before you write "
+        "it into a program, for example call i2c_read 0x50 0x40 2. Numbers are decimal, or hexadecimal with 0x. "
+        "Functions: i2c_read DEVICE REGISTER BYTES, i2c_direct_read DEVICE SKIP BYTES, others see man asm", true },
     { "kill", "NAME", "stop and remove a rule or function, also if it is saved", true },
     { "save", "NAME", "start a rule or function again after every restart of the board. Without this it is lost then. "
-        "NAME is the one after \"ok: function\", for rule and blink PIN_rule", true },
+        "NAME is the one after \"ok: function\", for rule and blink PIN_rule, for input read_NAME", true },
     { "remember", "[NAME TEXT]", "only if the user asks: remember TEXT for later conversations, in one line. "
         "Replaces what has the same NAME. Without arguments: show everything", true },
     { "forget", "NAME", "the opposite of remember", true },

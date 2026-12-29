@@ -7,6 +7,7 @@
 #include "commands.h"
 #include "inputs.h"
 #include "isa.h"
+#include "runtime.h"
 
 #define PERIOD_MS        100
 #define NOTIFY_PERIOD_MS 1000 /* as often as the inputs are read */
@@ -37,6 +38,8 @@ static bool parse_limit(char **argv, struct limit *limit)
 
 static bool known_input(const struct shell *sh, const char *name)
 {
+    struct runtime_var var;
+
     if (strcmp(name, "time_ms") == 0) {
         return true;
     }
@@ -45,11 +48,21 @@ static bool known_input(const struct shell *sh, const char *name)
             return true;
         }
     }
+    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
+        if (runtime_get_var(i, &var) && strcmp(name, var.name) == 0) {
+            return true;
+        }
+    }
     shell_fprintf(sh, SHELL_NORMAL, "error: there is no input '%s', only time_ms", name);
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         shell_fprintf(sh, SHELL_NORMAL, " %s", inputs[i].name);
     }
-    shell_print(sh, "");
+    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
+        if (runtime_get_var(i, &var)) {
+            shell_fprintf(sh, SHELL_NORMAL, " %s", var.name);
+        }
+    }
+    shell_print(sh, ". Others, for example the value of a sensor, are provided with the command input, or by a program with .out");
     return false;
 }
 

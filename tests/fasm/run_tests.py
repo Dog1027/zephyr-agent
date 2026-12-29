@@ -43,6 +43,19 @@ REJECT = [
     ("lw t0, ctx.temp(a0)\nret", 3, "SYNTAX"),
     ("lw t0, ctx.temp+4\nret", 3, "SYNTAX"),
     ("li t0, 1\nsw t0, ctx.temp\nret", 4, "PERM"),
+    # shared values
+    ("lw t0, ctx.humidity\nsw t0, ctx.humidity\nret", 4, "NAME"),
+    ("li t0, 1\nsw t0, ctx.new\nret", 4, "NAME"),
+    (".out new\nli t0, 1\nsw t0, ctx.light\nret", 5, "NAME"),
+    (".out light\nret", 3, "VAR_BUSY"),
+    (".out temp\nret", 3, "DIRECTIVE"),
+    (".out s0\nret", 3, "DIRECTIVE"),
+    (".out\nret", 3, "DIRECTIVE"),
+    (".out a.b\nret", 3, "DIRECTIVE"),
+    (".out " + "x" * 16 + "\nret", 3, "DIRECTIVE"),
+    (".out a b\nret", 3, "SYNTAX"),
+    ("li t0, 1\n.out new\nret", 4, "DIRECTIVE"),
+    ("".join(f".out v{i}\n" for i in range(7)) + "ret", 9, "TOO_LARGE"),
     # jumps
     ("loop:\nj loop", 4, "BACKWARD"),
     ("ret\nback:\nli t0, 1\nbeq t0, t0, back\nret", 6, "BACKWARD"),
@@ -132,6 +145,7 @@ REJECT_WHOLE = [
     (".func 1f\n.period 10\nret", 1, "DIRECTIVE"),
     (".func a.b\n.period 10\nret", 1, "DIRECTIVE"),
     (".func " + "x" * 32 + "\n.period 10\nret", 1, "DIRECTIVE"),
+    (".func f\n.out new\nret", 0, "DIRECTIVE"),
     (".func f\n.period 15\nret", 2, "RANGE"),
     (".func f\n.period 0\nret", 2, "RANGE"),
     (".func f\n.period 3600010\nret", 2, "RANGE"),
@@ -332,6 +346,11 @@ SIMULATE = [
      ["0 off off 0 0", "0 off off 50 0", "0 off off 1010 0"]),
     # outputs are read back
     (LED_ON + "call pin_get\nsw a0, ctx.s0\nli a0, fan\ncall pin_get\nsw a0, ctx.s1\nret", ["x1"], ["0 on off 1 0"]),
+    # shared values: humidity is written by another function, new and v5 by this one
+    (".out new\n.out new\nlw t0, ctx.humidity\nsw t0, ctx.new\nlw t1, ctx.new\nsw t1, ctx.s0\nret",
+     ["humidity=65", "humidity=-1"], ["0 off off 65 0", "0 off off -1 0"]),
+    ("".join(f".out v{i}\n" for i in range(6)) + "li t0, 5\nsw t0, ctx.v5\nsw t0, ctx.v0\nlw t1, ctx.light\n"
+     "sw t1, ctx.s0\nlw t1, ctx.v5\nsw t1, ctx.s1\nret", ["light=3"], ["0 off off 3 5"]),
     # a failure ends the step
     (COUNT + "li t1, 3\nblt t0, t1, ok\nfail 42\nok: ret", ["x2", "x5"],
      ["0 off off 2 0", "42 off off 3 0"]),

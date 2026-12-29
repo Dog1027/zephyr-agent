@@ -20,6 +20,7 @@ struct fn_ctx {
     int32_t time_ms;
     int32_t in[NUM_INPUTS]; /* ctx.temp and so on, see inputs.h */
     int32_t s[FN_NUM_STATE]; /* kept between calls, cleared on load */
+    int32_t var[FASM_MAX_VARS]; /* shared values */
 };
 
 /* Output pins that functions may drive, from the agent-pins node of the devicetree */
@@ -37,7 +38,7 @@ extern const struct fasm_pin pins[NUM_PINS];
 /* By name, "GPIO8" or "8". NULL if there is none. */
 const struct fasm_pin *names_find_pin(const char *name);
 
-/* gpio_busy is left at 0; the runtime fills it in */
+/* The runtime fills in gpio_busy and the shared values */
 extern const struct fasm_env names_env;
 
 #endif

@@ -17,6 +17,10 @@ static void print_error(const struct shell *sh, enum runtime_err err, const char
         shell_print(sh, "error: all %d places are used, remove a function first", RUNTIME_MAX_FUNCS);
         return;
     }
+    if (err == RUNTIME_E_NO_VALUE) {
+        shell_print(sh, "error: a shared value that it reads has no value yet, see status");
+        return;
+    }
     if (as.err_line == 0) {
         shell_print(sh, "error: %s: %s", fasm_err_name(as.err), as.err_msg);
         return;
@@ -102,7 +106,7 @@ int command_load(const struct shell *sh, const char *source, size_t len, bool as
     shell_print(sh, "ok: function %s is running every %u ms%s", as.name, (unsigned int)as.period_ms,
         note);
     /* LLMs forget this part of a request once the function runs */
-    shell_print(sh, "%s. If the user wants it to survive a restart, run: save %s",
+    shell_print(sh, "%s. If the user asked for it to survive a restart, now call save %s yourself",
         saved_state(as.name) == SAVED_NO ? "Not saved" : "Only an older version is saved", as.name);
     return 0;
 }
@@ -218,6 +222,13 @@ static int cmd_save(const struct shell *sh, size_t argc, char **argv)
         }
     }
     shell_print(sh, "ok: %s is saved, it starts again after every restart", info.name);
+    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
+        struct runtime_var var;
+
+        if ((info.vars_in & BIT(i)) != 0 && runtime_get_var(i, &var) && saved_state(var.writer) == SAVED_NO) {
+            shell_print(sh, "It needs %s, but %s is not saved: also run save %s", var.name, var.writer, var.writer);
+        }
+    }
     return 0;
 }
 

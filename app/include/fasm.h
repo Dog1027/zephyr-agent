@@ -14,6 +14,8 @@
 #define FASM_MAX_WORDS   128 /* 512 bytes, one RAM slot */
 #define FASM_MAX_LABELS  32
 #define FASM_MAX_NAME    31
+#define FASM_MAX_VARS    8
+#define FASM_MAX_VAR     15 /* length of the name */
 #define FASM_PERIOD_STEP 10 /* ms */
 #define FASM_PERIOD_MAX  3600000
 
@@ -36,6 +38,7 @@ struct fasm_call {
 };
 #define FASM_CALL_USES_PIN  0x1U /* drives the pin in the first argument, a constant */
 #define FASM_CALL_NO_RESULT 0x2U /* changes no register */
+#define FASM_CALL_PROGRAM_ONLY 0x4U /* makes no sense in the shell */
 
 /* Output pin. Its name can be used as a number: li a0, led */
 struct fasm_pin {
@@ -44,6 +47,11 @@ struct fasm_pin {
     uint8_t gpio;
     bool confirm; /* the user must agree before it is switched on */
 };
+
+/* Values shared by all functions: one writes ctx.<name> after .out <name>, the others read it. An
+ * empty name is not used.
+ */
+typedef char fasm_vars[FASM_MAX_VARS][FASM_MAX_VAR + 1];
 
 /* The name tables are the whitelist: nothing else can be addressed. */
 struct fasm_env {
@@ -54,6 +62,9 @@ struct fasm_env {
     const struct fasm_pin *pins;
     size_t num_pins;
     uint32_t gpio_busy; /* GPIOs used by other functions */
+    const fasm_vars *vars; /* optional */
+    uint32_t vars_busy; /* bits are indexes: written by other functions */
+    uint16_t vars_offset; /* in ctx, one field per variable */
 };
 
 enum fasm_err {
@@ -71,6 +82,7 @@ enum fasm_err {
     FASM_E_UNINIT,
     FASM_E_PIN,
     FASM_E_GPIO_BUSY,
+    FASM_E_VAR_BUSY,
     FASM_E_TOO_LARGE,
 };
 
@@ -80,6 +92,9 @@ struct fasm {
     char name[FASM_MAX_NAME + 1];
     uint32_t period_ms; /* 0 without .period: to be run once */
     uint32_t gpio_used;
+    fasm_vars vars; /* those of the environment and the new ones */
+    uint32_t vars_in; /* read, bits are indexes */
+    uint32_t vars_out; /* written */
     uint32_t code[FASM_MAX_WORDS];
     size_t num_words;
 

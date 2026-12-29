@@ -9,7 +9,7 @@
 
 #include "fasm.h"
 
-#define FSIM_CTX_WORDS 16
+#define FSIM_CTX_WORDS 24
 
 struct fsim {
     uint32_t ctx[FSIM_CTX_WORDS];

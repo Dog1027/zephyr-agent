@@ -12,7 +12,7 @@ serial terminal and an LLM server.
 > turn on the LED when it gets above 65 degrees, off below 60
   $ rule led on temp -gt 65 off temp -lt 60
   ok: function led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
-  Not saved. If the user wants it to survive a restart, run: save led_rule
+  Not saved. If the user asked for it to survive a restart, now call save led_rule yourself
 Done. The LED switches on above 65 °C and off below 60 °C.
 ```
 
@@ -65,7 +65,7 @@ LLM server (OpenAI-compatible)
 1. The LLM is told to ask if something necessary is missing, such as a switch-off threshold, and otherwise to
    start at once. Small models often choose a value themselves instead.
 2. For things to do now, it runs commands, looks at each result and decides on the next one.
-3. For permanent behaviour, it uses `pin blink`, `rule` or `notify`. These go on without the LLM.
+3. For permanent behaviour, it uses `pin blink`, `input`, `rule` or `notify`. These go on without the LLM.
 4. Only if that is not enough, it writes assembly and runs `load`.
 
 The LLM is trusted to mean well, but not to make no mistakes. All checks and questions to the user are in
@@ -83,11 +83,13 @@ and U-Boot, because LLMs know them.
 | `pin PIN on\|off` | Switch a pin once |
 | `pin PIN blink MS` | Blink |
 | `rule PIN on INPUT -gt N off INPUT -lt N` | Switch a pin at limits, also the other way round |
+| `input NAME FUNCTION NUMBER...` | Provide a sensor value as an input for `rule` and `notify` |
 | `notify INPUT -gt N` | Tell the user when an input gets above (`-gt`) or below (`-lt`) a limit |
 | `i2c scan` | List the connected devices |
 | `i2c read ADDR REG [COUNT]` | Read up to 32 bytes; up to 8 are also shown as decimal numbers |
 | `i2c write ADDR REG [BYTE...]` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
 | `i2c direct_read ADDR [COUNT]` | Read without sending a register first |
+| `call NAME NUMBER...` | Call a firmware function once, as programs can |
 | `sleep SECONDS` | Wait up to 60 s, for example for a measurement |
 | `load <<EOF` … `EOF` | Run an assembly program. **Always asks the user first** |
 | `save NAME` | Start a rule or function again after every restart |
@@ -95,7 +97,7 @@ and U-Boot, because LLMs know them.
 | `remember [NAME TEXT]`, `forget NAME` | Long-term memory; `remember` alone lists it |
 | `help`, `man asm` | List of commands, assembly manual |
 
-* All numbers in `i2c` commands are hexadecimal.
+* All numbers in `i2c` commands are hexadecimal. In `call` and `input`, they are decimal, or hexadecimal with `0x`.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. The help and the
   description for the LLM come from the same table.
 * A new `rule` or `blink` for a pin replaces the old one.
@@ -103,6 +105,18 @@ and U-Boot, because LLMs know them.
   starts to control them. Switching off needs none.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
+
+### Sensor values
+
+The chip temperature `temp` is always an input. `input` adds others. The board then reads the value every second:
+
+```
+! input humidity i2c_read 0x50 0x20 1
+! rule led on humidity -gt 70 off humidity -lt 60
+```
+
+`status` shows the value. If the sensor fails 3 times in a row or `read_humidity` is removed, everything that uses
+`humidity` waits with its pins off. Values that must be calculated need an [assembly function](docs/assembly.md).
 
 ### Notifications
 

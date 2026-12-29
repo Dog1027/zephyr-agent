@@ -25,6 +25,11 @@ static uint32_t *field(const char *name)
             return &sim.ctx[test_env.fields[i].offset / 4];
         }
     }
+    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
+        if (strcmp(as.vars[i], name) == 0) {
+            return &sim.ctx[test_env.vars_offset / 4 + i];
+        }
+    }
     fprintf(stderr, "unknown field %s\n", name);
     exit(1);
 }

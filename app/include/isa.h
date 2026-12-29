@@ -62,6 +62,9 @@ void isa_write_blink(char *buf, size_t cap, const struct isa_rule *rule);
  * pause periods
  */
 void isa_write_notify(char *buf, size_t cap, const struct isa_rule *rule, int pause);
+/* Calls a function of calls.h with num_args numbers and provides the result as the shared value */
+void isa_write_input(char *buf, size_t cap, const struct isa_rule *rule, const char *call, const int32_t *args,
+    size_t num_args);
 
 /* --- CPU: cpu.c, not in the host tests --- */
 
