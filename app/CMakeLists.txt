@@ -30,6 +30,7 @@ target_sources(app PRIVATE
 target_sources(app PRIVATE
   src/agent.c
   src/board.c
+  src/boot_list.c
   src/calls.c
   src/chat_config.c
   src/console.c
@@ -45,19 +46,20 @@ target_sources(app PRIVATE
   src/main.c
   src/memory_store.c
   src/names.c
+  src/programs.c
   src/prompt.c
   src/runtime.c
-  src/saved.c
   src/shell.c
 )
 
 # Commands of the LLM, see src/commands/commands.h
 target_sources(app PRIVATE
-  src/commands/call.c
-  src/commands/func.c
+  src/commands/boot.c
   src/commands/help.c
   src/commands/i2c.c
+  src/commands/job.c
   src/commands/pin.c
+  src/commands/program.c
   src/commands/remember.c
   src/commands/rule.c
   src/commands/sleep.c

@@ -507,25 +507,9 @@ static bool directive(struct fasm *as, struct fasm_token t)
         return FASM_FAIL(as, FASM_E_DIRECTIVE, ".func must come first");
     }
 
-    if (fasm_token_is(t, ".period")) {
-        int32_t ms;
-
-        if (as->has_period) {
-            return FASM_FAIL(as, FASM_E_DIRECTIVE, ".period is given twice");
-        }
-        if (as->num_words > 0 || as->num_labels > 0) {
-            return FASM_FAIL(as, FASM_E_DIRECTIVE, ".period must come directly after .func");
-        }
-        if (!fasm_imm(as, FASM_PERIOD_STEP, FASM_PERIOD_MAX, &ms)) {
-            return false;
-        }
-        if (ms % FASM_PERIOD_STEP != 0) {
-            return FASM_FAIL(as, FASM_E_RANGE, "period must be a multiple of %d ms",
-                FASM_PERIOD_STEP);
-        }
-        as->period_ms = (uint32_t)ms;
-        as->has_period = true;
-        return true;
+    if (fasm_token_is(t, ".period")) { /* a thing that LLMs like to write */
+        return FASM_FAIL(as, FASM_E_DIRECTIVE, "a program has no period, that is given when it is started: start %s MS",
+            as->name);
     }
 
     if (fasm_token_is(t, ".out")) {
@@ -582,9 +566,6 @@ static bool finish(struct fasm *as)
             return fasm_fail_at(as, as->labels[i].line, FASM_E_LABEL,
                 "label '" FASM_TOKEN_FMT "' is not defined", FASM_TOKEN_ARG(t));
         }
-    }
-    if (as->vars_out != 0 && !as->has_period) {
-        return fasm_fail_at(as, 0, FASM_E_DIRECTIVE, ".out is only for programs with .period. To return a number once, remove .out and use ctx.s0");
     }
     if (!as->terminated) {
         return FASM_FAIL(as, FASM_E_NO_RET, "the last instruction must be ret, fail or j");

@@ -21,7 +21,7 @@ static PORT_RETAINED struct {
     uint32_t fault;
     uint32_t pc;
     uint32_t cause;
-    char names[RUNTIME_MAX_FUNCS][FASM_MAX_NAME + 1];
+    char names[RUNTIME_ENTRIES][FASM_MAX_NAME + 1];
 } record;
 
 static bool was_reset_by(uint32_t expected)
@@ -50,7 +50,7 @@ void crash_boot(struct crash_info *info)
             info->kind = CRASH_HANG;
         }
         if (info->kind != CRASH_NONE && record.running >= 1
-            && record.running <= RUNTIME_MAX_FUNCS) {
+            && record.running <= RUNTIME_ENTRIES) {
             memcpy(info->name, record.names[record.running - 1], sizeof(info->name) - 1);
         }
     }

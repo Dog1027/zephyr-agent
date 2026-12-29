@@ -7,6 +7,7 @@
 
 #include "agent.h"
 #include "board.h"
+#include "boot_list.h"
 #include "chat_config.h"
 #include "chat_wifi.h"
 #include "console.h"
@@ -15,8 +16,8 @@
 #include "inputs.h"
 #include "memory_store.h"
 #include "menu.h"
+#include "programs.h"
 #include "runtime.h"
-#include "saved.h"
 #include "selftest.h"
 
 int main(void)
@@ -49,6 +50,8 @@ int main(void)
 
     ret = chat_config_load();
     memory_load();
+    programs_restore();
+    boot_list_load();
     if (IS_ENABLED(CONFIG_WIFI)) {
         chat_wifi_init();
         chat_wifi_connect();
@@ -72,7 +75,12 @@ int main(void)
     /* Not again what may have caused the restart, or it would never end. By now the inputs are
      * read as well.
      */
-    saved_restore(crash.kind == CRASH_BROWNOUT || crash.name[0] != '\0');
+    if (crash.kind != CRASH_BROWNOUT && crash.name[0] == '\0') {
+        boot_list_run();
+    }
+    else if (boot_list()[0] != '\0') {
+        printk("The commands for boot were not run because of this, see ! boot. Restart the board to run them\n");
+    }
 
     while (true) {
         if (console_read_line("> ", line, sizeof(line), false) <= 0) {

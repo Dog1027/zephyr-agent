@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "..", "..", "app")
 SOURCES = ["fasm.c", "fsim.c", "isa/riscv/asm.c", "isa/riscv/sim.c"]
-HEAD = ".func f\n.period 10\n"  # the code under test starts at line 3
+HEAD = ".func f\n\n"  # the code under test starts at line 3
 REGS = [f"a{i}" for i in range(7)] + [f"t{i}" for i in range(7)]
 FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
 PINS = {"fan": 10, "led": 8}
@@ -67,7 +67,7 @@ REJECT = [
     ("\n".join(f"l{i}:" for i in range(33)) + "\nret", 35, "LABEL"),
     # end of the program
     ("li t0, 1", 3, "NO_RET"),
-    ("", 2, "NO_RET"),
+    ("", 1, "NO_RET"),  # the empty line is not sent
     ("j end\nend:", 4, "NO_RET"),
     ("li t0, 1\nbeq t0, t0, end\nend: ret\nli t0, 1", 6, "NO_RET"),
     # read before write
@@ -131,6 +131,7 @@ REJECT = [
     # directives
     (".func g\nret", 3, "DIRECTIVE"),
     (".period 20\nret", 3, "DIRECTIVE"),
+    (".nope\nret", 3, "DIRECTIVE"),
     (".word 0x73\nret", 3, "DIRECTIVE"),
     (".test ctx.temp=1 -> led=on\nret", 3, "DIRECTIVE"),
 ]
@@ -139,21 +140,14 @@ REJECT = [
 REJECT_WHOLE = [
     ("", 0, "DIRECTIVE"),
     ("ret", 1, "DIRECTIVE"),
-    (".func f\nli t0, 1\n.period 10\nret", 3, "DIRECTIVE"),
-    (".func f\na:\n.period 10\nret", 3, "DIRECTIVE"),
-    (".period 10\n.func f\nret", 1, "DIRECTIVE"),
-    (".func 1f\n.period 10\nret", 1, "DIRECTIVE"),
-    (".func a.b\n.period 10\nret", 1, "DIRECTIVE"),
-    (".func " + "x" * 32 + "\n.period 10\nret", 1, "DIRECTIVE"),
-    (".func f\n.out new\nret", 0, "DIRECTIVE"),
-    (".func f\n.period 15\nret", 2, "RANGE"),
-    (".func f\n.period 0\nret", 2, "RANGE"),
-    (".func f\n.period 3600010\nret", 2, "RANGE"),
+    (".out x\n.func f\nret", 1, "DIRECTIVE"),
+    (".func 1f\nret", 1, "DIRECTIVE"),
+    (".func a.b\nret", 1, "DIRECTIVE"),
+    (".func " + "x" * 32 + "\nret", 1, "DIRECTIVE"),
 ]
 
 THRESHOLD = """\
 .func   fan                     # on above 60, off below 55
-.period 100
 
         lw   t0, ctx.temp
         li   t1, 60
@@ -184,7 +178,7 @@ def assemble(cli, programs):
 
 def words(line):
     assert line.startswith("OK "), line
-    return [int(w, 16) for w in line.split("|")[0].split()[4:]]
+    return [int(w, 16) for w in line.split("|")[0].split()[3:]]
 
 
 def to_gnu(line):
@@ -311,10 +305,10 @@ def test_accept(cli):
         HEAD + "li t0, 1\n" * 126 + "ret",
         HEAD + "li a0, led\nli a1, 1\ncall pin_set\ncall pin_set\nli a0, 10\ncall pin_set\nret",
     ])
-    assert fan.startswith("OK fan 100 0x400 "), fan
+    assert fan.startswith("OK fan 0x400 "), fan
     assert crlf == fan, crlf
     assert len(words(limit)) == 128, limit
-    assert const.startswith("OK f 10 0x500 "), const
+    assert const.startswith("OK f 0x500 "), const
     # The examples in the documentation
     examples = []
     for name in ("README.md", "README.zh-TW.md", "docs/assembly.md"):
@@ -341,7 +335,7 @@ SIMULATE = [
     (LED_ON + LED_OFF + "ret", ["x1"], ["0 off off 0 0"]),
     (LED_OFF + LED_ON + "ret", ["x1"], ["0 on off 0 0"]),
     (LED_ON + "li a0, fan\ncall pin_set\nli a1, 0\ncall pin_set\nret", ["x1"], ["0 on off 0 0"]),
-    # time advances by one period per call, and can be set
+    # time advances by 10 ms per call, and can be set
     ("lw t0, ctx.time_ms\nsw t0, ctx.s0\nret", ["x1", "x5", "time_ms=1000 x2"],
      ["0 off off 0 0", "0 off off 50 0", "0 off off 1010 0"]),
     # outputs are read back

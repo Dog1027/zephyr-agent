@@ -90,7 +90,6 @@ enum fasm_err {
 struct fasm {
     /* Valid when fasm_assemble() returns FASM_OK */
     char name[FASM_MAX_NAME + 1];
-    uint32_t period_ms; /* 0 without .period: to be run once */
     uint32_t gpio_used;
     fasm_vars vars; /* those of the environment and the new ones */
     uint32_t vars_in; /* read, bits are indexes */
@@ -126,7 +125,6 @@ struct fasm {
     uint32_t known; /* registers holding a known constant */
     uint32_t value[32];
     bool terminated;
-    bool has_period;
 };
 
 /* Parse, check and assemble. The caller must not run code[] unless this

@@ -14,6 +14,7 @@
 #include "inputs.h"
 
 #define FN_NUM_STATE 8
+#define FN_NO_VALUE  INT32_MIN /* of a shared value in ctx before the first one */
 
 /* Passed to every function; each function has its own copy */
 struct fn_ctx {

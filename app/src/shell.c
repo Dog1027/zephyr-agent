@@ -40,13 +40,20 @@ static const struct allowed {
         "or the other way round", true },
     { "notify", "INPUT -gt N",
         "permanent: tell the user each time INPUT gets above N, or below N with -lt", true },
-    { "load", "<<EOF", "run the assembly program in the next lines, up to EOF: once, or permanently if it has .period", true },
-    { "call", "NAME NUMBER...", "call a function of the firmware once, as programs can: to try it before you write "
-        "it into a program, for example call i2c_read 0x50 0x40 2. Numbers are decimal, or hexadecimal with 0x. "
-        "Functions: i2c_read DEVICE REGISTER BYTES, i2c_direct_read DEVICE SKIP BYTES, others see man asm", true },
-    { "kill", "NAME", "stop and remove a rule or function, also if it is saved", true },
-    { "save", "NAME", "start a rule or function again after every restart of the board. Without this it is lost then. "
-        "NAME is the one after \"ok: function\", for rule and blink PIN_rule, for input read_NAME", true },
+    { "stop", "NAME", "stop what was started by blink, rule, notify, input or start. NAME is the one before \"is running\"",
+        true },
+    { "call", "NAME [NUMBER...]", "run a program or a function of the firmware once, for example call i2c_read 0x50 0x40 "
+        "2. Numbers are decimal, or hexadecimal with 0x. Functions: i2c_read DEVICE REGISTER BYTES, i2c_direct_read "
+        "DEVICE SKIP BYTES, others see man asm", true },
+    { "load", "<<EOF", "load the assembly program in the next lines, up to EOF. It does not run before call or start", true },
+    { "start", "NAME MS", "permanent: run a loaded program every MS milliseconds", true },
+    { "save", "NAME", "only if the user asks: keep a loaded program over a restart of the board. It does not start it", true },
+    { "rm", "NAME", "delete a loaded program", true },
+    { "boot add", "NAME", "only if the user asks for something to go on after a restart of the board: start what is "
+        "running as NAME again at every boot, for example boot add led_rule. Start it first. Instead of NAME, a command "
+        "that does something once, such as pin led on", true },
+    { "boot rm", "LINE", "remove a line from what runs at boot", true },
+    { "boot", "", "show what runs at boot" },
     { "remember", "[NAME TEXT]", "only if the user asks: remember TEXT for later conversations, in one line. "
         "Replaces what has the same NAME. Without arguments: show everything", true },
     { "forget", "NAME", "the opposite of remember", true },
@@ -222,6 +229,7 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
         *comment = '\0';
     }
     command_input = (struct command_input){
+        .line = line,
         .body = start + n,
         .len = len - (size_t)(start + n - cmd),
         .knows_manual = knows_manual,

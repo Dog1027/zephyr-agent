@@ -1,4 +1,4 @@
-/* Loads checked functions into RAM and calls them once or periodically */
+/* Runs checked programs from RAM: once, or again and again as a job */
 #ifndef RUNTIME_H
 #define RUNTIME_H
 
@@ -9,8 +9,9 @@
 #include "names.h"
 #include "fasm.h"
 
-#define RUNTIME_MAX_FUNCS 8
-#define RUNTIME_MAX_FAILS 3 /* consecutive failures before a function is disabled */
+#define RUNTIME_MAX_JOBS  8
+#define RUNTIME_ENTRIES   (RUNTIME_MAX_JOBS + 1) /* the last one is for runtime_call() */
+#define RUNTIME_MAX_FAILS 3 /* consecutive failures before a job is stopped */
 
 enum runtime_err {
     RUNTIME_OK = 0,
@@ -31,31 +32,31 @@ struct runtime_info {
     bool waiting; /* not called, because a shared value has no value */
     uint32_t vars_in; /* shared values that it reads, bits are indexes */
     int32_t s[FN_NUM_STATE];
+    int32_t var[FASM_MAX_VARS]; /* shared values */
 };
 
 /* Starts the loop thread and the watchdog */
 int runtime_init(void);
 
-/* Check, assemble and register a function, replacing one with the same name.
- * Running functions are not affected if this fails. as is working memory.
+/* Checks and assembles a program, and runs it every period_ms: a multiple of FASM_PERIOD_STEP. It
+ * replaces the job with the same name. Running jobs are not affected if this fails. as is working
+ * memory.
  */
-enum runtime_err runtime_load(const char *src, size_t len, struct fasm *as);
+enum runtime_err runtime_start(const char *src, size_t len, uint32_t period_ms, struct fasm *as);
 
-/* The same for a function without .period: calls it once, right now, and forgets it. Its pins
- * stay as it left them. result->s and last_fail are the result.
+/* Runs it once, right now, starting with args in ctx.s. Its pins stay as it left them, and nobody
+ * else gets its shared values: they are in result, like ctx.s and last_fail.
  */
-enum runtime_err runtime_run_once(const char *src, size_t len, struct fasm *as,
+enum runtime_err runtime_call(const char *src, size_t len, const int32_t args[FN_NUM_STATE], struct fasm *as,
     struct runtime_info *result);
 
-/* Check and assemble without loading, including conflicts with the pins of other
- * functions. Returns RUNTIME_OK, RUNTIME_E_ASM or RUNTIME_E_FULL.
- */
+/* Only checks and assembles it. That a pin or a shared value belongs to a job is no error here. */
 enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as);
 
-/* Stop a function and switch its pins off */
-enum runtime_err runtime_remove(const char *name);
+/* Stops a job and switches its pins off */
+enum runtime_err runtime_stop(const char *name);
 
-/* Copies table entry i, 0 to RUNTIME_MAX_FUNCS - 1. False if it is empty. */
+/* Copies table entry i, 0 to RUNTIME_MAX_JOBS - 1. False if it is empty. */
 bool runtime_get(size_t i, struct runtime_info *info);
 bool runtime_find(const char *name, struct runtime_info *info);
 

@@ -3,14 +3,13 @@
 [English](README.md)
 
 在序列埠用一般的話告訴微控制器你想做什麼。板子透過 Wi-Fi 詢問 LLM，LLM 則使用**板子上**的小型 shell
-做事：開關腳位、操作 I2C 裝置、設定規則。指令做不到時，LLM 才寫組語函式，由板子自己檢查、組譯，並在 RAM 中執行。
+做事：開關腳位、操作 I2C 裝置、設定規則。指令做不到時，LLM 才寫組語程式，由板子自己檢查、組譯，並在 RAM 中執行。
 不需要重新燒錄或外部編譯器；電腦上只需要序列埠終端機與 LLM 伺服器。
 
 ```
 > 超過 65 度開燈，低於 60 度關
   $ rule led on temp -gt 65 off temp -lt 60
-  ok: function led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
-  Not saved. If the user asked for it to survive a restart, now call save led_rule yourself
+  ok: led_rule is running every 100 ms: led on when temp > 65, off when temp < 60
 設定好了，超過 65 度開燈，低於 60 度關燈。
 ```
 
@@ -42,7 +41,7 @@
 | 輸入 | 作用 |
 | --- | --- |
 | `/wifi`、`/server`、`/models`、`/model` | 設定連線 |
-| `/status` | 連線、溫度、腳位與函式 |
+| `/status` | 連線、溫度、腳位、執行中的項目 |
 | `/clear` | 清除對話 |
 | `/debug on`、`raw`、`off` | 顯示 LLM 的輸入輸出 |
 | `! 指令` | 自己執行下列指令（`load` 除外），斷線時也能用 |
@@ -54,7 +53,7 @@
 ```
 序列埠終端機
    │ USB：只有聊天文字
-板子：聊天、shell、白名單、組譯器、函式迴圈
+板子：聊天、shell、白名單、組譯器、程式迴圈
    │ Wi-Fi：HTTP
 LLM 伺服器（相容 OpenAI API）
 ```
@@ -62,7 +61,7 @@ LLM 伺服器（相容 OpenAI API）
 1. 提示詞要求 LLM 在缺少必要資訊（例如關閉門檻）時先問，否則直接做。小型模型常會自己選一個數值。
 2. 現在要做的事：下指令，看結果，再決定下一個指令。
 3. 要持續執行的事：使用 `pin blink`、`input`、`rule` 或 `notify`，之後不需要 LLM 也會繼續執行。
-4. 以上都做不到時，才寫組語並以 `load` 載入。
+4. 以上都做不到時，才寫組語程式：先 `load`，再用 `call` 或 `start` 執行。
 
 我們信任 LLM 的意圖，但不假設它不會寫錯。所有檢查與詢問都由韌體負責，不依賴 LLM。
 只寫在回答文字中的指令不會執行；回答後若板子沒有任何變更，韌體也會標示出來。
@@ -73,7 +72,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 
 | 指令 | 用途 |
 | --- | --- |
-| `status` | 輸入、腳位與函式 |
+| `status` | 輸入、腳位、程式與執行中的項目 |
 | `pin PIN on\|off` | 開關腳位一次 |
 | `pin PIN blink MS` | 閃爍 |
 | `rule PIN on INPUT -gt N off INPUT -lt N` | 依門檻開關腳位，方向可以相反 |
@@ -83,11 +82,13 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | `i2c read ADDR REG [COUNT]` | 最多讀 32 個位元組；8 個以內會附上十進位 |
 | `i2c write ADDR REG [BYTE...]` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
 | `i2c direct_read ADDR [COUNT]` | 不送暫存器，直接讀 |
-| `call NAME NUMBER...` | 呼叫一次韌體函式，和組語能用的相同 |
 | `sleep SECONDS` | 等待，例如等量測完成，最多 60 秒 |
-| `load <<EOF` … `EOF` | 執行組語程式，**一定會先問使用者** |
-| `save NAME` | 重開機後自動啟動規則或函式 |
-| `kill NAME` | 移除規則或函式，包含已保存的 |
+| `stop NAME` | 停止執行中的規則、閃爍、通知、輸入或程式 |
+| `load <<EOF` … `EOF` | 載入組語程式，但不執行。**一定會先問使用者** |
+| `call NAME [NUMBER...]` | 執行一次程式，或韌體函式 |
+| `start NAME MS` | 每隔 MS 毫秒執行程式，必須是 10 的倍數 |
+| `save NAME`、`rm NAME` | 重開機後保留程式、刪除程式 |
+| `boot`、`boot add NAME`、`boot rm LINE` | 每次開機時啟動的項目 |
 | `remember [NAME TEXT]`、`forget NAME` | 長期記憶；只輸入 `remember` 會列出全部 |
 | `help`、`man asm` | 指令清單、組語手冊 |
 
@@ -106,24 +107,27 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 ! rule led on humidity -gt 70 off humidity -lt 60
 ```
 
-`status` 會顯示數值。感測器連續失敗 3 次，或 `read_humidity` 被移除時，使用 `humidity` 的函式都會暫停並關閉腳位。
-需要計算的數值要用[組語函式](docs/assembly.md)。
+`status` 會顯示數值。感測器連續失敗 3 次，或 `read_humidity` 被停止時，使用 `humidity` 的項目都會暫停並關閉腳位。
+需要計算的數值要用[組語程式](docs/assembly.md)。
 
 ### 通知
 
-`notify` 指令、組語的 `call notify`，以及因錯誤而停用的函式都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
+`notify` 指令、組語的 `call notify`，以及因錯誤而停用的程式都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
 通知**不會**自動觸發 LLM。
 
-### 保存函式
+### 重開機之後
 
-重開機後，只有保存過的規則與函式會自動啟動。可以自己保存，或叫 LLM 保留：
+預設不會自動啟動任何東西。想要保留時，先讓它執行，再加入開機清單，或叫 LLM 加入；LLM 不會主動加：
 
 ```
-! save led_rule
+! rule led on temp -gt 65 off temp -lt 60
+! boot add led_rule
 ```
 
-LLM 寫的函式，以及使用 `confirm` 腳位的函式，保存時要使用者同意，因為開機時不會再問。
-若上次是因為函式當機、卡死，或電壓不足而重開機，這次就全部不啟動，並顯示原因。最多保存 8 個。
+之後每次開機，板子都會依清單順序執行同一條指令。只做一次的指令也能加入，例如 `boot add pin led on`。
+程式還需要用 `save` 保存。平常執行時需要同意的項目，加入時也要同意，因為開機時不會再問。
+
+若上次是因為程式當機、卡死，或電壓不足而重開機，這次就不執行清單，並顯示原因。
 
 ### 長期記憶
 
@@ -156,13 +160,13 @@ agent-pins {
 
 **I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
 
-## 組語函式
+## 組語程式
 
-指令不夠用時，LLM 會寫這樣的函式。板子會先顯示內容並詢問，同意後才執行。
+指令不夠用時，LLM 會寫這樣的程式。板子會先顯示內容並詢問，同意後才載入。之後 `call too_hot` 執行一次，
+`start too_hot 100` 則每 100 ms 執行一次。
 
 ```asm
 .func   too_hot                 # 高於 60 度時開燈
-.period 100                     # ms。沒有這行就只執行一次
         lw   t0, ctx.temp
         li   t1, 60
         li   a0, led
@@ -172,19 +176,19 @@ agent-pins {
 ```
 
 板子只接受不會越界的程式：只能用已知的名稱、不能往回跳、最多 128 條指令。但它**無法判斷邏輯是否正確**，
-危險的硬體請另外加上硬體保護。最多同時執行 8 個函式（包含規則）。一直失敗的函式會被停用；當機或卡死時會重開機。
+危險的硬體請另外加上硬體保護。最多同時執行 8 個程式（包含規則）。一直失敗的程式會被停用；當機或卡死時會重開機。
 
-格式、檢查與執行方式見 [Assembly functions](docs/assembly.md)（英文）。
+格式、檢查與執行方式見 [Assembly programs](docs/assembly.md)（英文）。
 
 ## 限制
 
 * **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
   要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
-* **重開機後，沒有保存的規則與函式會消失。** LLM 或 Wi-Fi 斷線時，它們仍會繼續執行。
+* **重開機後，只有開機清單中的項目會執行。** LLM 或 Wi-Fi 斷線時，執行中的項目仍會繼續。
 * I2C 只以模擬的 EEPROM 測試過，還沒接過真的感測器。
-* 尚未完成：Flash 中的函式庫、由通知觸發 LLM、逐字顯示回答。
+* 尚未完成：不寫組語就能表達「持續 10 秒」或「早上 7 點」這類條件、由通知觸發 LLM、逐字顯示回答。
 
 ## 更多說明（英文）
 
-* [Assembly functions](docs/assembly.md)：組語函式
+* [Assembly programs](docs/assembly.md)：組語程式
 * [Development](docs/development.md)：加入輸入、指令與板子，評估 LLM，執行測試

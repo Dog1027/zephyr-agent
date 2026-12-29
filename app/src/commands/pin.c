@@ -38,20 +38,18 @@ bool command_confirm_pins(const struct shell *sh, uint32_t mask)
     return true;
 }
 
-static int blink(const struct shell *sh, const struct fasm_pin *pin, const char *ms)
+static int blink(const struct shell *sh, const struct fasm_pin *pin, const char *time)
 {
     struct isa_rule rule = command_rule(pin);
     char source[256], note[MAX_PIN_NAME + 12];
-    char *end;
+    uint32_t ms;
 
-    rule.period_ms = (int)strtol(ms, &end, 10);
-    if (end == ms || (*end != '\0' && strcmp(end, "ms") != 0)) {
-        shell_print(sh, "error: '%s' must be a number of milliseconds", ms);
+    if (!command_parse_ms(sh, time, &ms)) {
         return -EINVAL;
     }
     isa_write_blink(source, sizeof(source), &rule);
     snprintf(note, sizeof(note), ": %s toggles", pin->name);
-    return command_load(sh, source, strlen(source), false, note);
+    return command_start(sh, source, strlen(source), ms, note);
 }
 
 static int cmd_pin(const struct shell *sh, size_t argc, char **argv)
@@ -74,7 +72,7 @@ static int cmd_pin(const struct shell *sh, size_t argc, char **argv)
         return -ECANCELED;
     }
     if (!runtime_set_pin(pin->gpio, on, owner)) {
-        shell_print(sh, "error: the pin is used by function %s. If the user wants that, stop it first: kill %s",
+        shell_print(sh, "error: the pin is used by %s. If the user wants that, stop it first: stop %s",
             owner, owner);
         return -EBUSY;
     }

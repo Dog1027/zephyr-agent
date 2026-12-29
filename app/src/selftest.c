@@ -34,11 +34,11 @@ static PORT_RETAINED struct {
 static struct fasm as;
 static struct runtime_info info;
 
-#define HEAD(name, period) ".func " name "\n.period " #period "\n"
+#define HEAD(name) ".func " name "\n\n" /* the code starts at line 3 */
 
 /* Counts calls in s0, LED on when odd */
-#define TOGGLE(period)                                                                            \
-    HEAD("toggle", period)                                                                        \
+#define TOGGLE                                                                                    \
+    HEAD("toggle")                                                                        \
     "lw t0, ctx.s0\n"                                                                             \
     "addi t0, t0, 1\n"                                                                            \
     "sw t0, ctx.s0\n"                                                                             \
@@ -48,7 +48,7 @@ static struct runtime_info info;
     "call pin_set\n"                                                                              \
     "ret\n"
 
-#define COUNTER(name) HEAD(name, 10) "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
+#define COUNTER(name) HEAD(name) "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
 
 static void check(const char *name, bool ok)
 {
@@ -61,14 +61,19 @@ static void check(const char *name, bool ok)
     }
 }
 
-static enum runtime_err load(const char *src)
+static enum runtime_err start(const char *src, uint32_t period_ms)
 {
-    enum runtime_err err = runtime_load(src, strlen(src), &as);
+    enum runtime_err err = runtime_start(src, strlen(src), period_ms, &as);
 
     if (err == RUNTIME_E_ASM) {
         printk("  line %u %s: %s\n", as.err_line, fasm_err_name(as.err), as.err_msg);
     }
     return err;
+}
+
+static enum runtime_err load(const char *src)
+{
+    return start(src, 10);
 }
 
 static bool rejected(const char *src, enum fasm_err err, unsigned int line)
@@ -85,9 +90,10 @@ static void test_once(void)
 {
     static const char src[] = ".func once\nlw t0, ctx.s0\naddi t0, t0, 5\nsw t0, ctx.s0\nli a0, led\n"
                               "li a1, 1\ncall pin_set\nret\n";
-    enum runtime_err err = runtime_run_once(src, strlen(src), &as, &info);
+    static const int32_t args[FN_NUM_STATE] = { 7 };
+    enum runtime_err err = runtime_call(src, strlen(src), args, &as, &info);
 
-    check("run once", err == RUNTIME_OK && info.runs == 1 && info.s[0] == 5 && led_is_on());
+    check("run once", err == RUNTIME_OK && info.runs == 1 && info.s[0] == 12 && led_is_on());
     check("nothing of it stays", runtime_slots_used() == 0 && !runtime_find("once", &info));
     board_pin_set(LED, false);
 }
@@ -99,7 +105,7 @@ static void test_run(void)
     bool last;
 
     check("LED is off at first", !led_is_on());
-    check("load", load(TOGGLE(100)) == RUNTIME_OK);
+    check("load", start(TOGGLE, 100) == RUNTIME_OK);
 
     last = led_is_on();
     end = k_uptime_get() + 1000;
@@ -123,6 +129,7 @@ static void test_calls(void)
         "t4", "t5", "t6" };
     static char src[1024];
     int n = snprintf(src, sizeof(src), ".func calls\n");
+    static const int32_t no_args[FN_NUM_STATE];
     enum runtime_err err;
 
     for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
@@ -135,7 +142,7 @@ static void test_calls(void)
         n += snprintf(src + n, sizeof(src) - n, "add a0, a0, %s\n", regs[i]);
     }
     snprintf(src + n, sizeof(src) - n, "sw a0, ctx.s0\nlw a0, ctx.temp\nsw a0, ctx.s4\nret\n");
-    err = runtime_run_once(src, strlen(src), &as, &info);
+    err = runtime_call(src, strlen(src), no_args, &as, &info);
     check("calls keep all registers but a0", err == RUNTIME_OK && info.s[0] == (1 << ARRAY_SIZE(regs)) - 1);
     check("calls return results", info.s[1] == 0 && info.s[2] == 1 && info.s[3] == LED);
     board_pin_set(LED, false);
@@ -143,9 +150,9 @@ static void test_calls(void)
 
 static void test_shared_values(void)
 {
-    static const char reader[] = HEAD("reader", 10) "lw t0, ctx.level\nsw t0, ctx.s0\nli a0, led\nli a1, 1\n"
+    static const char reader[] = HEAD("reader") "lw t0, ctx.level\nsw t0, ctx.s0\nli a0, led\nli a1, 1\n"
                                  "call pin_set\nret\n";
-    static const char writer[] = HEAD("writer", 10) ".out level\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
+    static const char writer[] = HEAD("writer") ".out level\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
                                  "li t1, 3\nblt t0, t1, wait\nsw t0, ctx.level\nwait:\nli t1, 30\n"
                                  "blt t0, t1, ok\nfail 1\nok:\nret\n";
     struct runtime_var var;
@@ -156,17 +163,17 @@ static void test_shared_values(void)
     k_msleep(150);
     check("the value arrives", runtime_find("reader", &info) && !info.waiting && info.s[0] >= 3 && led_is_on());
     check("only one function may write it",
-        rejected(HEAD("other", 10) ".out level\nret\n", FASM_E_VAR_BUSY, 3));
+        rejected(HEAD("other") ".out level\nret\n", FASM_E_VAR_BUSY, 3));
     k_msleep(400); /* the writer fails and is stopped */
     check("without a value, the reader waits with its pins off",
         runtime_find("reader", &info) && info.waiting && info.s[0] < 30 && !led_is_on()
             && runtime_get_var(0, &var) && !var.valid && var.writer[0] == '\0');
-    load(HEAD("writer2", 10) ".out level\nli t0, 77\nsw t0, ctx.level\nret\n");
+    load(HEAD("writer2") ".out level\nli t0, 77\nsw t0, ctx.level\nret\n");
     k_msleep(100);
     check("another function can take over", runtime_find("reader", &info) && !info.waiting && info.s[0] == 77);
-    runtime_remove("writer");
-    runtime_remove("writer2");
-    runtime_remove("reader");
+    runtime_stop("writer");
+    runtime_stop("writer2");
+    runtime_stop("reader");
     check("unused names are free again", !runtime_get_var(0, &var));
 }
 
@@ -177,13 +184,13 @@ static void test_reject(void)
     runtime_find("toggle", &info);
     runs = info.runs;
     check("pin of another function is rejected",
-        rejected(HEAD("other", 10) "li a0, led\nli a1, 1\ncall pin_set\nret\n", FASM_E_GPIO_BUSY,
+        rejected(HEAD("other") "li a0, led\nli a1, 1\ncall pin_set\nret\n", FASM_E_GPIO_BUSY,
             5));
     check("other pins are rejected",
-        rejected(HEAD("other", 10) "li a0, 10\nli a1, 1\ncall pin_set\nret\n", FASM_E_PIN,
+        rejected(HEAD("other") "li a0, 10\nli a1, 1\ncall pin_set\nret\n", FASM_E_PIN,
             5));
     check("a bad new version is rejected",
-        rejected(HEAD("toggle", 10) "again:\nj again\n", FASM_E_BACKWARD, 4));
+        rejected(HEAD("toggle") "again:\nj again\n", FASM_E_BACKWARD, 4));
     k_msleep(300);
     check("the old version keeps running",
         runtime_find("toggle", &info) && info.runs > runs && info.period_ms == 100);
@@ -194,12 +201,12 @@ static void test_replace(void)
     bool ok = true;
     char src[128];
 
-    check("replace", load(TOGGLE(20)) == RUNTIME_OK && runtime_find("toggle", &info)
+    check("replace", start(TOGGLE, 20) == RUNTIME_OK && runtime_find("toggle", &info)
             && info.period_ms == 20 && info.runs < 5 && runtime_slots_used() == 1);
 
     /* Every version stores its own number, so a stale one would be noticed */
     for (int i = 1; ok && i <= 1000; i++) {
-        snprintf(src, sizeof(src), HEAD("number", 10) "li t0, %d\nsw t0, ctx.s0\nret\n", i * 4097);
+        snprintf(src, sizeof(src), HEAD("number") "li t0, %d\nsw t0, ctx.s0\nret\n", i * 4097);
         ok = load(src) == RUNTIME_OK;
         for (int wait = 0; ok && wait < 100; wait++) {
             if (runtime_find("number", &info) && info.runs > 0) {
@@ -217,8 +224,8 @@ static void test_replace(void)
     }
     check("1000 replacements each run the new code", ok);
     check("no slots are lost", runtime_slots_used() == 2);
-    check("remove", runtime_remove("number") == RUNTIME_OK && !runtime_find("number", &info)
-            && runtime_remove("number") == RUNTIME_E_NOT_FOUND);
+    check("remove", runtime_stop("number") == RUNTIME_OK && !runtime_find("number", &info)
+            && runtime_stop("number") == RUNTIME_E_NOT_FOUND);
 }
 
 /* The simulator used to judge programs of LLMs must calculate exactly like the CPU */
@@ -236,7 +243,7 @@ static void test_simulator(void)
     for (size_t i = 0; ok && i < ARRAY_SIZE(values) * ARRAY_SIZE(values); i++) {
         uint32_t a = values[i / ARRAY_SIZE(values)];
         uint32_t b = values[i % ARRAY_SIZE(values)];
-        int n = snprintf(src, sizeof(src), HEAD("sim", 10) "li t0, 0x%x\nli t1, 0x%x\nli t2, 0\n"
+        int n = snprintf(src, sizeof(src), HEAD("sim") "li t0, 0x%x\nli t1, 0x%x\nli t2, 0\n"
                                                            "li t3, 31\n", a, b);
 
         /* t2 = t2 * 31 + result, stored on the way to locate a difference */
@@ -276,7 +283,7 @@ static void test_simulator(void)
             }
         }
     }
-    runtime_remove("sim");
+    runtime_stop("sim");
     check("simulator calculates like the CPU (144 value pairs)", ok);
 }
 
@@ -285,11 +292,11 @@ static void test_fail(void)
     uint32_t runs;
 
     /* Takes over the LED, switches it on and then fails */
-    runtime_remove("toggle");
+    runtime_stop("toggle");
     check("remove switches the pin off", !led_is_on());
     load(COUNTER("counter"));
-    check("load failing function", load(HEAD("bad", 20) "li a0, led\nli a1, 1\ncall pin_set\n"
-                                                        "fail 42\n") == RUNTIME_OK);
+    check("load failing function", start(HEAD("bad") "li a0, led\nli a1, 1\ncall pin_set\n"
+                                                        "fail 42\n", 20) == RUNTIME_OK);
     k_msleep(15);
     check("failing function switched the LED on", led_is_on());
     k_msleep(200);
@@ -300,17 +307,18 @@ static void test_fail(void)
     runs = info.runs;
     k_msleep(100);
     check("other functions keep running", runtime_find("counter", &info) && info.runs > runs);
-    check("its pin can be used again", load(TOGGLE(100)) == RUNTIME_OK);
+    check("its pin can be used again", start(TOGGLE, 100) == RUNTIME_OK);
 
-    runtime_remove("bad");
-    runtime_remove("counter");
-    runtime_remove("toggle");
+    runtime_stop("bad");
+    runtime_stop("counter");
+    runtime_stop("toggle");
 }
 
 static void test_full(void)
 {
     static const char *const src[] = { COUNTER("f0"), COUNTER("f1"), COUNTER("f2"), COUNTER("f3"),
         COUNTER("f4"), COUNTER("f5"), COUNTER("f6"), COUNTER("f7") };
+    static const int32_t one[FN_NUM_STATE] = { 1 };
     bool ok = true;
 
     for (size_t i = 0; i < ARRAY_SIZE(src); i++) {
@@ -323,11 +331,12 @@ static void test_full(void)
     check("8 functions run at the same time", ok);
     check("a 9th is refused", load(COUNTER("f8")) == RUNTIME_E_FULL);
     check("replacing still works when full", load(src[3]) == RUNTIME_OK);
+    check("so does running once", runtime_call(src[0], strlen(src[0]), one, &as, &info) == RUNTIME_OK && info.s[0] == 2);
 
     for (size_t i = 0; i < ARRAY_SIZE(src); i++) {
         char name[] = { 'f', (char)('0' + i), '\0' };
 
-        runtime_remove(name);
+        runtime_stop(name);
     }
     check("all slots are free again", runtime_slots_used() == 0);
 }

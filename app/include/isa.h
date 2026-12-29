@@ -46,7 +46,6 @@ extern const char isa_example[];
 /* A pin controlled by a rule */
 struct isa_rule {
     const char *name;
-    int period_ms;
     const char *pin;
     /* Not for isa_write_blink() */
     const char *input; /* ctx field */

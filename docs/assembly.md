@@ -1,15 +1,23 @@
-# Assembly functions
+# Assembly programs
 
 [Back to the README](../README.md)
 
-The LLM writes such a function if no other command can do the job, and runs it with `load`. The board checks and
-assembles it. The LLM reads the complete manual with `man asm`; you can do so with `! man asm`.
+The LLM writes a program if no other command can do the job. The board checks and assembles it. The LLM reads the complete manual with `man asm`; you can do so with `! man asm`.
+
+## Commands
+
+| Command | Effect |
+| --- | --- |
+| `load <<EOF` … `EOF` | Checks the program, asks the user and keeps its source. Nothing runs yet |
+| `call NAME [NUMBER...]` | Runs it once. The numbers are in `ctx.s0`, `ctx.s1`, … at first, and what is there at the end is returned |
+| `start NAME MS` | Runs it every MS milliseconds, a multiple of 10. Again after `load` to use a new version |
+| `stop NAME` | Ends that and switches its pins off. The program stays |
+| `save NAME`, `rm NAME` | Keeps it over a restart, deletes it |
 
 ## Format
 
 ```asm
-.func   fan_control             # replaces a function with the same name
-.period 100                     # ms, a multiple of 10. Without it, the program runs once
+.func   fan_control             # replaces a program with the same name
 
         lw   t0, ctx.temp
         li   t1, 60
@@ -29,8 +37,8 @@ cool:
   subroutines.
 * **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
 * **Memory**: only by name. `ctx.time_ms`, `ctx.temp` and other inputs are read-only; `ctx.s0`–`ctx.s7` keep
-  their values between calls. All are 32-bit integers. A program that runs once returns its results in them.
-* **Shared values**: after `.out humidity`, a function can write `ctx.humidity`, and all others, `rule` and `notify` can
+  their values from run to run after `start`. All are 32-bit integers.
+* **Shared values**: after `.out humidity`, a program that was started can write `ctx.humidity`, and all others, `rule` and `notify` can
   read it, see below.
 * **Hardware**: only through firmware functions. `call NAME NUMBER...` in the shell calls the same ones, except
   `pin_set` and `notify`.
@@ -50,9 +58,8 @@ For 16-bit commands, use the high byte as the register and the low byte as the v
 ### Shared values
 
 ```asm
-.func   sensor
-.period 1000
-.out    humidity                # this function provides ctx.humidity
+.func   sensor                  # start sensor 1000
+.out    humidity                # this program provides ctx.humidity
         li   a0, 0x50
         li   a1, 0x20
         li   a2, 2
@@ -67,11 +74,11 @@ bad:
         fail 1                  # the value stays as it was
 ```
 
-* One function writes a value, all others can read it. There are at most 8, with names of up to 15 characters.
-* Functions that read a value are only called while it has one. Otherwise they wait with their pins off: before it
-  was first written, and after the function that writes it was removed or stopped.
-* After a restart, saved functions start in the right order, but both must be saved.
-* Without a calculation, the shell command `input` writes such a function for you.
+* One program writes a value, all others can read it. There are at most 8, with names of up to 15 characters.
+* Programs that read a value only run while it has one. Otherwise they wait with their pins off: before it was
+  first written, and after the program that writes it was stopped.
+* In the boot list, the program that writes a value must come before those that read it.
+* Without a calculation, the shell command `input` writes such a program for you.
 
 ## What is checked
 
@@ -84,7 +91,7 @@ error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not
 * Only known names, instructions and registers, with values in range
 * Jumps only go forward, and the end is `ret`, `fail` or `j`, so every call ends
 * Registers are written before they are read, and all arguments of a call are set
-* A pin and a shared value belong to one function at a time, and the pin for `pin_set` is a constant, set with `li` shortly before
+* A pin and a shared value belong to one running program at a time, and the pin for `pin_set` is a constant, set with `li` shortly before
 * At most 128 instructions
 
 This guarantees that a program stays within its limits, **not that its logic is right**. The user sees the
@@ -92,9 +99,11 @@ program before agreeing to it. Protect dangerous hardware with hardware.
 
 ## Running
 
-* Up to 8 functions, 512 bytes each, called by one thread in rounds of 10 ms. Rules and blinking are such
-  functions as well.
-* A function that fails 3 times in a row is stopped and its pins are switched off. The others go on.
-* After a crash or a hang (watchdog, about 1 s) the board restarts and says which function it was.
-* Functions run from RAM. `save NAME` stores the source, without comments and at most 2 KB, and it is checked and
-  assembled again at every boot. The machine code is never stored.
+* `start`: one thread calls up to 8 programs in rounds of 10 ms. Rules, blinking, notifications and inputs are such
+  programs as well.
+* `call`: runs right away, while the others wait.
+* A program that fails 3 times in a row is stopped and its pins are switched off. The others go on.
+* After a crash or a hang (watchdog, about 1 s) the board restarts and says which program it was. The boot list is
+  not run then.
+* Up to 8 programs can be loaded, with 2 KB each and 6 KB together, without comments. Only the source is stored, and
+  it is checked and assembled again every time. The machine code is never stored.

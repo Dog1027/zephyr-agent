@@ -1,10 +1,10 @@
 /* Assembles programs from stdin, each followed by a line "%%", and simulates them.
  *
  * After the program, "%step temp=60 s0=1 x5" sets ctx fields and then calls the function
- * 5 times (default 1). Values and pins are kept from step to step.
+ * 5 times (default 1), 10 ms apart, or 100 ms from every=100 on. Values and pins are kept from step to step.
  *
  * Prints one line per program:
- *   OK <name> <period> <gpio_used> <word> <word> ...|<step>|<step> ...
+ *   OK <name> <gpio_used> <word> <word> ...|<step>|<step> ...
  *      step: <0 or number of fail> <led> <fan> <s0> <s1>, afterwards
  *   ERR <line> <code> <message>
  */
@@ -17,6 +17,7 @@
 
 static struct fasm as;
 static struct fsim sim;
+static uint32_t period_ms;
 
 static uint32_t *field(const char *name)
 {
@@ -52,11 +53,15 @@ static void run_step(char *args)
             continue;
         }
         *value = '\0';
+        if (strcmp(arg, "every") == 0) {
+            period_ms = (uint32_t)strtoul(value + 1, NULL, 10);
+            continue;
+        }
         *field(arg) = (uint32_t)strtol(value + 1, NULL, 0);
     }
     for (long i = 0; ret == 0 && i < calls; i++) {
         ret = isa_sim_call(&sim, &test_env, as.code, as.num_words);
-        *field("time_ms") += as.period_ms;
+        *field("time_ms") += period_ms;
     }
     printf("|%d %s %s %d %d", (int)ret, pin(1), pin(0), (int)*field("s0"), (int)*field("s1"));
 }
@@ -73,11 +78,12 @@ static void run(char *src, size_t len)
         printf("ERR %u %s %s\n", as.err_line, fasm_err_name(err), as.err_msg);
         return;
     }
-    printf("OK %s %u 0x%x", as.name, as.period_ms, as.gpio_used);
+    printf("OK %s 0x%x", as.name, as.gpio_used);
     for (size_t i = 0; i < as.num_words; i++) {
         printf(" %08x", as.code[i]);
     }
     fsim_init(&sim);
+    period_ms = 10;
     while (steps != NULL) {
         char *line = steps + strlen("\n%step ");
         char *end = strchr(line, '\n');

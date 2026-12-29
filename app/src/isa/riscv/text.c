@@ -9,7 +9,7 @@ const char isa_manual[] =
     "no longer needed. Every register must be written before it is read; values are lost when the "
     "program ends.\n"
     "Memory only by name: lw t0, ctx.temp / lw t0, ctx.time_ms / lw or sw t0, ctx.s0 to ctx.s7 "
-    "(kept until the next run, 0 at first).\n"
+    "(0 at first; kept from run to run if it was started with start).\n"
     "add sub and or xor sll srl sra slt sltu mul div divu rem remu rd, rs1, rs2\n"
     "addi andi ori xori slti sltiu rd, rs1, imm (-2048 to 2047) / slli srli srai rd, rs1, 0-31\n"
     "beq bne blt bge bgt ble bltu bgeu rs1, rs2, label (bgt a, b, x jumps to x if a > b) / "
@@ -22,9 +22,9 @@ const char isa_manual[] =
 
 const char isa_example[] =
     "Start every branch and label with a comment that says when it is taken, as in this example "
-    "for a pin called led. On after temp was above 50 for 5 runs in a row, otherwise off:\n"
+    "for a pin called led. Started with start hot5 1000, it switches the pin on after temp was above "
+    "50 for 5 seconds, otherwise off:\n"
     ".func hot5\n"
-    ".period 1000\n"
     "# s0 = runs in a row with temp > 50\n"
     "lw t0, ctx.temp\n"
     "li t1, 50\n"
@@ -54,42 +54,41 @@ void isa_write_threshold(char *buf, size_t cap, const struct isa_rule *rule)
     const char *off = rule->above ? "blt" : "bgt";
 
     snprintf(buf, cap,
-        ".func %s\n.period %d\n"
+        ".func %s\n"
         "lw t0, ctx.%s\nli t1, %d\nli t2, %d\n"
         "%s t0, t1, on\n%s t0, t2, off\nret\n"
         "on:\nli a0, %s\nli a1, 1\ncall pin_set\nret\n"
         "off:\nli a0, %s\nli a1, 0\ncall pin_set\nret\n",
-        rule->name, rule->period_ms, rule->input, rule->on_value, rule->off_value, on, off,
+        rule->name, rule->input, rule->on_value, rule->off_value, on, off,
         rule->pin, rule->pin);
 }
 
 void isa_write_blink(char *buf, size_t cap, const struct isa_rule *rule)
 {
     snprintf(buf, cap,
-        ".func %s\n.period %d\n"
+        ".func %s\n"
         "lw t0, ctx.s0\nxori t0, t0, 1\nsw t0, ctx.s0\n"
         "li a0, %s\nmv a1, t0\ncall pin_set\nret\n",
-        rule->name, rule->period_ms, rule->pin);
+        rule->name, rule->pin);
 }
 
 void isa_write_notify(char *buf, size_t cap, const struct isa_rule *rule, int pause)
 {
     snprintf(buf, cap,
-        ".func %s\n.period %d\n"
+        ".func %s\n"
         "lw a0, ctx.%s\nli t0, %d\nlw t1, ctx.s0\n"
         "%s a0, t0, hit\n"
         "beqz t1, idle\naddi t1, t1, -1\nsw t1, ctx.s0\n"
         "idle:\nret\n"
         "hit:\nli t2, %d\nsw t2, ctx.s0\nbnez t1, known\ncall notify\n"
         "known:\nret\n",
-        rule->name, rule->period_ms, rule->input, rule->on_value, rule->above ? "bgt" : "blt", pause);
+        rule->name, rule->input, rule->on_value, rule->above ? "bgt" : "blt", pause);
 }
 
 void isa_write_input(char *buf, size_t cap, const struct isa_rule *rule, const char *call, const int32_t *args,
     size_t num_args)
 {
-    size_t n = (size_t)snprintf(buf, cap, ".func %s\n.period %d\n.out %s\n", rule->name, rule->period_ms,
-        rule->input);
+    size_t n = (size_t)snprintf(buf, cap, ".func %s\n.out %s\n", rule->name, rule->input);
 
     for (size_t i = 0; i < num_args; i++) {
         n += (size_t)snprintf(buf + n, cap - n, "li a%u, %d\n", (unsigned int)i, (int)args[i]);

@@ -1,35 +1,38 @@
 #include "board.h"
+#include "boot_list.h"
 #include "commands.h"
 #include "inputs.h"
+#include "programs.h"
 #include "runtime.h"
-#include "saved.h"
 
-static void print_function(const struct shell *sh, const struct runtime_info *info)
+static void print_job(const struct shell *sh, const struct runtime_info *info)
 {
-    shell_fprintf(sh, SHELL_NORMAL, "function %s: %s, every %u ms, %u runs, %u failures", info->name,
-        info->disabled ? "disabled after failures"
-            : info->waiting ? "waiting for a shared value, pins off" : "running", (unsigned int)info->period_ms,
-        (unsigned int)info->runs, (unsigned int)info->fails);
+    shell_fprintf(sh, SHELL_NORMAL, "%s %s: every %u ms, %u runs, %u failures",
+        info->disabled ? "stopped after failures:" : info->waiting ? "waiting for a shared value, pins off:" : "running",
+        info->name, (unsigned int)info->period_ms, (unsigned int)info->runs, (unsigned int)info->fails);
     if (info->last_fail != 0) {
         shell_fprintf(sh, SHELL_NORMAL, ", last failure code %d", (int)info->last_fail);
     }
-    switch (saved_state(info->name)) {
-    case SAVED_YES:
-        shell_fprintf(sh, SHELL_NORMAL, ", saved");
-        break;
-    case SAVED_OLDER:
-        shell_fprintf(sh, SHELL_NORMAL, ", an older version is saved");
-        break;
-    default:
-        break;
-    }
     shell_print(sh, "");
+}
+
+static void print_programs(const struct shell *sh)
+{
+    static const char *const states[] = {
+        [PROGRAM_LOADED] = "not saved",
+        [PROGRAM_CHANGED] = "an older version is saved",
+        [PROGRAM_SAVED] = "saved",
+    };
+
+    for (size_t i = 0; programs_name(i) != NULL; i++) {
+        shell_print(sh, "program %s: %s", programs_name(i), states[programs_state(programs_name(i))]);
+    }
 }
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
     struct runtime_info info;
-    size_t functions = 0;
+    size_t jobs = 0;
 
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         int32_t value;
@@ -54,7 +57,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
             shell_print(sh, "%s: no value yet (from %s)", var.name, var.writer);
         }
         else {
-            shell_print(sh, "%s: no value, no function writes it", var.name);
+            shell_print(sh, "%s: no value, nothing provides it", var.name);
         }
     }
     shell_print(sh, "uptime: %u s", (unsigned int)(k_uptime_get() / 1000));
@@ -62,21 +65,19 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
         shell_print(sh, "pin %s (GPIO%u): %s", pins[i].name, pins[i].gpio,
             board_pin_is_on(pins[i].gpio) ? "on" : "off");
     }
-    for (size_t i = 0; i < RUNTIME_MAX_FUNCS; i++) {
+    for (size_t i = 0; i < RUNTIME_MAX_JOBS; i++) {
         if (runtime_get(i, &info)) {
-            print_function(sh, &info);
-            functions++;
+            print_job(sh, &info);
+            jobs++;
         }
     }
-    if (functions == 0) {
-        shell_print(sh, "no functions loaded");
+    if (jobs == 0) {
+        shell_print(sh, "nothing is running");
     }
-    for (size_t i = 0; i < RUNTIME_MAX_FUNCS; i++) {
-        const char *name = saved_name(i);
-
-        if (name != NULL && !runtime_find(name, &info)) {
-            shell_print(sh, "saved function %s: not loaded", name);
-        }
+    print_programs(sh);
+    if (boot_list()[0] != '\0') {
+        shell_print(sh, "at every boot:");
+        command_print_boot_list(sh);
     }
     return 0;
 }

@@ -1,4 +1,4 @@
-/* Rules are programs written by the firmware, so they run like any other function */
+/* Rules are programs written by the firmware, and run like those of the LLM */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,7 +79,7 @@ static int threshold(const struct shell *sh, const struct fasm_pin *pin, size_t 
         || strcmp(on.input, off.input) != 0 || on.above == off.above) {
         shell_print(sh, "error: rule needs one limit for on and one for off, of the same input and in "
                         "opposite directions (-gt and -lt), for example: rule %s on temp -gt 45 off "
-                        "temp -lt 42. For anything else write a function, see man asm", pin->name);
+                        "temp -lt 42. For anything else write a program, see man asm", pin->name);
         return -EINVAL;
     }
     if (!known_input(sh, on.input)) {
@@ -87,11 +87,10 @@ static int threshold(const struct shell *sh, const struct fasm_pin *pin, size_t 
     }
     if (on.above ? off.value > on.value + 1 : off.value < on.value - 1) {
         shell_print(sh, "error: the ranges for on and off overlap. If the pin should be on between two "
-                        "limits, rule cannot do it: write a function, see man asm");
+                        "limits, rule cannot do it: write a program, see man asm");
         return -EINVAL;
     }
 
-    rule.period_ms = PERIOD_MS;
     rule.input = on.input;
     rule.above = on.above;
     rule.on_value = on.value;
@@ -100,7 +99,7 @@ static int threshold(const struct shell *sh, const struct fasm_pin *pin, size_t 
     /* What the rule really does, in case the LLM tells the user something else */
     snprintf(note, sizeof(note), ": %s on when %s %c %d, off when %s %c %d", pin->name, on.input,
         on.above ? '>' : '<', rule.on_value, on.input, on.above ? '<' : '>', rule.off_value);
-    return command_load(sh, source, strlen(source), false, note);
+    return command_start(sh, source, strlen(source), PERIOD_MS, note);
 }
 
 struct isa_rule command_rule(const struct fasm_pin *pin)
@@ -125,13 +124,13 @@ SHELL_CMD_ARG_REGISTER(rule, NULL, "switches a pin at limits", cmd_rule, 3, 7);
 /* The name says what it is about, because the user sees it in the notification */
 static int cmd_notify(const struct shell *sh, size_t argc, char **argv)
 {
-    struct isa_rule rule = { .period_ms = NOTIFY_PERIOD_MS };
+    struct isa_rule rule = { 0 };
     char source[384], note[96], name[FASM_MAX_NAME + 1];
     struct limit limit;
 
     if (!parse_limit(&argv[1], &limit)) {
         shell_print(sh, "error: notify needs one limit, for example: notify temp -gt 45. For anything "
-                        "else write a function that uses call notify, see man asm");
+                        "else write a program that uses call notify, see man asm");
         return -EINVAL;
     }
     if (!known_input(sh, limit.input)) {
@@ -146,6 +145,6 @@ static int cmd_notify(const struct shell *sh, size_t argc, char **argv)
     isa_write_notify(source, sizeof(source), &rule, NOTIFY_PAUSE);
     snprintf(note, sizeof(note), ": it tells the user when %s %c %d", limit.input, limit.above ? '>' : '<',
         limit.value);
-    return command_load(sh, source, strlen(source), false, note);
+    return command_start(sh, source, strlen(source), NOTIFY_PERIOD_MS, note);
 }
 SHELL_CMD_ARG_REGISTER(notify, NULL, "tells the user about a limit", cmd_notify, 4, 0);

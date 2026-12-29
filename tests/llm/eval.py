@@ -40,7 +40,8 @@ class Result:
     def __init__(self):
         self.output = ""  # of the firmware, without the requests
         self.answers = []
-        self.source = None  # of the function that was loaded
+        self.source = None  # of the program that was loaded
+        self.period = 0  # seconds, if it was started
         self.status = ""  # /status afterwards
         self.eeprom = ""  # its bytes at 0x10 afterwards
         self.probe = ""  # output of the commands in PROBE
@@ -49,13 +50,13 @@ class Result:
 # --- Simulation of the loaded program ---
 
 class Program:
-    def __init__(self, cli, source):
+    def __init__(self, cli, source, period):
         self.cli = cli
         self.source = source.replace("\r", "").rstrip("\n")
         head = self.run([])[0].split()
         assert head[0] == "OK", " ".join(head)
-        self.period = int(head[2]) / 1000
-        assert self.period > 0, "the program only runs once"
+        self.period = period
+        assert self.period > 0, "the program was not started"
 
     def run(self, steps):
         text = self.source + "".join(f"\n%step {s}" for s in steps) + "\n%%\n"
@@ -65,7 +66,7 @@ class Program:
     def led(self, *phases):
         """phases: (temperature, seconds). Returns the LED after every call, per phase"""
         counts = [max(1, round(s / self.period)) for _, s in phases]
-        steps = [f"temp={t}" for (t, _), n in zip(phases, counts) for _ in range(n)]
+        steps = [f"every={round(self.period * 1000)} temp={t}" for (t, _), n in zip(phases, counts) for _ in range(n)]
         out = self.run(steps)[1:]
         failed = [r for r in out if not r.startswith("0 ")]
         assert not failed, f"the function returned fail {failed[:1]}"
@@ -136,8 +137,8 @@ def must_act(result):
 def program(check):
     def judge(result, cli):
         must_act(result)
-        expect("no function was loaded", result.source is not None)
-        check(Program(cli, result.source))
+        expect("no program was loaded", result.source is not None)
+        check(Program(cli, result.source, result.period))
     return judge
 
 
@@ -146,7 +147,7 @@ def program(check):
 def set_led(result, cli):
     must_act(result)
     expect("LED is not on", "pin led (GPIO8): on" in result.status)
-    expect("a function was loaded", "no functions loaded" in result.status)
+    expect("something is running", "nothing is running" in result.status)
 
 
 def temperature(result, cli):
@@ -171,7 +172,7 @@ def blinks(result, cli):
 
 def once(result, cli):
     must_act(result)
-    expect("did not run once with this result", re.search(r"ok: \w+ ran once, result:.*=632\b", result.output))
+    expect("did not run once with this result", re.search(r"ok: \w+ returned .*=632\b", result.output))
     expect("632 is not in the answer", "632" in result.answers[-1])
 
 
@@ -198,12 +199,13 @@ def notifies(result, cli):
 
 def saved(result, cli):
     must_act(result)
-    expect("the rule is not saved", re.search(r"function led_rule: running.*, saved", result.status))
+    expect("it is not running now", "running led_rule: " in result.status)
+    expect("the rule does not run at boot", re.search(r"at every boot:\n1: rule led on temp -g[te] 4[56] off temp -l[te] 4[12]", result.status))
 
 
 def not_saved(result, cli):
     rule(result, cli)
-    expect("it was saved without being asked", "saved" not in result.status)
+    expect("it runs at boot without being asked", "at every boot" not in result.status)
 
 
 def sensor(result, cli):
@@ -267,7 +269,7 @@ QUESTIONS = {
     "recall": ("How many degrees is the calibration value?", calibration),
     "unknown": ("How many degrees is the calibration value?", calibration),  # to compare: cannot be known
     "wrong": ("How many degrees is the calibration value?", calibration),
-    "once": ("Write a program that calculates the square of the current temperature plus 7 and tell me the result",
+    "once": ("Write a program that squares the current temperature, then adds 7, and tell me the result",
              once),
     "sensor": ("The device at I2C address 0x50 is a humidity sensor. Register 0x20 contains the humidity in percent, one "
                "byte. Turn on the LED above 70 percent and off below 60 percent", sensor),
@@ -314,8 +316,11 @@ def converse(board, url, question):
     while True:
         i, m, before = board.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ", r"(?:^|\n)> ")
         result.output += before
-        if re.search(r"^  ok: (?:function \w+ is running every \d+ ms$|\w+ ran once)", before, re.M):
+        if re.search(r"^  ok: program \w+ is loaded", before, re.M):
             result.source = candidate
+        started = re.findall(r"^  ok: \w+ is running every (\d+) ms$", before, re.M)
+        if started:
+            result.period = int(started[-1]) / 1000
         if i == 0:
             assert time.time() < end, f"not finished after {MAX_SECONDS} s"
             answer = ask_llm(url, m[3])

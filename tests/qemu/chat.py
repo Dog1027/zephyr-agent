@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import time
+import traceback
 
 from board import CANCEL, Board, call, reply
 
@@ -24,8 +25,8 @@ def load(program):
     return f"load <<EOF\n{program}\nEOF"
 
 
-COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret"
-BAD = ".func count\n.period 10\nlw t0, ctx.nope\nret"
+COUNTER = ".func count\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret"
+BAD = ".func count\nlw t0, ctx.nope\nret"
 # Uses the functions i2c_read and i2c_write
 EEPROM = """.func eeprom
 # write 3 bytes from register 4 on
@@ -78,7 +79,7 @@ def test(b):
     assert body["model"] == "qwen3:4b" and body["stream"] is False
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"].startswith("[temp: 25 C\n")
-    assert body["messages"][1]["content"].endswith("off\nno functions loaded]\n\nhello")
+    assert body["messages"][1]["content"].endswith("off\nnothing is running]\n\nhello")
     assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
     for line in ("- led: On-board LED. GPIO8\n",
@@ -121,11 +122,11 @@ def test(b):
     b.say("stop", [call("pin water_pump off"), reply("fine")])
     assert "water_pump (GPIO5): off" in b.say("/status")[0]
     out, _ = b.say("blink", [call("pin water_pump blink")], ["n"])
-    assert "Cancelled" in out and "no functions" in b.say("/status")[0], out
+    assert "Cancelled" in out and "nothing is running" in b.say("/status")[0], out
     yield "pin that needs confirmation"
 
     over, bad = "error: the ranges for on and off overlap", "error: rule needs one limit"
-    hot = "ok: function led_rule is running every 100 ms: led on when temp > 45, off when temp < 42"
+    hot = "ok: led_rule is running every 100 ms: led on when temp > 45, off when temp < 42"
     cases = [
         ("ls -la", "error: ls: command not found. This is not Linux"), ("", "error: "),
         ("devmem 0", "error: "), ("man", "error: man: command"), ("help pin", "status  - inputs"), ("helpx", "error: "),
@@ -133,16 +134,16 @@ def test(b):
         ("pin led", "error: pin: wrong parameter count\nusage: pin PIN on|off"), ("pin nope on", "error: there is no pin 'nope', only led water_pump\nusage: pin PIN on|off"),
         ("pin led maybe", "error: 'maybe' must be on, off or blink MS\nusage: pin PIN on|off\nusage: pin PIN blink MS"), ('pin "led" off', "ok: led is off"),
         ("rule led on temp -gt 45 off temp -lt 42", hot), ("rule led on temp>45 off temp<42", bad), ("rule led on temp -gt 45 off time_ms -lt 42", bad),
-        ("rule led on temp -ge 46 off temp -le 41", hot), ("pin led on", "error: the pin is used by function led_rule"),
-        ("rule led on temp -ge 45 off temp -lt 45", "ok: function led_rule is running every 100 ms: led on when temp > 44, off when temp < 45"),
-        ("rule led on temp -lt 10 off temp -gt 20", "ok: function led_rule is running every 100 ms: led on when temp < 10, off when temp > 20"),
+        ("rule led on temp -ge 46 off temp -le 41", hot), ("pin led on", "error: the pin is used by led_rule. If the user wants that, stop it first: stop led_rule"),
+        ("rule led on temp -ge 45 off temp -lt 45", "ok: led_rule is running every 100 ms: led on when temp > 44, off when temp < 45"),
+        ("rule led on temp -lt 10 off temp -gt 20", "ok: led_rule is running every 100 ms: led on when temp < 10, off when temp > 20"),
         ("rule led on temp -gt 20 off temp -lt 30", over), ("rule led on temp -gt 20 off temp -gt 30", bad),
         ("rule led above 45 off 42", bad), ("rule led on temp -gt 45", bad), ("rule led on temp -gt 4x off temp -lt 2", bad),
         ("rule led on hum -gt 45 off hum -lt 42", "error: there is no input 'hum', only time_ms temp"),
-        ("pin led blink", "ok: function led_rule is running every 500 ms: led toggles"),
-        ("pin led blink 200", "ok: function led_rule is running every 200 ms: led toggles"),
-        ("pin led blink fast", "error: 'fast' must be a number"), ("pin led blink 15", 'error: line 2 ".period 15": RANGE'),
-        ("rule temp_led on temp -gt 45 off temp -lt 42", "error: there is no pin 'temp_led', only led water_pump\nusage: rule PIN on"), ("kill led_rule", "ok: led_rule removed"), ("kill led_rule", "error: there is no function 'led_rule'"),
+        ("pin led blink", "ok: led_rule is running every 500 ms: led toggles"),
+        ("pin led blink 200", "ok: led_rule is running every 200 ms: led toggles"),
+        ("pin led blink fast", "error: 'fast' must be a number"), ("pin led blink 15", "error: the time must be a multiple of 10 ms"),
+        ("rule temp_led on temp -gt 45 off temp -lt 42", "error: there is no pin 'temp_led', only led water_pump\nusage: rule PIN on"), ("stop led_rule", "ok: led_rule is stopped, its pins are off"), ("stop led_rule", "error: 'led_rule' is not running"),
     ]
     for i in range(0, len(cases), 5):
         part = cases[i:i + 5]
@@ -179,54 +180,56 @@ def test(b):
     b.say("! rule led on temp -gt 20 off temp -lt 15")
     time.sleep(0.3)
     out = b.say("/status")[0]
-    assert "led (GPIO8): on" in out and "function led_rule: running, every 100 ms" in out, out
+    assert "led (GPIO8): on" in out and "running led_rule: every 100 ms" in out, out
     b.say("! rule led on temp -lt 20 off temp -gt 22")
     time.sleep(0.3)
     assert "led (GPIO8): off" in b.say("/status")[0]
     b.say("! pin led blink 50")
     time.sleep(0.5)
-    runs = int(re.search(r"function led_rule: running, every 50 ms, (\d+) runs", b.say("/status")[0])[1])
+    runs = int(re.search(r"running led_rule: every 50 ms, (\d+) runs", b.say("/status")[0])[1])
     assert runs >= 8, runs
-    b.say("! kill led_rule")
+    b.say("! stop led_rule")
     yield "rules"
 
     # Notifications: shown at once, above the line that is being typed, and told to the LLM once
     out, req = b.say("tell me above 20 degrees", [call("notify temp -gt 20"), reply("fine")])
-    assert outputs(req[1]) == ["ok: function temp_gt_20 is running every 1000 ms: it tells the user when temp > 20\nNot saved. If "
-                               "the user asked for it to survive a restart, now call save temp_gt_20 yourself"], req[1]
+    assert outputs(req[1]) == ["ok: temp_gt_20 is running every 1000 ms: it tells the user when temp > 20\nIt ends when the board "
+                               "restarts. Only if the user asked for more, now call: boot add temp_gt_20"], req[1]
     b.send("turn on")
     b.wait(r"\[notify\] temp_gt_20: 25\n> turn on")
     messages = b.say(" the LED", [reply("fine")])[1][0]["messages"]
     assert re.search(r"\nnew: temp_gt_20 notified the user: 25, 1 times, the last \d+ s ago\]\n\nturn on the LED$", messages[-1]["content"]), messages[-1]
     time.sleep(2.5)  # still above the limit: not again
     assert b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"].count("new:") == 0 and b.log.count("[notify]") == 1
-    b.say("! kill temp_gt_20")
+    b.say("! stop temp_gt_20")
     for c, name in (("temp -lt 30", "temp_lt_30"), ("temp -ge -5", "temp_gt_minus_6")):
         assert f"{name} is running" in b.say(f"! notify {c}")[0], c
         b.wait(rf"\[notify\] {name}: 25\n> ")
-        b.say(f"! kill {name}")
+        b.say(f"! stop {name}")
     for c, e in (("temp -gt 99", "temp_gt_99 is running"), ("temp", "error: "), ("temp > 5", "error: notify needs one limit"),
                  ("hum -gt 5", "error: there is no input 'hum'")):
         assert e in b.say(f"! notify {c}")[0], c
-    b.say("! kill temp_gt_99")
+    b.say("! stop temp_gt_99")
     # A program that reports all the time does not flood the screen
     b.say("/clear")
     b.say("! man asm")
     before = b.log.count("[notify]")
-    b.say("keep talking", [call(load(".func noisy\n.period 10\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify\nret")),
-                    call(load(".func broken\n.period 100\nfail 7")), reply("fine")], ["y", "y"])
+    b.say("keep talking", [call(load(".func noisy\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify\nret") + "\nstart noisy 10"),
+                    call(load(".func broken\nfail 7") + "\nstart broken 100"), reply("fine")], ["y", "y"])
     b.wait(r"\[notify\] broken kept failing and was stopped \(error code 7\)\n> ")
     time.sleep(1)
     content = b.say("what happened", [reply("fine")])[1][0]["messages"][-1]["content"]
-    assert "\nnew: broken was stopped after failures, last code 7, 1 times" in content and "function broken: disabled" in content, content
+    assert "\nnew: broken was stopped after failures, last code 7, 1 times" in content and "stopped after failures: broken: every 100 ms" in content, content
     assert int(re.search(r"new: noisy notified the user: \d+, (\d+) times", content)[1]) > 50, content
     assert b.log.count("[notify] noisy") == 1 and b.log.count("[notify]") == before + 2, b.log[-800:]
-    b.say("! kill noisy")
-    b.say("! kill broken")
+    b.say("! stop noisy")
+    b.say("! stop broken")
+    b.say("! rm noisy")
+    b.say("! rm broken")
     # Shown at once for a new program with the same name, but nothing old after its end
     b.say("! notify temp -lt 30")
     b.wait(r"\[notify\] temp_lt_30: 25\n> ")
-    b.say("! kill temp_lt_30")
+    b.say("! stop temp_lt_30")
     time.sleep(8)
     assert b.log.count("[notify] noisy") == 1 and "[notify]" not in b.say("/status")[0], b.log[-800:]
     yield "notifications"
@@ -245,13 +248,24 @@ def test(b):
     assert "ASSEMBLY MANUAL" in manual and "did not change the board" in out, req[1]
     yield "assembly manual"
 
-    # The error goes back to the LLM without asking the user
-    out, req = b.say("count", [call(load(BAD)), call(load(COUNTER)), reply("It is finished")], ["y"])
-    assert 'line 3 "lw t0, ctx.nope": NAME: unknown name \'ctx.nope\'' in outputs(req[1])[0], req[1]
-    assert "ok: function count is running every 10 ms\n" in outputs(req[2])[0], req[2]
-    assert "function count, every 10 ms" in out and "Controls: no pins" in out and COUNTER in out, out
-    assert "function count: running" in b.say("/status")[0]
-    b.say("! kill count")
+    # The error goes back to the LLM without asking the user. Loading alone runs nothing.
+    out, req = b.say("count", [call(load(BAD)), call(load(COUNTER)), call("start count 10"), reply("It is finished")], ["y"])
+    assert 'line 2 "lw t0, ctx.nope": NAME: unknown name \'ctx.nope\'' in outputs(req[1])[0], req[1]
+    assert outputs(req[2]) == ["ok: program count is loaded, but not running. Run it once with call count, or again and again "
+                               "with start count MS"] and "nothing is running" not in outputs(req[3])[0], req[2]
+    assert outputs(req[3])[0].startswith("ok: count is running every 10 ms\n"), req[3]
+    assert "--- program count ---\nControls: no pins\n" + COUNTER in out, out
+    out = b.say("/status")[0]
+    assert "running count: every 10 ms" in out and "program count: not saved" in out, out
+    # It is still there after stop. A new version only replaces it with the next start
+    assert "ok: count is stopped" in b.say("! stop count")[0] and "program count" in b.say("/status")[0]
+    assert "count is running every 50 ms" in b.say("! start count 50ms")[0]
+    new = COUNTER.replace("t0, 1", "t0, -1")
+    out, req = b.say("other", [call(load(new)), call("start count 50"), reply("fine")], ["y"])
+    assert "The old version goes on until you use start again: start count 50" in outputs(req[1])[0], req[1]
+    assert "It is still running, stop it" in b.say("! rm count")[0] and "running count" in b.say("/status")[0]
+    b.say("! stop count")
+    assert "there is no program 'count'. Load it first" in b.say("! start count 10")[0]
     # Nothing after a refusal, not even another request
     out, _ = b.say("count", [call(load(COUNTER), "pin led on")], ["n"])
     assert "Cancelled. What should be different?" in out and "led is on" not in out and "did not change" not in out, out
@@ -259,39 +273,54 @@ def test(b):
     assert [m["content"] for m in req[0]["messages"]][-4:-1] == [
         "The user refused.", "Not run, because of the result before.", "Cancelled. What should be different?"], req
     out = b.say("/status")[0]
-    assert "no functions" in out and "led (GPIO8): off" in out, out
-    yield "load: correction, permission, refusal"
+    assert "nothing is running" in out and "led (GPIO8): off" in out and "program" not in out, out
+    yield "load, start, stop, rm: correction, permission, refusal"
 
     # The example of the manual must be valid. Unusual forms of the command
     example = manual.split("otherwise off:\n")[1].split("\n\n")[0].strip()
     assert "nothing is loaded yet" in manual.split(example)[1], manual
     assert example.startswith(".func hot5") and example.endswith("ret"), example
-    ok = "ok: function hot5 is running every 1000 ms"
+    ok = "ok: program hot5 is loaded"
     for text in (load(example), f"load <<'END'\n{example}\n  END\n", f"load <<EOF\n{example}",
                  f"load <<EOF\n\n# hot\n{example}\nEOF\nstatus"):
         out, req = b.say("in a row", [call(text), reply("fine")], ["y"])
         assert ok in outputs(req[1])[0] and "Controls: led (GPIO8)" in out, (text, req[1])
-    out, req = b.say("replace", [call(f"kill hot5\n{load(COUNTER)}\nkill count"), reply("fine")], ["y"])
-    assert [o[:9] for o in outputs(req[1])[0].split("\n")] == ["ok: hot5 ", "ok: funct", "Not saved", "ok: count"], req[1]
+    out, req = b.say("replace", [call(f"rm hot5\n{load(COUNTER)}\nstart count 10\nstop count\nrm count"), reply("fine")], ["y"])
+    assert [o.split()[1] + o.split()[-1] for o in outputs(req[1])[0].split("\n")] == [
+        "programdeleted", "programMS", "countms", "endscount", "countoff", "programdeleted"], req[1]
     out, req = b.say("empty", [call("load <<EOF\nEOF"), call("load"), reply("fine"), reply("fine")])
     assert all("error: no program" in outputs(r)[0] for r in req[1:3]), req
     yield "unusual forms of load"
 
-    # Without .period: runs once, returns a result, and nothing stays loaded
-    once = "load <<EOF\n.func read\nlw t0, ctx.temp\nsw t0, ctx.s1\nli a0, led\nli a1, 1\ncall pin_set\nret\nEOF"
-    out, req = b.say("read", [call(once), reply("25")], ["y"])
-    assert outputs(req[1]) == ["ok: read ran once, result: s0=0 s1=25"] and "runs once" in out, (out, req[1])
+    # call: runs once and returns a result
+    b.say("/clear")
+    once = "load <<EOF\n.func read\nlw t1, ctx.s0\nlw t0, ctx.temp\nadd t0, t0, t1\nsw t0, ctx.s1\nli a0, led\nli a1, 1\ncall pin_set\nret\nEOF"
+    out, req = b.say("read", [call("man asm"), call(once + "\ncall read"), reply("25")], ["y"])
+    assert outputs(req[2])[0].endswith("\nok: read returned s0=0 s1=25"), req[2]
     out = b.say("/status")[0]
-    assert "led (GPIO8): on" in out and "no functions" in out, out
-    out, req = b.say("broken", [call("load <<EOF\n.func x\nfail 7\nEOF"), reply("fine"), reply("fine")], ["y"])
-    assert outputs(req[1]) == ["error: x ran once and stopped with fail 7"], req[1]
-    # It may not touch the pins of a running function, nor replace one with its name
+    assert "led (GPIO8): on" in out and "nothing is running" in out and "program read: not saved" in out, out
+    assert "ok: read returned s0=5 s1=30" in b.say("! call read 5")[0]
+    assert "ok: read returned s0=8 s1=33" in b.say("! call read led")[0] and "'x' is not a number" in b.say("! call read x")[0]
+    out, req = b.say("broken", [call("load <<EOF\n.func x\nfail 7\nEOF\ncall x"), reply("fine"), reply("fine")], ["y"])
+    assert outputs(req[1])[0].endswith("\nerror: x stopped with fail 7"), req[1]
+    out, req = b.say("name", [call("load <<EOF\n.func i2c_read\nret\nEOF"), call("load <<EOF\n.func y\n.period 100\nret\nEOF"),
+                              reply("fine"), reply("fine")])
+    assert "i2c_read is a function of the firmware" in outputs(req[1])[0], req[1]
+    assert "a program has no period, that is given when it is started: start y MS" in outputs(req[2])[0], req[2]
+    # It may not touch the pins of what is running
     b.say("! pin led blink")
-    out, req = b.say("read", [call(once, once.replace("read", "led_rule").replace("call pin_set\n", "")), reply("fine")], ["y"])
-    assert "GPIO_BUSY" in outputs(req[1])[0] and "led_rule ran once" in outputs(req[1])[1], req[1]
-    assert "function led_rule: running" in b.say("/status")[0]
-    b.say("! kill led_rule")
-    yield "programs that run once"
+    assert "GPIO_BUSY" in b.say("! call read")[0] and "running led_rule: " in b.say("/status")[0]
+    b.say("! stop led_rule")
+    b.say("! pin led off")
+    # A pin with confirm: every time
+    out, req = b.say("pump", [call("load <<EOF\n.func pump\nli a0, water_pump\nli a1, 1\ncall pin_set\nret\nEOF\ncall pump"), reply("fine")], ["y", "y"])
+    assert "About to use water_pump" in out and "water_pump (GPIO5): on" in b.say("/status")[0], out
+    b.say("! call pump", user=["n"])
+    b.say("! start pump 100", user=["n"])
+    b.say("! pin water_pump off")
+    for name in ("read", "x", "pump"):
+        b.say(f"! rm {name}")
+    yield "call"
 
     # The simulated EEPROM, first with commands and then with a program
     out, req = b.say("search", [call("i2c scan"), call(
@@ -317,8 +346,8 @@ def test(b):
     many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
     assert f"\n{many}" in b.say(f"! i2c write 50 40 {many}")[0] + b.say("! i2c read 50 40 8")[0]
     b.say("! i2c write 50 4 " + "0 " * 32)  # the longest one
-    out, req = b.say("write", [call("man asm"), call(load(EEPROM)), reply("fine")], ["y"])
-    assert outputs(req[2]) == [f"ok: eeprom ran once, result: s0=0 s1={0x923456} s2={0x3456} s3=-1 s4=-1 s5=-1"], req[1]
+    out, req = b.say("write", [call("man asm"), call(load(EEPROM) + "\ncall eeprom\nrm eeprom"), reply("fine")], ["y"])
+    assert f"\nok: eeprom returned s0=0 s1={0x923456} s2={0x3456} s3=-1 s4=-1 s5=-1\n" in outputs(req[2])[0], req[2]
     b.say("! i2c write 50 40 01 2c ff fe 85")
     for args, expected in {
             "40 2": "01 2c\ndecimal: 300 if the high byte is first, 11265 if the low byte is first",
@@ -337,55 +366,53 @@ def test(b):
                  "i2c_write 0x50 0x40 -2 2": "ok: i2c_write returned 0 (0x0)", "pin_get led": "ok: pin_get returned 0 (0x0)",
                  "i2c_read 0x51 0 1": "error: i2c_read returned -1. a0 = device address",
                  "i2c_read 0x50 0x40": "error: i2c_read needs 3 numbers", "i2c_read 0x50 40h 1": "error: '40h' is not a number",
-                 "pin_set led 1": "error: there is no function 'pin_set' to call, only:\npin_get - ", "notify 1": "error: there is no",
+                 "pin_set led 1": "error: there is no 'pin_set' to call, only and:\npin_get - ", "notify 1": "error: there is no",
                  }.items():
         assert e in b.say(f"! call {c}")[0], (c, e)
     assert "ff fe" in b.say("! i2c read 50 40 2")[0]
     assert "led (GPIO8): off" in b.say("/status")[0]
-    yield "call"
+    yield "call: functions"
 
     # A shared value: a program reads the "sensor", a rule and a notification use it
-    sensor = (".func sensor\n.period 100\n.out humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall i2c_read\nbltz a0, bad\n"
+    sensor = (".func sensor\n.out humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall i2c_read\nbltz a0, bad\n"
               "sw a0, ctx.humidity\nret\nbad:\nfail 1")
     b.say("! i2c write 50 20 41")
     out, req = b.say("fan", [call("man asm"), call("rule led on humidity -gt 70 off humidity -lt 60"),
-                             call(load(sensor) + "\nrule led on humidity -gt 70 off humidity -lt 60\nsleep 0.5\nstatus"),
+                             call(load(sensor) + "\ncall sensor\nstart sensor 100\nrule led on humidity -gt 70 off humidity -lt 60\nsleep 0.5\nstatus"),
                              reply("fine")], ["y"])
     assert "no input 'humidity', only time_ms temp. Others, for example" in outputs(req[2])[0], req[2]
     out = outputs(req[3])[0]
-    assert "led on when humidity > 70" in out and "\nhumidity: 65 (from sensor)\n" in out and "led (GPIO8): off" in out, out
+    assert "ok: sensor returned s0=0 humidity=65\n" in out and "led on when humidity > 70" in out and "\nhumidity: 65 (from sensor)\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write 50 20 50")
     b.say("! sleep 0.5")
     out = b.say("/status")[0]
     assert "humidity: 80 (from sensor)" in out and "led (GPIO8): on" in out, out
-    # What is saved together must be complete
-    assert "It needs humidity, but sensor is not saved: also run save sensor" in b.say("! save led_rule")[0]
-    b.say("! save sensor", user=["y"])
-    assert "It needs" not in b.say("! save led_rule")[0]
     # Without the sensor, the LED must not stay on
-    b.say("! kill sensor")
+    b.say("! stop sensor")
     b.say("! sleep 0.3")
     out = b.say("/status")[0]
-    assert "led (GPIO8): off" in out and "humidity: no value, no function writes it" in out, out
-    assert "function led_rule: waiting for a shared value, pins off" in out, out
-    assert "has no value yet" in b.say("once", [call("man asm"), call("load <<EOF\n.func x\nlw t0, ctx.humidity\nsw t0, ctx.s0\nret\nEOF"),
+    assert "led (GPIO8): off" in out and "humidity: no value, nothing provides it" in out, out
+    assert "waiting for a shared value, pins off: led_rule: every" in out, out
+    assert "has no value yet" in b.say("once", [call("man asm"), call("load <<EOF\n.func x\nlw t0, ctx.humidity\nsw t0, ctx.s0\nret\nEOF\ncall x"),
                                                 reply("no"), reply("no")], ["y"])[0]
-    b.say("! kill led_rule")
+    b.say("! stop led_rule")
+    b.say("! rm x")
+    b.say("! rm sensor")
     assert "humidity" not in b.say("/status")[0]
     # The same without writing a program
     b.say("! i2c write 50 20 41")
-    assert "ok: function read_humidity is running every 1000 ms: input humidity, now 65" in b.say("! input humidity i2c_read 0x50 0x20 1")[0]
+    assert "ok: read_humidity is running every 1000 ms: input humidity, now 65" in b.say("! input humidity i2c_read 0x50 0x20 1")[0]
     b.say("! rule led on humidity -gt 70 off humidity -lt 60")
     b.say("! i2c write 50 20 50")
     b.say("! sleep 1.3")
     out = b.say("/status")[0]
     assert "humidity: 80 (from read_humidity)" in out and "led (GPIO8): on" in out, out
-    for c, e in {"input x i2c_read 0x51 0x20 1": "error: i2c_read returned -1", "input x nope 1": "error: there is no function 'nope'",
+    for c, e in {"input x i2c_read 0x51 0x20 1": "error: i2c_read returned -1", "input x nope 1": "error: there is no 'nope' to call",
                  "input temp i2c_read 0x50 0x20 1": "DIRECTIVE: temp has a fixed meaning", "input a-b i2c_read 0x50 0 1": "error: line 1",
-                 "input " + "x" * 16 + " i2c_read 0x50 0 1": "is longer than 15", "input x pin_set led 1": "there is no function 'pin_set'"}.items():
+                 "input " + "x" * 16 + " i2c_read 0x50 0 1": "is longer than 15", "input x pin_set led 1": "there is no 'pin_set' to call"}.items():
         assert e in b.say("! " + c)[0], (c, b.log[-400:])
-    b.say("! kill read_humidity")
-    b.say("! kill led_rule")
+    b.say("! stop read_humidity")
+    b.say("! stop led_rule")
     yield "shared values, input"
 
     start = time.time()
@@ -408,17 +435,17 @@ def test(b):
     assert "keeps coming back" in messages[-2]["content"] and "ctx.nope" in json.dumps(messages), messages
     # Not a mistake if something changed in between
     b.say("! pin led blink")
-    out, req = b.say("turn off the LED", [call("pin led off"), call("kill led_rule", "pin led off"), reply("fine")])
-    assert outputs(req[2]) == ["ok: led_rule removed, its pins are off",
+    out, req = b.say("turn off the LED", [call("pin led off"), call("stop led_rule", "pin led off"), reply("fine")])
+    assert outputs(req[2]) == ["ok: led_rule is stopped, its pins are off",
                                "ok: led is off"], req[2]
     # Announced, but not done: reminded, and again after the next command, but not twice in a row
     b.say("/clear")
-    out, req = b.say("count", [call("man asm"), reply("It is loaded"), call(load(BAD)), reply("I corrected it"), call(load(COUNTER)), reply("It is finished")], ["y"])
+    out, req = b.say("count", [call("man asm"), reply("It is loaded"), call(load(BAD)), reply("I corrected it"), call(load(COUNTER) + "\nstart count 10"), reply("It is finished")], ["y"])
     assert "loaded no program" in out and "did not try again" in out and "count is running" in outputs(req[5])[0], out
-    b.say("! kill count")
-    out, req = b.say("count", [call(load(BAD)), reply("I will correct the program"), call(load(COUNTER)), reply("It is finished")], ["y"])
+    b.say("! stop count")
+    out, req = b.say("count", [call(load(BAD)), reply("I will correct the program"), call(load(COUNTER) + "\nstart count 10"), reply("It is finished")], ["y"])
     assert "last command failed" in req[2]["messages"][-1]["content"] and "count is running" in outputs(req[3])[0], req
-    b.say("! kill count")
+    b.say("! stop count")
     out, req = b.say("count", [call(load(BAD)), reply("I will correct the program"), reply("It is not finished")])
     assert out.count("did not try again") == 1 and "It is not finished" in out and "did not change the board" in out, out
     yield "repeated mistakes"
@@ -504,35 +531,46 @@ def test(b):
     assert 6 < count < 28, count
     yield f"long conversation, {count} messages kept"
 
-    # Saved functions. Restarting is tested on the board, as QEMU has no flash.
+    # Programs that are kept, and commands at boot. Restarting is tested on the board, as QEMU has no flash.
     b.say("/clear")
-    out, req = b.say("keep it", [call("rule led on temp -gt 65 off temp -lt 60\nsave led"), call("save led_rule"), reply("fine")])
-    assert outputs(req[1])[0].endswith("error: there is no function 'led', only: led_rule"), req[1]
-    assert outputs(req[2]) == ["ok: led_rule is saved, it starts again after every restart"], req[2]
-    assert "did not change" not in out and " failures, saved" in b.say("/status")[0]
-    assert "Only an older version is saved" in b.say("! rule led on temp -gt 66 off temp -lt 60")[0]
-    assert ", an older version is saved" in b.say("/status")[0]
-    b.say("! save led_rule")
-    assert " failures, saved" in b.say("/status")[0]
-    assert "ok: led_rule removed" in b.say("! kill led_rule")[0] and "saved" not in b.say("/status")[0]
-    assert "no function 'led_rule'" in b.say("! save led_rule")[0]
-    # What needs a yes to start also needs one to be saved
-    long = ".func long\n.period 100\nli t0, 1\n" + "sltiu t0, t0, -2048\n" * 120 + "ret"
-    broken = ".func broken\n.period 10\nfail 7"
-    b.say("load", [call("man asm"), call(load(COUNTER), load(long), load(broken)), reply("fine")], ["y"] * 3)
-    b.wait(r"\[notify\] broken .*?\n> ")
-    out, req = b.say("save", [call("save count")], ["n"])
-    assert "count will start at every boot without asking. " in out and "Cancelled" in out, out
-    assert "saved" not in b.say("/status")[0]
-    assert "count is saved" in b.say("! save count", user=["y"])[0] and "count is saved" in b.say("! save count")[0]
-    assert "too long to be saved" in b.say("! save long")[0]
-    assert "stopped after failures" in b.say("! save broken")[0]
-    b.say("! pin water_pump blink 100", user=["y"])
-    assert "water_pump_rule is saved" in b.say("! save water_pump_rule", user=["y"])[0]
-    for name in ("count", "long", "broken", "water_pump_rule"):
-        assert f"ok: {name} removed" in b.say(f"! kill {name}")[0]
-    assert "no functions loaded" in b.say("/status")[0] and "saved" not in b.say("/status")[0]
-    yield "save"
+    long = ".func long\nli t0, 1\n" + "sltiu t0, t0, -2048\n" * 120 + "ret"
+    out, req = b.say("load", [call("man asm"), call(load(COUNTER) + "\nsave cout\nstatus"), call("save count"), call(load(long)),
+                              reply("fine"), reply("fine")], ["y"] * 2)
+    assert "error: there is no program 'cout', only: count. Load it first" in outputs(req[2])[0], req[2]
+    assert outputs(req[3]) == ["ok: program count is saved, you can still use it after a restart"], req[3]
+    assert "longer than 2048 bytes" in outputs(req[4])[0], req[4]
+    out = b.say("/status")[0]
+    assert "program count: saved" in out and "nothing is running" in out and "boot" not in out, out
+    b.say("/clear")
+    b.say("again", [call("man asm"), call(load(COUNTER)), call(load(COUNTER.replace("1", "2"))), reply("fine")], ["y"] * 2)
+    assert "program count: an older version is saved" in b.say("/status")[0]
+    assert "nothing runs at boot" in b.say("! boot")[0]
+    out, req = b.say("also after a restart", [call("rule led on temp -gt 65  off temp -lt 60\nboot add led_rule"),
+                                              call("boot add rule led on temp -gt 6 off temp -lt 5", "boot add nope", "boot add", "boot add start count 100",
+                                                   "boot add boot rm 1", "boot add no such", "boot"), reply("fine")])
+    assert outputs(req[1])[0].endswith("\nok: this runs at every boot: rule led on temp -gt 65  off temp -lt 60"), req[1]
+    r = outputs(req[2])
+    assert all("start it first" in x and "usage: boot add NAME" in x for x in r[:4]) and all("cannot run at boot" in x for x in r[4:6]), r
+    assert r[6] == "1: rule led on temp -gt 65  off temp -lt 60", r
+    assert "at every boot:\n1: rule led on" in b.say("/status")[0]
+    # What needs a yes to run also needs one here
+    b.say("! start count 100")
+    assert "At every boot, this will run without asking: start count 100" in b.say("! boot add count", user=["n"])[0]
+    assert "The program count is not saved, so it would be missing then: also run save count" in b.say("! boot add count", user=["y"])[0]
+    b.say("! save count")
+    b.say("! stop count")
+    assert "start it first" in b.say("! boot add count")[0]
+    assert "not saved" not in b.say("! boot add pin water_pump on ", user=["y"])[0]
+    assert "1: rule led" in b.say("! stop led_rule")[0]
+    assert "there is no line 4. There are:\n1: rule" in b.say("! boot rm 4")[0]
+    b.say("! boot rm 2")
+    assert b.say("! boot")[0].endswith("\n1: rule led on temp -gt 65  off temp -lt 60\n2: pin water_pump on")
+    b.say("! boot rm 1")
+    b.say("! boot rm 1")
+    assert "is deleted" in b.say("! rm count")[0]
+    out = b.say("/status")[0]
+    assert "nothing is running" in out and "program" not in out and "boot" not in out, out
+    yield "save, boot"
 
     # What is remembered is part of every request, also after /clear
     b.say("/clear")
@@ -582,7 +620,8 @@ def main():
         for name in test(board):
             print(f"[PASS] {name}", flush=True)
     except AssertionError as e:
-        print(f"[FAIL] {e}\n--- last output ---\n{board.log[-1500:]}")
+        line = traceback.extract_tb(e.__traceback__)[1].lineno
+        print(f"[FAIL] line {line}: {e}\n--- last output ---\n{board.log[-1500:]}")
         return 1
     finally:
         board.proc.kill()
