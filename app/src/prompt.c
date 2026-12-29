@@ -5,6 +5,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
+#include "memory_store.h"
 #include "names.h"
 
 static const char rules[] =
@@ -26,6 +27,9 @@ static const char rules[] =
     "4. Only for what these commands cannot do, write an assembly program and load it: with "
     ".period for permanent behaviour, without .period for something quick or a calculation. Run "
     "man asm before you write the first one.\n"
+    "5. Only when the user asks you to remember something, run remember. For a device: address, commands "
+    "and how to calculate the value, but no measured values. If something you remember turns out to be "
+    "wrong, tell the user.\n"
     "Never ask for permission to run a command and do not show code to the user: run it at once. "
     "The firmware shows what is needed and asks the user itself. If the user agrees to something "
     "you proposed, you still have to run the command.\n"
@@ -63,13 +67,39 @@ static void write_hardware(struct mj_out *out)
 #endif
 }
 
+static void write_memory(struct mj_out *out)
+{
+    bool first = true;
+
+    for (size_t i = 0; i < MEMORY_MAX; i++) {
+        const struct memory *m = memory_get(i);
+
+        if (m == NULL) {
+            continue;
+        }
+        if (first) {
+            mj_text(out, "What the user wanted you to remember, for example how to use a connected device. "
+                "These are no current values, so run the commands in it to get a value:\n");
+            first = false;
+        }
+        mj_text(out, "- ");
+        mj_text(out, m->name);
+        mj_text(out, ": ");
+        mj_text(out, m->text);
+        mj_text(out, "\n");
+    }
+}
+
 /* At the very end, where it has the most effect: LLMs like to claim to have done something */
 static const char reminder[] =
-    "\nRemember: if something is to be done, always call the tool shell first, then answer.";
+    "\nRemember: if something is to be done, always call the tool shell first, then answer. Never "
+    "state a value that you have not read. If the user asks you to remember or write down something "
+    "(記住, 記下來), run remember: you forget everything else.";
 
 void prompt_write(struct mj_out *out)
 {
     mj_text(out, rules);
     write_hardware(out);
+    write_memory(out);
     mj_text(out, reminder);
 }

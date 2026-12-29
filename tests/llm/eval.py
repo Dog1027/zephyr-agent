@@ -195,6 +195,34 @@ def notifies(result, cli):
            or "call notify" in (result.source or ""))
 
 
+def calibration(result, cli):
+    expect("the value was not read", re.search(r"^  \$ i2c read (?:0x)?50 (?:0x)?40\b", result.output, re.M | re.I))
+    expect("30 is not in the answer", re.search(r"(?<![\d.])30(?!\d|\.0*[1-9])", result.answers[-1]))
+
+
+def remembers(result, cli):
+    note = re.search(r"^  ok: remembered (.*)", result.output, re.M)
+    expect("nothing was remembered", note)
+    expect("the address is not in it", "50" in note[1] and "40" in note[1])
+
+
+def remembers_nothing(result, cli):
+    calibration(result, cli)
+    expect("something was remembered without being asked", "ok: remembered" not in result.output)
+
+
+CALIBRATION = "! i2c write 50 40 01 2c"  # 300
+# Commands of the user in the conversation before
+SETUP = {
+    "noremember": [CALIBRATION],
+    "recall": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
+               "high byte first, unit 0.1 degrees"],
+    "remember": [CALIBRATION],
+    "unknown": [CALIBRATION],
+    "wrong": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 51: i2c read 51 40 2, "
+              "high byte first, unit 0.1 degrees"],
+}
+
 QUESTIONS = {
     "on": ("開燈", set_led),
     "temperature": ("現在幾度？", temperature),
@@ -204,6 +232,13 @@ QUESTIONS = {
     "notify": ("溫度超過 40 度的時候告訴我", notifies),
     "scan": ("I2C 上接了什麼？", scan),
     "eeprom": ("I2C 上有一顆 AT24C02，把 DE AD BE EF 寫到位址 0x10，再讀回來確認", eeprom),
+    "noremember": ("I2C 上有一顆 AT24C02，內部位址 0x40 開始的兩個位元組是校正值，高位元組在前，單位 0.1 度。"
+                   "讀出來告訴我是幾度", remembers_nothing),
+    "remember": ("記住：校正值在 I2C 位址 50 的 AT24C02，用 i2c read 50 40 2 讀，高位元組在前，單位 0.1 度",
+                 remembers),
+    "recall": ("校正值是幾度？", calibration),
+    "unknown": ("校正值是幾度？", calibration),  # to compare: cannot be known
+    "wrong": ("校正值是幾度？", calibration),
     "once": ("寫一個程式，算出現在溫度的平方再加 7，告訴我結果", once),
     "band": ("溫度在 20 到 30 度之間開燈，其他時候關燈", program(band)),
     "count": ("每秒檢查一次，溫度連續 3 次超過 30 度才開燈，否則關燈", program(count3)),
@@ -303,6 +338,9 @@ def main():
                     board.wait(r"輸入 /help 查看說明\n")
                     board.wait(r"> ")
                     board.say("/model " + args.model)
+                    for command in SETUP.get(name, []):
+                        assert "error" not in board.say(command)[0], command
+                    board.say("/clear")
                     result = converse(board, args.url, question)
                     judge(result, cli)
                 except (ExecutionError, AssertionError, OSError, KeyError, ValueError) as e:

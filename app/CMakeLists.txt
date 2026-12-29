@@ -43,6 +43,7 @@ target_sources(app PRIVATE
   src/menu.c
   src/minijson.c
   src/main.c
+  src/memory_store.c
   src/names.c
   src/prompt.c
   src/runtime.c
@@ -55,6 +56,7 @@ target_sources(app PRIVATE
   src/commands/help.c
   src/commands/i2c.c
   src/commands/pin.c
+  src/commands/remember.c
   src/commands/rule.c
   src/commands/sleep.c
   src/commands/status.c

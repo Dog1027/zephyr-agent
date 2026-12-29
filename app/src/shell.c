@@ -40,6 +40,9 @@ static const struct allowed {
         "permanent: tell the user each time INPUT gets above N, or below N with -lt", true },
     { "load", "<<EOF", "run the assembly program in the next lines, up to EOF: once, or permanently if it has .period", true },
     { "kill", "NAME", "stop and remove a rule or function", true },
+    { "remember", "[NAME TEXT]", "only if the user asks: remember TEXT for later conversations, in one line. "
+        "Replaces what has the same NAME. Without arguments: show everything", true },
+    { "forget", "NAME", "the opposite of remember", true },
     { "man asm", "", "the assembly manual, read it before load" },
     { "help", "", "this list" },
 };

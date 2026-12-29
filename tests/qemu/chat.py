@@ -433,6 +433,39 @@ def test(b):
     assert 6 < count < 28, count
     yield f"long conversation, {count} messages kept"
 
+    # What is remembered is part of every request, also after /clear
+    b.say("/clear")
+    _, req = b.say("記住", [call("remember", "forget nope"),
+                            call("remember x"), call('remember "two words"'), call("remember much " + "x" * 201),
+                            call("remember " + "n" * 16 + " x"),
+                            call("remember sht31 at 0x44, it's 2400 then \"direct_read\" 6",
+                                 'remember EE: "at 50"', "remember"), reply("好")])
+    out = [o for r in req[1:] for o in outputs(r)]
+    assert out[0] == "nothing is remembered" and out[1].startswith("error: there is no nope"), out
+    assert "0 bytes" in out[2] and "usage: remember [NAME TEXT]" in out[2], out
+    assert "not a name" in out[3] and "201 bytes" in out[4] and "not a name" in out[5], out
+    assert out[6] == "ok: remembered sht31: at 0x44, it's 2400 then \"direct_read\" 6", out
+    assert out[7] == "ok: remembered EE: at 50" and out[8].endswith("6\nEE: at 50"), out
+    assert "wanted you to remember" not in req[0]["messages"][0]["content"]
+    b.say("/clear")
+    b.say("! remember ee 位址 50")
+    system = b.say("嗨", [reply("嗨")])[1][0]["messages"][0]["content"]
+    assert "- ee: 位址 50\n" in system and "EE" not in system and "- sht31: at 0x44" in system, system
+    # The oldest is forgotten; remembering it again makes it new
+    for i in range(6):
+        assert "forgotten" not in b.say(f"! remember n{i} x{i}")[0]
+    assert "forgotten" not in b.say("! remember SHT31 y")[0]
+    assert "forgotten. Tell the user: ee: 位址 50" in b.say("! remember n6 x")[0]
+    assert "n0: x0" in b.say("! remember n7 x")[0]
+    assert "ok: forgot n3" in b.say("! forget n3")[0]
+    assert "forgotten" not in b.say("! remember n8 x")[0]
+    out = b.say("! remember")[0]
+    assert re.findall(r"^(\w+): ", out, re.M) == ["SHT31", "n6", "n7", "n1", "n2", "n8", "n4", "n5"], out
+    for name in ["sht31", "n1", "n2", "n4", "n5", "n6", "n7", "n8"]:
+        assert f"ok: forgot {name}" in b.say(f"! forget {name}")[0]
+    assert "nothing is remembered" in b.say("! remember")[0]
+    yield "remember, forget"
+
     # One turn that does not fit: no call may be left without a result
     b.say("/clear")
     out, _ = b.say("太多", [call("pin led on"), call("man asm"), call(*["man asm"] * 12)])

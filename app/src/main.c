@@ -13,6 +13,7 @@
 #include "crash.h"
 #include "hwtest.h"
 #include "inputs.h"
+#include "memory_store.h"
 #include "menu.h"
 #include "runtime.h"
 #include "selftest.h"
@@ -46,6 +47,7 @@ int main(void)
     }
 
     ret = chat_config_load();
+    memory_load();
     if (IS_ENABLED(CONFIG_WIFI)) {
         chat_wifi_init();
         chat_wifi_connect();
