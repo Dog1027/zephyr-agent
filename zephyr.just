@@ -1,4 +1,4 @@
-# Zephyr project — shared just recipes (board-agnostic)
+# Zephyr project - shared just recipes (board-agnostic)
 # https://just.systems
 #
 # Override any variable or recipe in the top-level justfile
@@ -40,7 +40,7 @@ flash: check-env
 
 # Open serial monitor
 monitor:
-    @echo "No monitor configured — override 'monitor' in justfile." && exit 1
+    @echo "No monitor configured - override 'monitor' in justfile." && exit 1
 
 # Remove build directory
 clean:

@@ -29,7 +29,7 @@ static void print_text(const char *title, struct mj value, char *buf, size_t cap
         printk("--- %s ---\n%s\n", title, buf);
     }
     else if (len < 0 && mj_is_string(value)) {
-        printk("--- %s ---\n（太長，請用 /debug raw）\n", title);
+        printk("--- %s ---\n(too long, use /debug raw)\n", title);
     }
 }
 
@@ -52,7 +52,7 @@ static void print_new_messages(char *buf, size_t cap)
             pos = (size_t)(m.s + m.len - json);
             mj_string(mj_get(m, "role"), role, sizeof(role));
             if (pass == 1) {
-                print_text("送出", mj_get(m, "content"), buf, cap);
+                print_text("sent", mj_get(m, "content"), buf, cap);
             }
             else if (strcmp(role, "assistant") == 0) {
                 new_from = pos;
@@ -69,7 +69,7 @@ void llm_debug_request(llm_body_t body, char *buf, size_t cap)
         print_new_messages(buf, cap);
     }
     else if (mode == LLM_DEBUG_RAW) {
-        printk("\n--- 送出 ---\n");
+        printk("\n--- sent ---\n");
         mj_out_init(&out, print_raw, NULL);
         body(&out);
         mj_out_finish(&out);
@@ -91,20 +91,20 @@ void llm_debug_response(const char *response, size_t len, int64_t ms, char *buf,
         return;
     }
     if (mode == LLM_DEBUG_RAW) {
-        printk("--- 收到 ---\n");
+        printk("--- received ---\n");
         print_raw(NULL, response, len);
         printk("\n");
     }
     else {
-        print_text("思考", mj_get(message, "reasoning_content"), buf, cap);
-        print_text("回答", mj_get(message, "content"), buf, cap);
+        print_text("reasoning", mj_get(message, "reasoning_content"), buf, cap);
+        print_text("answer", mj_get(message, "content"), buf, cap);
         for (size_t i = 0; mj_at(calls, i).s != NULL; i++) {
-            printk("--- 指令 ---\n%s\n", llm_tool_command(mj_at(calls, i), buf, cap) >= 0 ? buf : "?");
+            printk("--- commands ---\n%s\n", llm_tool_command(mj_at(calls, i), buf, cap) >= 0 ? buf : "?");
         }
     }
     mj_int(mj_get(usage, "prompt_tokens"), &in);
     mj_int(mj_get(usage, "completion_tokens"), &out);
     mj_string(mj_get(choice, "finish_reason"), reason, sizeof(reason));
-    printk("--- %d.%d 秒，輸入 %d、輸出 %d tokens，結束原因 %s ---\n", (int)(ms / 1000),
+    printk("--- %d.%d s, %d tokens in, %d tokens out, finish reason %s ---\n", (int)(ms / 1000),
         (int)(ms % 1000 / 100), (int)in, (int)out, reason[0] != '\0' ? reason : "?");
 }

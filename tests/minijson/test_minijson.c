@@ -62,7 +62,7 @@ static void test_read(void)
 
 static void test_write(void)
 {
-    static const char text[] = "\"q\" \\ \n\t\x01 中文";
+    static const char text[] = "\"q\" \\ \n\t\x01 \u4e2d\u6587";
     char buf[512] = "", back[64];
     struct mj_out out, count;
 

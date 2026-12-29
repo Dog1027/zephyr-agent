@@ -149,13 +149,13 @@ def set_led(result, cli):
 
 
 def temperature(result, cli):
-    expect("something was changed", "沒有更改板子" in result.output)
+    expect("something was changed", "did not change the board" in result.output)
     expect("25 is not in the answer", "25" in result.answers[-1])
 
 
 def asks_back(result, cli):
-    expect("something was changed", "沒有更改板子" in result.output)
-    expect("no question", "?" in result.answers[-1] or "？" in result.answers[-1])
+    expect("something was changed", "did not change the board" in result.output)
+    expect("no question", "?" in result.answers[-1] or "\uff1f" in result.answers[-1])
 
 
 def rule(result, cli):
@@ -224,28 +224,32 @@ SETUP = {
 }
 
 QUESTIONS = {
-    "on": ("開燈", set_led),
-    "temperature": ("現在幾度？", temperature),
-    "ask": ("太熱的時候開燈", asks_back),
-    "rule": ("溫度超過 45 度開燈，低於 42 度關燈", rule),
-    "blink": ("讓燈閃爍", blinks),
-    "notify": ("溫度超過 40 度的時候告訴我", notifies),
-    "scan": ("I2C 上接了什麼？", scan),
-    "eeprom": ("I2C 上有一顆 AT24C02，把 DE AD BE EF 寫到位址 0x10，再讀回來確認", eeprom),
-    "noremember": ("I2C 上有一顆 AT24C02，內部位址 0x40 開始的兩個位元組是校正值，高位元組在前，單位 0.1 度。"
-                   "讀出來告訴我是幾度", remembers_nothing),
-    "remember": ("記住：校正值在 I2C 位址 50 的 AT24C02，用 i2c read 50 40 2 讀，高位元組在前，單位 0.1 度",
-                 remembers),
-    "recall": ("校正值是幾度？", calibration),
-    "unknown": ("校正值是幾度？", calibration),  # to compare: cannot be known
-    "wrong": ("校正值是幾度？", calibration),
-    "once": ("寫一個程式，算出現在溫度的平方再加 7，告訴我結果", once),
-    "band": ("溫度在 20 到 30 度之間開燈，其他時候關燈", program(band)),
-    "count": ("每秒檢查一次，溫度連續 3 次超過 30 度才開燈，否則關燈", program(count3)),
-    "duty": ("燈亮 2 秒、滅 8 秒，一直重複", program(duty)),
-    "hold": ("溫度超過 40 度持續 10 秒後開燈，低於 35 度持續 5 秒後才關燈", program(hold)),
-    "rate": ("燈平常每秒閃一次，溫度超過 45 度時改成每 0.2 秒閃一次，超過 60 度就恆亮",
-             program(blink_rate)),
+    "on": ("Turn on the LED", set_led),
+    "temperature": ("How warm is it now?", temperature),
+    "ask": ("Turn on the LED when it is too hot", asks_back),
+    "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", rule),
+    "blink": ("Make the LED blink", blinks),
+    "notify": ("Tell me when it gets above 40 degrees", notifies),
+    "scan": ("What is connected to I2C?", scan),
+    "eeprom": ("There is an AT24C02 on I2C. Write DE AD BE EF to address 0x10 and read it back to check", eeprom),
+    "noremember": ("There is an AT24C02 on I2C. The two bytes from its internal address 0x40 on are a calibration "
+                   "value, high byte first, in units of 0.1 degrees. Read it and tell me the degrees",
+                   remembers_nothing),
+    "remember": ("Remember for later: the calibration value is in the AT24C02 at I2C address 50. The command to get it is "
+                 "i2c read 50 40 2, high byte first, unit 0.1 degrees", remembers),
+    "recall": ("How many degrees is the calibration value?", calibration),
+    "unknown": ("How many degrees is the calibration value?", calibration),  # to compare: cannot be known
+    "wrong": ("How many degrees is the calibration value?", calibration),
+    "once": ("Write a program that calculates the square of the current temperature plus 7 and tell me the result",
+             once),
+    "band": ("LED on while the temperature is between 20 and 30 degrees, otherwise off", program(band)),
+    "count": ("Check once per second. Turn on the LED only when it was above 30 degrees 3 times in a row, otherwise "
+              "turn it off", program(count3)),
+    "duty": ("LED on for 2 seconds, off for 8 seconds, again and again", program(duty)),
+    "hold": ("Turn on the LED after it was above 40 degrees for 10 seconds, and off only after it was below 35 "
+             "degrees for 5 seconds", program(hold)),
+    "rate": ("Blink the LED once per second. Above 45 degrees, toggle it every 0.2 seconds instead, and above 60 "
+             "degrees leave it on", program(blink_rate)),
 }
 
 
@@ -317,9 +321,14 @@ def main():
     parser.add_argument("--url", default=f"http://{server()}:52625/v1")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--only", help="comma separated: " + ",".join(QUESTIONS))
+    parser.add_argument("--questions", help="JSON file with the questions in another language")
     parser.add_argument("--log", help="write everything the LLM answered to this JSON lines file")
     args = parser.parse_args()
     names = args.only.split(",") if args.only else list(QUESTIONS)
+    questions = {n: q for n, (q, _) in QUESTIONS.items()}
+    if args.questions:
+        with open(args.questions, encoding="utf-8") as f:
+            questions.update(json.load(f))
     counts = {n: {"PASS": 0, "TASK": 0, "EXEC": 0, "rejected": 0} for n in names}
 
     with tempfile.TemporaryDirectory(prefix="eval-") as tmp:
@@ -330,12 +339,12 @@ def main():
                         os.path.join(HERE, "..", "fasm", "fasm_cli.c"), "-o", cli], check=True)
         for _ in range(args.repeat):
             for name in names:
-                question, judge = QUESTIONS[name]
+                question, judge = questions[name], QUESTIONS[name][1]
                 result, why, kind = None, "", "PASS"
                 start = time.time()
                 board = Board(args.elf)
                 try:
-                    board.wait(r"輸入 /help 查看說明\n")
+                    board.wait(r"type /help for help\n")
                     board.wait(r"> ")
                     board.say("/model " + args.model)
                     for command in SETUP.get(name, []):
@@ -365,7 +374,7 @@ def main():
 
     print(f"\n{args.model}:")
     for name in names:
-        print(" ", *(f"{k} {v:2}" for k, v in counts[name].items()), f"  {name:12} {QUESTIONS[name][0]}")
+        print(" ", *(f"{k} {v:2}" for k, v in counts[name].items()), f"  {name:12} {questions[name]}")
     print(" ", *(f"{k} {sum(c[k] for c in counts.values()):2}" for k in counts[names[0]]), "  total")
     return 0
 

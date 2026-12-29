@@ -29,8 +29,8 @@ bool command_confirm_pins(const struct shell *sh, uint32_t mask)
         if ((mask & BIT(pins[i].gpio)) == 0 || !pins[i].confirm) {
             continue;
         }
-        printk("即將使用 %s（GPIO%u）。", pins[i].name, pins[i].gpio);
-        if (!console_confirm("要繼續嗎？")) {
+        printk("About to use %s (GPIO%u). ", pins[i].name, pins[i].gpio);
+        if (!console_confirm("Continue?")) {
             shell_print(sh, "The user refused.");
             return false;
         }

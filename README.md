@@ -15,8 +15,7 @@ serial terminal and an LLM server.
 Done. The LED switches on above 65 °C and off below 60 °C.
 ```
 
-Runs on the ESP32-C3 (RV32IMC, about 400 KB SRAM) with Zephyr RTOS. The messages of the firmware are in
-Traditional Chinese; the LLM answers in the language of the user.
+Runs on the ESP32-C3 (RV32IMC, about 400 KB SRAM) with Zephyr RTOS. The LLM answers in the language of the user.
 
 ## Quick start
 
@@ -238,7 +237,8 @@ just eval qwen3.5-dflash2:9b --repeat 3
 
 This runs the real firmware in QEMU with the real LLM. `EXEC` means that nothing was executed, which the
 prompt and firmware should prevent. `TASK` means that it did the wrong thing, which needs a better model. The
-questions are in `tests/llm/eval.py`.
+questions are in `tests/llm/eval.py`. To ask them in
+another language, pass a file such as `--questions tests/llm/questions.zh-TW.json`.
 
 ## Tests
 

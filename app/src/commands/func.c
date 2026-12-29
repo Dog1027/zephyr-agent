@@ -40,18 +40,18 @@ static void print_error(const struct shell *sh, enum runtime_err err, const char
 static bool user_agrees(const struct shell *sh, const char *source, size_t len)
 {
     if (as.period_ms == 0) {
-        printk("\n--- 程式 %s，只執行一次 ---\n控制腳位：", as.name);
+        printk("\n--- program %s, runs once ---\nControls: ", as.name);
     }
     else {
-        printk("\n--- 函式 %s，每 %u ms 執行一次 ---\n控制腳位：", as.name, (unsigned int)as.period_ms);
+        printk("\n--- function %s, every %u ms ---\nControls: ", as.name, (unsigned int)as.period_ms);
     }
     for (size_t i = 0; i < NUM_PINS; i++) {
         if ((as.gpio_used & BIT(pins[i].gpio)) != 0) {
-            printk("%s（GPIO%u） ", pins[i].name, pins[i].gpio);
+            printk("%s (GPIO%u) ", pins[i].name, pins[i].gpio);
         }
     }
-    printk("%s\n%.*s\n", as.gpio_used == 0 ? "無" : "", (int)len, source);
-    if (!console_confirm(as.period_ms == 0 ? "要執行嗎？" : "要載入嗎？")) {
+    printk("%s\n%.*s\n", as.gpio_used == 0 ? "no pins" : "", (int)len, source);
+    if (!console_confirm(as.period_ms == 0 ? "Run it?" : "Load it?")) {
         shell_print(sh, "The user refused.");
         return false;
     }

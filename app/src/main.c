@@ -20,7 +20,7 @@
 
 int main(void)
 {
-    static const char wide_mark[] = "！"; /* from a Chinese keyboard */
+    static const char wide_mark[] = "\uff01"; /* full width !, as some input methods write it */
     static char line[512];
     struct crash_info crash;
     int ret;
@@ -54,14 +54,14 @@ int main(void)
     }
 
     k_sleep(K_SECONDS(2));
-    printk("\n" PORT_NAME " agent v%s，輸入 /help 查看說明\n", APP_VERSION_STRING);
+    printk("\n" PORT_NAME " agent v%s, type /help for help\n", APP_VERSION_STRING);
     if (ret != 0) {
-        printk("無法讀取設定（錯誤 %d）\n", ret);
+        printk("Cannot read the settings (error %d)\n", ret);
     }
     if (crash.kind != CRASH_NONE) {
-        printk("上次因為%s而重開機（%s，pc 0x%08x，cause %u），函式都已清除\n",
-            crash.kind == CRASH_FAULT ? "錯誤" : "卡死",
-            crash.name[0] != '\0' ? crash.name : "韌體本身", (unsigned int)crash.pc,
+        printk("Restarted after a %s (%s, pc 0x%08x, cause %u). All functions were removed\n",
+            crash.kind == CRASH_FAULT ? "fault" : "hang",
+            crash.name[0] != '\0' ? crash.name : "the firmware itself", (unsigned int)crash.pc,
             (unsigned int)crash.cause);
     }
 

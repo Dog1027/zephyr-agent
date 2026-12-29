@@ -116,13 +116,13 @@ void events_print(void)
             continue;
         }
         if (e.kind == EVENT_STOPPED) {
-            printk("[通知] %s 連續失敗，已停用（錯誤碼 %d）", e.program, (int)e.value);
+            printk("[notify] %s kept failing and was stopped (error code %d)", e.program, (int)e.value);
         }
         else {
-            printk("[通知] %s：%d", e.program, (int)e.value);
+            printk("[notify] %s: %d", e.program, (int)e.value);
         }
         if (e.to_show > 1) {
-            printk("（共 %u 次）", (unsigned int)e.to_show);
+            printk(" (%u times)", (unsigned int)e.to_show);
         }
         printk("\n");
     }

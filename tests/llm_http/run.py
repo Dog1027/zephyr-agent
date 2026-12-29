@@ -9,8 +9,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TEXT = json.dumps({"content": "回答 " * 1500}, ensure_ascii=False).encode()
-EXPECTED_BODY = ["中文 \"x\"\n"] * 3000 + [0]
+TEXT = json.dumps({"content": "\u56de\u7b54 " * 1500}, ensure_ascii=False).encode()
+EXPECTED_BODY = ["\u4e2d\u6587 \"x\"\n"] * 3000 + [0]
 errors = []
 
 
@@ -81,9 +81,9 @@ def main():
     temporary = {name for name, r in results.items() if r == "-11"}  # LLM_E_TEMPORARY
     if temporary != {"busy", "drop", "refused"}:
         failed.append(f"wrong errors are temporary: {temporary}")
-    for name, message in (("busy", "HTTP 503：loading"), ("error", "HTTP 404：{\"error\":\"model not found\"}"), ("large", "太長"),
-                          ("drop", "連線中斷"), ("refused", "無法連到 127.0.0.1:18081"),
-                          ("tls", "請先設定伺服器")):
+    for name, message in (("busy", "HTTP 503: loading"), ("error", "HTTP 404: {\"error\":\"model not found\"}"), ("large", "too long"),
+                          ("drop", "Connection lost"), ("refused", "Cannot connect to 127.0.0.1:18081"),
+                          ("tls", "Set the server first")):
         if not results.get(name, "").startswith("-") or message not in out:
             failed.append(f"{name}: {results.get(name)}")
     if failed:

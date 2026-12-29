@@ -72,7 +72,7 @@ static int open_socket(const struct url *url)
     int sock;
 
     if (zsock_getaddrinfo(url->host, url->port, &hints, &addr) != 0 || addr == NULL) {
-        printk("找不到主機 %s\n", url->host);
+        printk("Cannot find the host %s\n", url->host);
         return -EHOSTUNREACH;
     }
     sock = zsock_socket(addr->ai_family, addr->ai_socktype, IPPROTO_TCP);
@@ -80,7 +80,7 @@ static int open_socket(const struct url *url)
         int err = errno;
 
         zsock_close(sock);
-        printk("無法連到 %s:%s（錯誤 %d）。LLM 伺服器有開啟並允許區域網路連線嗎？\n",
+        printk("Cannot connect to %s:%s (error %d). Is the LLM server running, and open to the local network?\n",
             url->host, url->port, err);
         sock = -err;
     }
@@ -197,11 +197,11 @@ int llm_request(const char *path, llm_body_t body, char *response, size_t cap)
     int ret;
 
     if (!chat_wifi_is_connected()) {
-        printk("Wi-Fi 尚未連線，請用 /wifi 設定，或用 /status 查看狀態。\n");
+        printk("Wi-Fi is not connected: set it with /wifi, or see /status.\n");
         return chat_config.ssid[0] != '\0' ? LLM_E_TEMPORARY : -ENETDOWN;
     }
     if (!parse_server(chat_config.server, path, &url)) {
-        printk("請先設定伺服器，例如：/server http://192.168.1.10:52625/v1\n");
+        printk("Set the server first, for example: /server http://192.168.1.10:52625/v1\n");
         return -EINVAL;
     }
     req.url = url.path;
@@ -234,19 +234,19 @@ int llm_request(const char *path, llm_body_t body, char *response, size_t cap)
         return ret;
     }
     if (ret == -ETIMEDOUT) {
-        printk("LLM 超過 %d 秒沒有回答\n", (int)(TIMEOUT_MS / MSEC_PER_SEC));
+        printk("No answer from the LLM for %d s\n", (int)(TIMEOUT_MS / MSEC_PER_SEC));
         return ret;
     }
     if (ret < 0 || t.status == 0) {
-        printk("連線中斷（錯誤 %d）\n", ret);
+        printk("Connection lost (error %d)\n", ret);
         return LLM_E_TEMPORARY;
     }
     if (t.status != 200) {
-        printk("伺服器回應 HTTP %d：%.200s\n", t.status, response);
+        printk("The server answered HTTP %d: %.200s\n", t.status, response);
         return is_temporary(t.status) ? LLM_E_TEMPORARY : -EIO;
     }
     if (t.too_long) {
-        printk("LLM 的回應太長\n");
+        printk("The answer of the LLM is too long\n");
         return -EMSGSIZE;
     }
     return (int)t.len;

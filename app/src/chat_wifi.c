@@ -101,7 +101,7 @@ bool chat_wifi_is_connected(void)
 void chat_wifi_print_status(void)
 {
     if (chat_config.ssid[0] == '\0') {
-        printk("Wi-Fi：未設定，請用 /wifi <名稱>\n");
+        printk("Wi-Fi: not set, use /wifi <name>\n");
     }
     else if (chat_wifi_is_connected()) {
         struct net_if *iface = net_if_get_first_wifi();
@@ -111,19 +111,19 @@ void chat_wifi_print_status(void)
         if (addr != NULL) {
             net_addr_ntop(NET_AF_INET, addr, ip, sizeof(ip));
         }
-        printk("Wi-Fi：已連到 %s，IP %s\n", chat_config.ssid, ip);
+        printk("Wi-Fi: connected to %s, IP %s\n", chat_config.ssid, ip);
     }
     else if (associated) {
-        printk("Wi-Fi：已連到 %s，等待 IP\n", chat_config.ssid);
+        printk("Wi-Fi: connected to %s, waiting for an IP address\n", chat_config.ssid);
     }
     else if (last_error != 0) {
-        printk("Wi-Fi：無法連到 %s（%s，代碼 %d），持續重試中\n", chat_config.ssid,
-            last_error == WIFI_STATUS_CONN_WRONG_PASSWORD ? "密碼錯誤"
-                : last_error == WIFI_STATUS_CONN_AP_NOT_FOUND ? "找不到這個網路，只支援 2.4 GHz"
-                                                              : "連線失敗",
+        printk("Wi-Fi: cannot connect to %s (%s, code %d), still trying\n", chat_config.ssid,
+            last_error == WIFI_STATUS_CONN_WRONG_PASSWORD ? "wrong password"
+                : last_error == WIFI_STATUS_CONN_AP_NOT_FOUND ? "network not found, only 2.4 GHz is supported"
+                                                              : "connection failed",
             last_error);
     }
     else {
-        printk("Wi-Fi：正在連到 %s\n", chat_config.ssid);
+        printk("Wi-Fi: connecting to %s\n", chat_config.ssid);
     }
 }

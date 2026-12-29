@@ -26,7 +26,7 @@ static void body(struct mj_out *out)
 {
     mj_raw(out, "[");
     for (int i = 0; i < 3000; i++) {
-        mj_quoted(out, "中文 \"x\"\n");
+        mj_quoted(out, "\u4e2d\u6587 \"x\"\n");
         mj_raw(out, ",");
     }
     mj_raw(out, "0]");

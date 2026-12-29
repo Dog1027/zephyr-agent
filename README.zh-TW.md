@@ -13,7 +13,7 @@
 設定好了，超過 65 度開燈，低於 60 度關燈。
 ```
 
-硬體是 ESP32-C3（RV32IMC、約 400 KB SRAM），使用 Zephyr RTOS。韌體訊息為繁體中文，LLM 以使用者的語言回答。
+硬體是 ESP32-C3（RV32IMC、約 400 KB SRAM），使用 Zephyr RTOS。韌體訊息為英文，LLM 以使用者的語言回答。
 
 ## 快速開始
 
@@ -219,6 +219,7 @@ just eval qwen3.5-dflash2:9b --repeat 3
 
 它在 QEMU 中執行真正的韌體，並連接真正的 LLM。`EXEC` 代表什麼都沒執行，應由提示詞與韌體排除；
 `TASK` 代表做錯了，要靠更好的模型改善。題目在 `tests/llm/eval.py`。
+要用其他語言提問，就以 `--questions` 指定檔案，例如 `--questions tests/llm/questions.zh-TW.json`。
 
 ## 測試
 

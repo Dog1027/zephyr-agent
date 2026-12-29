@@ -137,7 +137,7 @@ REJECT_WHOLE = [
 ]
 
 THRESHOLD = """\
-.func   fan                     # 高於 60 開，低於 55 關
+.func   fan                     # on above 60, off below 55
 .period 100
 
         lw   t0, ctx.temp

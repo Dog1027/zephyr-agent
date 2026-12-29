@@ -71,7 +71,7 @@ static int request_with_retry(void)
         if (ret != LLM_E_TEMPORARY || i == ARRAY_SIZE(wait_s)) {
             return ret;
         }
-        printk("%d 秒後重試（%d/%d），按 Ctrl-C 取消\n", wait_s[i], (int)i + 1,
+        printk("Trying again in %d s (%d/%d), Ctrl-C to cancel\n", wait_s[i], (int)i + 1,
             (int)ARRAY_SIZE(wait_s));
         for (int ms = 0; ms < wait_s[i] * 1000; ms += 50) {
             if (console_cancelled()) {
@@ -171,7 +171,7 @@ static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
     const char *cmd = llm_tool_command(call, text, sizeof(text)) > 0 ? shell_find(text, &len) : NULL;
 
     if (cmd == NULL) {
-        printk("  （空的指令）\n");
+        printk("  (empty command)\n");
         mj_text(out, "error: the argument command is missing");
         return true;
     }
@@ -182,7 +182,7 @@ static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
         turn->manual = manual;
         turn->reminded = false;
         turn->failed_last = result.failed;
-        printk("  %s\n", manual ? "（組語手冊）" : result.output);
+        printk("  %s\n", manual ? "(assembly manual)" : result.output);
         mj_text(out, result.output);
         cmd = shell_find(cmd + len, &len);
         if (turn->refused || turn->repeated >= MAX_REPEATED || (manual && !knows_manual)) {
@@ -230,9 +230,9 @@ static int reject_answer(struct turn *turn, const char *for_user, const char *fo
     int ret;
 
     turn->bad++;
-    printk("（%s）\n", for_user);
+    printk("(%s)\n", for_user);
     if (turn->bad == MAX_BAD) {
-        printk("請換個說法再試一次。\n");
+        printk("Please try again in other words.\n");
         return -ENODATA;
     }
     ret = history_add("user", for_llm);
@@ -246,11 +246,11 @@ static int after_commands(const struct turn *turn)
 
     if (turn->refused) {
         /* No further request: the LLM would only ask for the same again */
-        answer = "已取消。想怎麼改？";
+        answer = "Cancelled. What should be different?";
     }
     else if (turn->repeated >= MAX_REPEATED) {
         /* Kept in the history, so that the user can give a hint */
-        answer = "同樣的錯誤一直重複，我先停下來。可以換個說法，或告訴我要改哪裡。";
+        answer = "The same error keeps coming back, so I stop here. Say it in other words, or tell me what to change.";
     }
     else {
         return 1;
@@ -284,7 +284,7 @@ static int handle_response(struct turn *turn, size_t len, bool last)
     int ret;
 
     if (message.s == NULL) {
-        printk("看不懂 LLM 的回應：%.200s\n", response);
+        printk("Cannot understand the answer of the LLM: %.200s\n", response);
         return -EBADMSG;
     }
 
@@ -292,14 +292,14 @@ static int handle_response(struct turn *turn, size_t len, bool last)
     mj_string(mj_get(choice, "finish_reason"), reason, sizeof(reason));
     if (reason[0] != '\0' && strcmp(reason, "stop") != 0
         && strcmp(reason, "tool_calls") != 0) {
-        return reject_answer(turn, "LLM 的回答太長被截斷，沒有執行其中的動作",
+        return reject_answer(turn, "The answer was cut off because it was too long, nothing in it was run",
             "Your answer was cut off at the length limit and nothing of it was executed. Think "
             "less and answer shorter, with short comments in programs.");
     }
     mj_string(mj_get(message, "content"), text, sizeof(text));
     content = without_thinking(text);
     if (content[0] == '\0' && !has_calls) {
-        return reject_answer(turn, "LLM 沒有回答",
+        return reject_answer(turn, "The LLM gave no answer",
             "Your answer was empty. Answer the user or run a command.");
     }
     if (content[0] != '\0') {
@@ -308,7 +308,7 @@ static int handle_response(struct turn *turn, size_t len, bool last)
     if (!has_calls) {
         ret = history_add("assistant", content);
         if (ret == 0 && !last && shell_is_command(content)) {
-            return reject_answer(turn, "LLM 只寫出指令，沒有執行",
+            return reject_answer(turn, "The LLM only wrote the command and did not run it",
                 "This was only text, nothing was executed. Call the tool shell with this command.");
         }
         /* Models announce the next step and stop, or say that it is done. Not twice in a row:
@@ -317,10 +317,10 @@ static int handle_response(struct turn *turn, size_t len, bool last)
         if (ret == 0 && !last && !turn->reminded && (turn->manual || turn->failed_last)) {
             turn->reminded = true;
             return turn->manual
-                ? reject_answer(turn, "LLM 讀完手冊，但沒有載入程式",
+                ? reject_answer(turn, "The LLM read the manual, but loaded no program",
                     "No program was loaded: you only read the manual. Call the tool shell now with load "
                     "<<EOF and the complete program, or tell the user that it is not done.")
-                : reject_answer(turn, "上一個指令失敗，LLM 沒有再試",
+                : reject_answer(turn, "The last command failed and the LLM did not try again",
                     "Your last command failed, so it is not done. Call the tool shell now with the "
                     "corrected command, or tell the user what is not done and why.");
         }
@@ -378,23 +378,23 @@ void agent_chat(const char *user_text)
     if (ret == 0) {
         /* Models may claim to have done something without running a command */
         if (!turn.changed && !turn.refused) {
-            printk("（這次沒有更改板子）\n");
+            printk("(This did not change the board)\n");
         }
         return;
     }
 
     if (ret == LLM_E_CANCELLED) {
-        printk("已取消。");
+        printk("Cancelled. ");
     }
     else if (ret == -ELOOP) {
-        printk("已嘗試 %d 次仍未完成，先停下來。請換個說法或分成幾步。", MAX_ROUNDS);
+        printk("Stopped: not finished after %d tries. Say it in other words or in smaller steps. ", MAX_ROUNDS);
     }
     else if (ret == -ENOMEM) {
-        printk("這次對話太長，放不下了。");
+        printk("This conversation does not fit into the memory. ");
     }
     if (turn.changed) {
         /* The LLM must still know about it later */
-        printk("先前成功的動作仍然有效，可用 /status 查看。\n");
+        printk("What was done before still applies, see /status.\n");
         if (ret == -ENOMEM) {
             /* Without the calls that have no result */
             history_cancel_turn();
@@ -405,7 +405,7 @@ void agent_chat(const char *user_text)
         history_add_note("assistant", "(Stopped here without an answer. Every command with ok was done.)");
     }
     else {
-        printk("板子沒有變更。\n");
+        printk("The board was not changed.\n");
         history_cancel_turn();
     }
 }
@@ -454,9 +454,9 @@ void agent_list_models(void)
         printk("%s %s\n", strcmp(id, chat_config.model) == 0 ? "*" : " ", id);
     }
     if (usable == 0) {
-        printk("伺服器沒有列出模型\n");
+        printk("The server lists no models\n");
     }
     if (chat_config.model[0] == '\0') {
-        printk("請用 /model <名稱> 選擇模型\n");
+        printk("Choose one with /model <name>\n");
     }
 }

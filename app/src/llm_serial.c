@@ -50,11 +50,11 @@ int llm_request(const char *path, llm_body_t body, char *response, size_t cap)
     }
     response[MIN(len, cap - 1)] = '\0';
     if (len == 0) {
-        printk("連線中斷\n");
+        printk("Connection lost\n");
         return LLM_E_TEMPORARY;
     }
     if (len >= cap) {
-        printk("LLM 的回應太長\n");
+        printk("The answer of the LLM is too long\n");
         return -EMSGSIZE;
     }
     return (int)len;

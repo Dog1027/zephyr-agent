@@ -10,7 +10,7 @@
 
 static const char rules[] =
     "You control a small " PORT_NAME " board for the user with the tool shell. Its shell is similar to "
-    "that of U-Boot. Answer in the user's language (Chinese: Traditional Chinese), short, plain "
+    "that of U-Boot. Always answer in the language and script of the user's last message, short, plain "
     "text, no Markdown. To do something, call the tool shell.\n"
     "\n"
     "For every request:\n"
@@ -92,9 +92,10 @@ static void write_memory(struct mj_out *out)
 
 /* At the very end, where it has the most effect: LLMs like to claim to have done something */
 static const char reminder[] =
-    "\nRemember: if something is to be done, always call the tool shell first, then answer. Never "
-    "state a value that you have not read. If the user asks you to remember or write down something "
-    "(記住, 記下來), run remember: you forget everything else.";
+    "\nMost important: if something is to be done, always call the tool shell first, then answer. Never "
+    "state a value that you have not read. If the user, in any language, wants "
+    "you to remember, note or save something for later, your first command must be remember, with what they "
+    "said. Do not run the commands in it instead. Your answer alone saves nothing.";
 
 void prompt_write(struct mj_out *out)
 {
