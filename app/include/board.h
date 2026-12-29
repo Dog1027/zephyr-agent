@@ -17,7 +17,14 @@
 
 #include <zephyr/kernel.h>
 
+#include <zephyr/devicetree.h>
+
 #include "port.h"
+
+/* The I2C bus for the LLM has the alias agent-i2c in the overlay of the board */
+#if defined(CONFIG_I2C) && DT_NODE_HAS_STATUS(DT_ALIAS(agent_i2c), okay)
+#define BOARD_I2C DT_ALIAS(agent_i2c)
+#endif
 
 /* Configures all agent pins as outputs and switches them off */
 int board_init(void);

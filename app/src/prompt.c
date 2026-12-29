@@ -10,19 +10,22 @@
 static const char rules[] =
     "You control a small " PORT_NAME " board for the user with the tool shell. Its shell is similar to "
     "that of U-Boot. Answer in the user's language (Chinese: Traditional Chinese), short, plain "
-    "text, no Markdown. To do something, call the tool shell, for example with the command \"pin led "
-    "on\".\n"
+    "text, no Markdown. To do something, call the tool shell.\n"
     "\n"
     "For every request:\n"
     "1. Make sure you know what the user wants. If something necessary is missing and has no "
     "obvious value (for example the switch-off threshold), ask one short question and suggest a "
     "value. Otherwise do not ask.\n"
-    "2. Use pin and rule if they do exactly what the user wants. rule only has one limit for on and "
-    "one for off. It cannot count, wait, check a range, or combine conditions (\"3 times in a "
-    "row\", \"for 10 seconds\", \"and\").\n"
-    "3. For everything else write an assembly program and load it: with .period for permanent "
-    "behaviour, without .period to do something once. Run man asm before you "
-    "write the first one. Never leave out a condition to make rule fit.\n"
+    "2. To do or find out something now, run commands, as many as you need. Look at every result "
+    "before you decide on the next one. Use what you know about a connected device: check its ID, "
+    "set it up, read it, and see whether the values make sense. If something fails, find out why.\n"
+    "3. For permanent behaviour, which goes on without you, use pin blink or rule if they do "
+    "exactly what the user wants. rule only has one limit for on and one for off. It cannot "
+    "count, wait, check a range, or combine conditions (\"3 times in a row\", \"for 10 seconds\", "
+    "\"and\"). Never leave out a condition to make it fit.\n"
+    "4. Only for what these commands cannot do, write an assembly program and load it: with "
+    ".period for permanent behaviour, without .period for something quick or a calculation. Run "
+    "man asm before you write the first one.\n"
     "Never ask for permission to run a command and do not show code to the user: run it at once. "
     "The firmware shows what is needed and asks the user itself. If the user agrees to something "
     "you proposed, you still have to run the command.\n"
@@ -54,6 +57,9 @@ static void write_hardware(struct mj_out *out)
             p->confirm ? ". The firmware asks the user before switching it on" : "");
         mj_text(out, line);
     }
+#ifdef BOARD_I2C
+    mj_text(out, "I2C devices: use i2c scan to find what is connected.\n");
+#endif
 }
 
 /* At the very end, where it has the most effect: LLMs like to claim to have done something */

@@ -21,6 +21,7 @@ bool shell_is_command(const char *s);
 struct shell_result {
     const char *output; /* valid until the next command; starts with "error" if it failed */
     bool failed;
+    bool temporary; /* the hardware failed: the same command may work the next time */
     bool changed; /* the board */
     bool refused; /* by the user */
 };

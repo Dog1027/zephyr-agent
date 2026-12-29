@@ -8,6 +8,7 @@
 #include <zephyr/shell/shell_dummy.h>
 #include <zephyr/sys/util.h>
 
+#include "board.h"
 #include "commands/commands.h"
 
 /* The only check, and the same for all commands: what is not listed here is not run. See
@@ -21,6 +22,16 @@ static const struct allowed {
 } allowed[] = {
     { "status", "", "inputs, pins and functions" },
     { "pin", "PIN on|off", "switch an output pin once, right now", true },
+#ifdef BOARD_I2C
+    { "i2c scan", "", "list the addresses of the connected I2C devices" },
+    { "i2c read", "ADDR REG [COUNT]",
+        "read COUNT bytes from register REG on. In all i2c commands, all numbers are hexadecimal" },
+    { "i2c write", "ADDR REG [BYTE...]",
+        "write to register REG. For devices with 16-bit commands, REG is the command, for example 2400", true },
+    { "i2c direct_read", "ADDR [COUNT]",
+        "read without sending a register first, for example the answer to a command" },
+#endif
+    { "sleep", "SECONDS", "wait, for example 0.5 until a measurement is finished" },
     { "pin", "PIN blink MS", "permanent: toggle the pin every MS", true },
     { "rule", "PIN on INPUT -gt N off INPUT -lt N",
         "permanent: switch the pin at limits, for example rule led on temp -gt 70 off temp -lt 65, "
@@ -29,12 +40,6 @@ static const struct allowed {
     { "kill", "NAME", "stop and remove a rule or function", true },
     { "man asm", "", "the assembly manual, read it before load" },
     { "help", "", "this list" },
-#ifdef CONFIG_I2C_SHELL
-    { "i2c scan", "BUS", "find devices" },
-    { "i2c read", "BUS ADDR REG [BYTES]", "read registers, numbers are hexadecimal" },
-    { "i2c direct_read", "BUS ADDR [BYTES]", "read without a register address" },
-    { "i2c write", "BUS ADDR REG [BYTE...]", "write registers", true },
-#endif
 };
 
 /* --- Finding commands --- */
@@ -107,6 +112,7 @@ static int cmd_unknown(const struct shell *sh, size_t argc, char **argv)
     command_print_list(sh);
     return -ENOEXEC;
 }
+
 /* Not in the list above, so only shell_run() can use it */
 SHELL_CMD_REGISTER(unknown, NULL, NULL, cmd_unknown);
 
@@ -214,6 +220,7 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     ret = shell_execute_cmd(sh, entry != NULL ? line : "unknown");
     result.refused = ret == -ECANCELED;
     result.failed = ret < 0 && !result.refused;
+    result.temporary = ret == -EIO;
     result.changed = ret == 0 && entry->changes;
     /* The shell itself also returns -EINVAL for a wrong number of arguments */
     result.output = output(sh, result.failed, ret == -EINVAL ? line : NULL);

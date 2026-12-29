@@ -17,9 +17,9 @@ static int32_t call_pin_get(const int32_t *a)
     return board_pin_is_on((uint8_t)a[0]);
 }
 
-#if defined(CONFIG_I2C) && DT_NODE_HAS_STATUS(DT_ALIAS(agent_i2c), okay)
+#ifdef BOARD_I2C
 
-static const struct device *const i2c = DEVICE_DT_GET(DT_ALIAS(agent_i2c));
+static const struct device *const i2c = DEVICE_DT_GET(BOARD_I2C);
 
 static int32_t call_i2c_read(const int32_t *a)
 {

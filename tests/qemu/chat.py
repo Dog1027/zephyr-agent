@@ -26,6 +26,39 @@ def load(program):
 
 COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret"
 BAD = ".func count\n.period 10\nlw t0, ctx.nope\nret"
+# Uses the functions i2c_read and i2c_write
+EEPROM = """.func eeprom
+# write 3 bytes from register 4 on
+li a0, 0x50
+li a1, 4
+li a2, 0x923456
+li a3, 3
+call i2c_write
+sw a0, ctx.s0
+# read them again
+li a0, 0x50
+li a2, 3
+call i2c_read
+sw a0, ctx.s1
+# only the last two
+li a0, 0x50
+li a1, 5
+li a2, 2
+call i2c_read
+sw a0, ctx.s2
+# nobody has this address
+li a0, 0x51
+call i2c_read
+sw a0, ctx.s3
+li a0, 0x51
+call i2c_write
+sw a0, ctx.s4
+# too many bytes
+li a0, 0x50
+li a2, 4
+call i2c_read
+sw a0, ctx.s5
+ret"""
 
 
 def test(b):
@@ -40,7 +73,7 @@ def test(b):
     assert req == ["/models"]
     b.say("/model qwen3:4b")
     out, req = b.say("你好", [reply("你好！需要什麼？")])
-    assert "你好！需要什麼？\n（這次沒有操作板子）" in out, out
+    assert "你好！需要什麼？\n（這次沒有更改板子）" in out, out
     body = req[0]
     assert body["model"] == "qwen3:4b" and body["stream"] is False
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
@@ -64,13 +97,13 @@ def test(b):
     # One-time action, with and without a text
     out, req = b.say("開燈", [call("pin led on", text="好"), reply("已開燈")])
     assert outputs(req[1]) == ["ok: led is on"] and "好\n  $ pin led on\n  ok: led is on\n" in out, out
-    assert "已開燈" in out and "沒有操作" not in out
+    assert "已開燈" in out and "沒有更改" not in out
     assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "tool"]
     assert req[1]["messages"][-2]["content"] == "好", req[1]
     assert "pin led (GPIO8): on" in b.say("/status")[0]
     # Text is never executed
     out, _ = b.say("怎麼關燈", [reply("可以用：\n$ pin led off")])
-    assert "沒有操作板子" in out and "pin led (GPIO8): on" in b.say("/status")[0], out
+    assert "沒有更改板子" in out and "pin led (GPIO8): on" in b.say("/status")[0], out
     out, req = b.say("關燈", [reply("$ pin led off"), call("pin led off"), reply("好")])
     assert "Call the tool" in req[1]["messages"][-1]["content"] and "只寫出指令" in out, out
     b.say("開燈", [call("pin led on"), reply("好")])
@@ -162,13 +195,13 @@ def test(b):
     b.say("/clear")
     out, req = b.say("計數", [call(load(COUNTER), load("mov r1")), reply("好"), reply("好")])
     assert "Not loaded yet" in outputs(req[1])[0] and outputs(req[1])[1].startswith("Not run"), req[1]
-    assert "hot5" not in out and "沒有操作板子" in out, out
+    assert "hot5" not in out and "沒有更改板子" in out, out
     b.say("/clear")
     out, req = b.say("說明", [call("man asm"), reply("已載入"), reply("好")])
     assert "No program was loaded" in req[2]["messages"][-1]["content"] and "沒有載入程式" in out, out
     manual = outputs(req[1])[0]
-    assert "\ncall pin_set - a0 = pin" in manual and "i2c" not in manual, manual
-    assert "ASSEMBLY MANUAL" in manual and "沒有操作板子" in out, req[1]
+    assert "\ncall pin_set - a0 = pin" in manual and "\ncall i2c_read - a0 = device address" in manual, manual
+    assert "ASSEMBLY MANUAL" in manual and "沒有更改板子" in out, req[1]
     yield "assembly manual"
 
     # The error goes back to the LLM without asking the user
@@ -180,7 +213,7 @@ def test(b):
     b.say("! kill count")
     # Nothing after a refusal, not even another request
     out, _ = b.say("計數", [call(load(COUNTER), "pin led on")], ["n"])
-    assert "已取消。想怎麼改？" in out and "led is on" not in out and "沒有操作" not in out, out
+    assert "已取消。想怎麼改？" in out and "led is on" not in out and "沒有更改" not in out, out
     req = b.say("算了", [reply("好")])[1]
     assert [m["content"] for m in req[0]["messages"]][-4:-1] == [
         "The user refused.", "Not run, because of the result before.", "已取消。想怎麼改？"], req
@@ -219,10 +252,47 @@ def test(b):
     b.say("! kill led_rule")
     yield "programs that run once"
 
+    # The simulated EEPROM, first with commands and then with a program
+    out, req = b.say("找", [call("i2c scan"), call(
+        "i2c write 50 4 92 34 56\nsleep 0.1\ni2c read 50 4 3", "i2c write 0x50 0x05\ni2c direct_read 50 2\ni2c read 50 6"),
+        reply("好")])
+    assert outputs(req[1]) == ["1 device found: 50"], req[1]
+    assert outputs(req[2]) == ["ok\nok\n92 34 56", "ok\n34 56\n56"], req[2]
+    # It may not be ready yet, so the same command may be tried again
+    absent = call("i2c read 51 0 1")
+    out, req = b.say("讀", [absent, absent, absent, reply("好"), reply("好")])
+    assert all(outputs(x)[0] == "error: device 51 does not answer" for x in req[1:4]), req[-1]
+    cases = {"i2c read": "error: ", "i2c read a0 0": "error: 'a0' is not a 7-bit device address: a hexadecimal number from 0 to 7f",
+             "i2c read 50 0 -1": "error: '-1' is not a number of bytes", "i2c read 50 0 0": "error: '0' is",
+             "i2c read 50 0 21": "error: '21' is", "i2c direct_read 50 ffffffff": "error: 'ffffffff' is",
+             "i2c write 50 4 100": "error: '100' is not one byte", "i2c write 50 4 0x": "error: '0x' is", "i2c write 50 12345": "error: '12345' is"}
+    for c, e in cases.items():
+        out = b.say(f"! {c}")[0]
+        assert e in out and "\nusage: i2c " in out, (c, out)
+    assert "command not found" in b.say("! i2c speed 1")[0]
+    many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
+    assert f"\n{many}" in b.say(f"! i2c write 50 40 {many}")[0] + b.say("! i2c read 50 40 8")[0]
+    b.say("! i2c write 50 4 " + "0 " * 32)  # the longest one
+    out, req = b.say("寫", [call(load(EEPROM)), reply("好")], ["y"])
+    assert outputs(req[1]) == [f"ok: eeprom ran once, result: s0=0 s1={0x923456} s2={0x3456} s3=-1 s4=-1 s5=-1"], req[1]
+    yield "I2C"
+
+    start = time.time()
+    assert "ok" in b.say("! sleep 1.5")[0] and 1.4 < time.time() - start < 3
+    for bad in ("x", "-1", "61", "1.5m", "99999999999"):
+        assert "must be a number of seconds up to 60\nusage: sleep SECONDS" in b.say(f"! sleep {bad}")[0], bad
+    b.send("! sleep 30\r")
+    time.sleep(0.5)
+    b.send(b"\x03")
+    assert "The user stopped it" in b.wait(r"> $")[2]
+    yield "sleep"
+
     # The same mistake again: not tried, then stopped, but remembered for a hint of the user
+    b.say("/clear")
+    b.say("! man asm")
     out, req = b.say("計數", [call(load(BAD)), call(load(BAD)), call(load(BAD), "pin led on")])
     assert "exactly the same" in outputs(req[2])[0] and "一直重複" in out, out
-    assert "led is on" not in out and "沒有操作板子" in out, out
+    assert "led is on" not in out and "沒有更改板子" in out, out
     messages = b.say("改用 ctx.s0", [reply("好")])[1][0]["messages"]
     assert "一直重複" in messages[-2]["content"] and "ctx.nope" in json.dumps(messages), messages
     # Not a mistake if something changed in between
@@ -239,7 +309,7 @@ def test(b):
     assert "last command failed" in req[2]["messages"][-1]["content"] and "count is running" in outputs(req[3])[0], req
     b.say("! kill count")
     out, req = b.say("計數", [call(load(BAD)), reply("我來修正程式"), reply("沒有完成")])
-    assert out.count("沒有再試") == 1 and "沒有完成" in out and "沒有操作板子" in out, out
+    assert out.count("沒有再試") == 1 and "沒有完成" in out and "沒有更改板子" in out, out
     yield "repeated mistakes"
 
     # /debug shows only new messages, the reasoning and the untouched answer
@@ -288,11 +358,11 @@ def test(b):
     assert len(req[0]["messages"]) == before + 2, "failed turns must be dropped"
     # Limit of rounds: a report without tools, or stop
     status = call("status")
-    out, req = b.say("一直試", [status] * 9 + [reply("沒有完成")])
+    out, req = b.say("一直試", [status] * 19 + [reply("沒有完成")])
     assert "last step" in req[-1]["messages"][-1]["content"] and "沒有完成" in out, out
     b.say("/clear")
-    out, _ = b.say("一直試", [status] * 9 + [call("pin led on")])
-    assert "已嘗試 10 次" in out and "led is on" not in out and "板子沒有變更" in out, out
+    out, _ = b.say("一直試", [status] * 19 + [call("pin led on")])
+    assert "已嘗試 20 次" in out and "led is on" not in out and "板子沒有變更" in out, out
     # What was done is remembered, although the turn failed
     out, _ = b.say("開燈", [call("pin led on"), CANCEL])
     assert "已取消。先前成功的動作仍然有效" in out, out

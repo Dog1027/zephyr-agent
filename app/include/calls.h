@@ -9,12 +9,10 @@
 
 #include <stdint.h>
 
-#include <zephyr/devicetree.h>
-
+#include "board.h"
 #include "fasm.h"
 
-/* The I2C bus for programs is the alias agent-i2c in the overlay of the board */
-#if defined(CONFIG_I2C) && DT_NODE_HAS_STATUS(DT_ALIAS(agent_i2c), okay)
+#ifdef BOARD_I2C
 #define CALLS_I2C(X)                                                                              \
     X(i2c_read, 3, 0,                                                                             \
         "a0 = device address, a1 = register, a2 = number of bytes 1-3; result: the bytes as one " \

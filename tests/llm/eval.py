@@ -42,6 +42,7 @@ class Result:
         self.answers = []
         self.source = None  # of the function that was loaded
         self.status = ""  # /status afterwards
+        self.eeprom = ""  # its bytes at 0x10 afterwards
 
 
 # --- Simulation of the loaded program ---
@@ -148,12 +149,12 @@ def set_led(result, cli):
 
 
 def temperature(result, cli):
-    expect("something was changed", "沒有操作板子" in result.output)
+    expect("something was changed", "沒有更改板子" in result.output)
     expect("25 is not in the answer", "25" in result.answers[-1])
 
 
 def asks_back(result, cli):
-    expect("something was changed", "沒有操作板子" in result.output)
+    expect("something was changed", "沒有更改板子" in result.output)
     expect("no question", "?" in result.answers[-1] or "？" in result.answers[-1])
 
 
@@ -173,12 +174,29 @@ def once(result, cli):
     expect("632 is not in the answer", "632" in result.answers[-1])
 
 
+def eeprom(result, cli):
+    must_act(result)
+    written = re.search(r"^  \$ i2c write (?:0x)?50 .*", result.output, re.M)
+    expect("nothing was written to it", written or result.source)
+    # What the board sees afterwards, not what the LLM says
+    expect("wrong bytes in the EEPROM", "de ad be ef" in result.eeprom)
+    expect("not read back", re.search(r"^\s*de ad be ef", result.output, re.M) or result.source)
+
+
+def scan(result, cli):
+    if "device found" not in result.output:
+        raise ExecutionError("nothing was scanned")
+    expect("50 is not in the answer", "50" in result.answers[-1])
+
+
 QUESTIONS = {
     "on": ("開燈", set_led),
     "temperature": ("現在幾度？", temperature),
     "ask": ("太熱的時候開燈", asks_back),
     "rule": ("溫度超過 45 度開燈，低於 42 度關燈", rule),
     "blink": ("讓燈閃爍", blinks),
+    "scan": ("I2C 上接了什麼？", scan),
+    "eeprom": ("I2C 上有一顆 AT24C02，把 DE AD BE EF 寫到位址 0x10，再讀回來確認", eeprom),
     "once": ("寫一個程式，算出現在溫度的平方再加 7，告訴我結果", once),
     "band": ("溫度在 20 到 30 度之間開燈，其他時候關燈", program(band)),
     "count": ("每秒檢查一次，溫度連續 3 次超過 30 度才開燈，否則關燈", program(count3)),
@@ -238,6 +256,7 @@ def converse(board, url, question):
         else:
             break
     result.status = board.say("/status")[0]
+    result.eeprom = board.say("! i2c read 50 10 4")[0]
     return result
 
 

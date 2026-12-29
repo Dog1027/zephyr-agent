@@ -14,6 +14,7 @@
 
     aliases {
         led0 = &led; /* hardware test */
+        agent-i2c = &i2c0; /* for the LLM. Without this line there is no I2C */
     };
 
     /* Pins that the LLM may control; see dts/bindings/agent,pins.yaml. To add one,
@@ -36,4 +37,18 @@
 
 &coretemp {
     status = "okay";
+};
+
+/* I2C for sensors: change the pins here. They must not be agent pins as well. The internal
+ * pull-ups are only enough for short wires; most sensor modules have their own.
+ */
+&i2c0_default {
+    group1 {
+        pinmux = <I2C0_SDA_GPIO1>, <I2C0_SCL_GPIO3>;
+    };
+};
+
+&i2c0 {
+    status = "okay";
+    clock-frequency = <I2C_BITRATE_STANDARD>;
 };

@@ -20,7 +20,7 @@
 #define RESPONSE_SIZE 40960 /* FLM lists all its models: 32 KB */
 #define TEXT_SIZE     16384
 #define MAX_TOKENS    2048 /* per answer; the longest program needs about 1500 */
-#define MAX_ROUNDS    10 /* LLM requests per message of the user */
+#define MAX_ROUNDS    20 /* LLM requests per message of the user */
 #define MAX_BAD       2 /* answers without effect in a row: empty, cut off, ... */
 #define MAX_REPEATED  2 /* times a failed command is run again unchanged */
 
@@ -149,7 +149,7 @@ static struct shell_result run_command(struct turn *turn, const char *cmd, size_
         if (result.changed) {
             turn->num_failed = 0; /* the same command may work now */
         }
-        else if (result.failed) {
+        else if (result.failed && !result.temporary) {
             turn->failed[turn->num_failed++ % ARRAY_SIZE(turn->failed)] = id;
         }
     }
@@ -375,7 +375,7 @@ void agent_chat(const char *user_text)
     if (ret == 0) {
         /* Models may claim to have done something without running a command */
         if (!turn.changed && !turn.refused) {
-            printk("（這次沒有操作板子）\n");
+            printk("（這次沒有更改板子）\n");
         }
         return;
     }
