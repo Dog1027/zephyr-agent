@@ -9,6 +9,7 @@
 
 #include "board.h"
 #include "crash.h"
+#include "isa.h"
 
 LOG_MODULE_REGISTER(runtime, LOG_LEVEL_INF);
 
@@ -23,7 +24,7 @@ struct entry {
     bool disabled;
     uint8_t slot;
     uint8_t fails_in_a_row;
-    char name[RVASM_MAX_NAME + 1];
+    char name[FASM_MAX_NAME + 1];
     uint32_t period_ms;
     uint32_t gpio_used;
     uint32_t runs;
@@ -34,7 +35,7 @@ struct entry {
 };
 
 /* volatile: every store must reach RAM before the code is executed */
-static volatile uint32_t slots[NUM_SLOTS][RVASM_MAX_WORDS] __aligned(16);
+static volatile uint32_t slots[NUM_SLOTS][FASM_MAX_WORDS] __aligned(16);
 static bool slot_used[NUM_SLOTS];
 static struct entry table[RUNTIME_MAX_FUNCS];
 static atomic_t input_temp;
@@ -142,9 +143,9 @@ static void loop(void *p1, void *p2, void *p3)
         k_mutex_unlock(&table_lock);
         board_watchdog_feed();
 
-        next += RVASM_PERIOD_STEP;
+        next += FASM_PERIOD_STEP;
         if (next <= now) {
-            next = now + RVASM_PERIOD_STEP;
+            next = now + FASM_PERIOD_STEP;
         }
         k_sleep(K_TIMEOUT_ABS_MS(next));
     }
@@ -175,7 +176,7 @@ static enum runtime_err install(struct entry *replaced, const char *name, uint32
     for (size_t i = 0; i < num_words; i++) {
         slots[slot][i] = code[i];
     }
-    __asm__ volatile("fence.i" ::: "memory");
+    isa_sync_code();
     slot_used[slot] = true;
 
     if (replaced != NULL) {
@@ -194,9 +195,9 @@ static enum runtime_err install(struct entry *replaced, const char *name, uint32
     return RUNTIME_OK;
 }
 
-enum runtime_err runtime_load(const char *src, size_t len, struct rvasm *as)
+enum runtime_err runtime_load(const char *src, size_t len, struct fasm *as)
 {
-    struct rvasm_env env = names_env;
+    struct fasm_env env = names_env;
     enum runtime_err err = RUNTIME_E_ASM;
 
     k_mutex_lock(&load_lock, K_FOREVER);
@@ -205,7 +206,7 @@ enum runtime_err runtime_load(const char *src, size_t len, struct rvasm *as)
      * assembling. Pin conflicts are rare: check them afterwards and assemble
      * again to get the error with its line number.
      */
-    if (rvasm_assemble(as, &env, src, len) == RVASM_OK) {
+    if (fasm_assemble(as, &env, src, len) == FASM_OK) {
         struct entry *old;
 
         k_mutex_lock(&table_lock, K_FOREVER);
@@ -217,7 +218,7 @@ enum runtime_err runtime_load(const char *src, size_t len, struct rvasm *as)
         k_mutex_unlock(&table_lock);
 
         if (err == RUNTIME_E_ASM) {
-            rvasm_assemble(as, &env, src, len);
+            fasm_assemble(as, &env, src, len);
         }
     }
 
@@ -225,13 +226,13 @@ enum runtime_err runtime_load(const char *src, size_t len, struct rvasm *as)
     return err;
 }
 
-enum runtime_err runtime_check(const char *src, size_t len, struct rvasm *as)
+enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as)
 {
-    struct rvasm_env env = names_env;
+    struct fasm_env env = names_env;
     const struct entry *old;
     size_t used = 0;
 
-    if (rvasm_assemble(as, &env, src, len) != RVASM_OK) {
+    if (fasm_assemble(as, &env, src, len) != FASM_OK) {
         return RUNTIME_E_ASM;
     }
 
@@ -244,7 +245,7 @@ enum runtime_err runtime_check(const char *src, size_t len, struct rvasm *as)
     k_mutex_unlock(&table_lock);
 
     if ((as->gpio_used & env.gpio_busy) != 0) {
-        rvasm_assemble(as, &env, src, len);
+        fasm_assemble(as, &env, src, len);
         return RUNTIME_E_ASM;
     }
     return old == NULL && used == ARRAY_SIZE(table) ? RUNTIME_E_FULL : RUNTIME_OK;
@@ -269,7 +270,7 @@ enum runtime_err runtime_remove(const char *name)
     return err;
 }
 
-bool runtime_set_pin(uint8_t gpio, bool high, char owner[RVASM_MAX_NAME + 1])
+bool runtime_set_pin(uint8_t gpio, bool high, char owner[FASM_MAX_NAME + 1])
 {
     bool ok = true;
 
@@ -355,7 +356,7 @@ size_t runtime_slots_used(void)
 void runtime_inject(const char *name, const uint32_t *code, size_t num_words)
 {
     k_mutex_lock(&table_lock, K_FOREVER);
-    install(NULL, name, RVASM_PERIOD_STEP, 0, code, num_words);
+    install(NULL, name, FASM_PERIOD_STEP, 0, code, num_words);
     k_mutex_unlock(&table_lock);
 }
 

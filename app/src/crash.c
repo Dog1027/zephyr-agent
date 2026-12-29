@@ -11,6 +11,7 @@
 
 #include "board.h"
 #include "runtime.h"
+#include "isa.h"
 
 #define CRASH_MAGIC 0x43525348U
 
@@ -18,9 +19,9 @@ static BOARD_RETAINED struct {
     uint32_t magic;
     uint32_t running; /* table entry + 1, 0 = none */
     uint32_t fault;
-    uint32_t mepc;
-    uint32_t mcause;
-    char names[RUNTIME_MAX_FUNCS][RVASM_MAX_NAME + 1];
+    uint32_t pc;
+    uint32_t cause;
+    char names[RUNTIME_MAX_FUNCS][FASM_MAX_NAME + 1];
 } record;
 
 /* A reset by the user in the middle of a call is not a hang */
@@ -42,8 +43,8 @@ void crash_boot(struct crash_info *info)
     if (record.magic == CRASH_MAGIC) {
         if (record.fault != 0) {
             info->kind = CRASH_FAULT;
-            info->mepc = record.mepc;
-            info->mcause = record.mcause;
+            info->pc = record.pc;
+            info->cause = record.cause;
         }
         else if (was_watchdog_reset()) {
             info->kind = CRASH_HANG;
@@ -83,8 +84,7 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
     ARG_UNUSED(reason);
 
     record.fault = 1;
-    record.mepc = esf != NULL ? (uint32_t)esf->mepc : 0;
-    record.mcause = (uint32_t)csr_read(mcause);
+    isa_fault_info(esf, &record.pc, &record.cause);
 
     /* Output is buffered: send it all before it is lost */
     LOG_PANIC();

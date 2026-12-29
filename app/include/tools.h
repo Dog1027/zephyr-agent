@@ -26,4 +26,7 @@ void tools_status(char *out, size_t cap);
 /* Inputs and pins for the system prompt */
 void tools_describe_hardware(struct mj_out *out);
 
+/* Like load_function with a program given as plain text, without a description */
+enum tools_status tools_load_program(const char *program, size_t len, char *result, size_t cap);
+
 #endif

@@ -9,6 +9,11 @@ config APP_SELFTEST
 	help
 	  Includes deliberate crashes, so the board reboots during the test.
 
+config APP_LLM_SHELL
+	bool "The LLM uses shell commands instead of CALL with JSON"
+	default y
+	depends on SHELL_BACKEND_DUMMY
+
 endmenu
 
 source "Kconfig.zephyr"

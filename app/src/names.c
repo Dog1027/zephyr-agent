@@ -19,7 +19,7 @@
         .confirm = DT_PROP(node, confirm),                                                        \
     },
 
-const struct rvasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, PIN) };
+const struct fasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, PIN) };
 
 #define CHECK_PIN(node)                                                                           \
     BUILD_ASSERT(DT_GPIO_PIN(node, gpios) < 22, "agent-pins: the ESP32-C3 has GPIO0-21");         \
@@ -37,26 +37,26 @@ BUILD_ASSERT((DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (+))) == PINS_MASK,
         .name = (_name), .offset = offsetof(struct fn_ctx, _member), .perm = (_perm)              \
     }
 
-static const struct rvasm_field fields[] = {
-    FIELD("time_ms", time_ms, RVASM_R),
-    FIELD("temp", temp, RVASM_R),
-    FIELD("s0", s[0], RVASM_R | RVASM_W),
-    FIELD("s1", s[1], RVASM_R | RVASM_W),
-    FIELD("s2", s[2], RVASM_R | RVASM_W),
-    FIELD("s3", s[3], RVASM_R | RVASM_W),
-    FIELD("s4", s[4], RVASM_R | RVASM_W),
-    FIELD("s5", s[5], RVASM_R | RVASM_W),
-    FIELD("s6", s[6], RVASM_R | RVASM_W),
-    FIELD("s7", s[7], RVASM_R | RVASM_W),
+static const struct fasm_field fields[] = {
+    FIELD("time_ms", time_ms, FASM_R),
+    FIELD("temp", temp, FASM_R),
+    FIELD("s0", s[0], FASM_R | FASM_W),
+    FIELD("s1", s[1], FASM_R | FASM_W),
+    FIELD("s2", s[2], FASM_R | FASM_W),
+    FIELD("s3", s[3], FASM_R | FASM_W),
+    FIELD("s4", s[4], FASM_R | FASM_W),
+    FIELD("s5", s[5], FASM_R | FASM_W),
+    FIELD("s6", s[6], FASM_R | FASM_W),
+    FIELD("s7", s[7], FASM_R | FASM_W),
 };
 
-static const struct rvasm_reg regs[] = {
-    { "GPIO_OUT_W1TS", BOARD_GPIO_OUT_W1TS, PINS_MASK, RVASM_W, RVASM_REG_GPIO_SET },
-    { "GPIO_OUT_W1TC", BOARD_GPIO_OUT_W1TC, PINS_MASK, RVASM_W, RVASM_REG_GPIO_CLEAR },
-    { "GPIO_IN", BOARD_GPIO_IN, 0, RVASM_R, RVASM_REG_GPIO_IN },
+static const struct fasm_reg regs[] = {
+    { "GPIO_OUT_W1TS", BOARD_GPIO_OUT_W1TS, PINS_MASK, FASM_W, FASM_REG_GPIO_SET },
+    { "GPIO_OUT_W1TC", BOARD_GPIO_OUT_W1TC, PINS_MASK, FASM_W, FASM_REG_GPIO_CLEAR },
+    { "GPIO_IN", BOARD_GPIO_IN, 0, FASM_R, FASM_REG_GPIO_IN },
 };
 
-const struct rvasm_env names_env = {
+const struct fasm_env names_env = {
     .fields = fields,
     .num_fields = ARRAY_SIZE(fields),
     .regs = regs,

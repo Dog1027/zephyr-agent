@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rvsim.h"
+#include "isa.h"
 #include "test_env.h"
 
 #define CTX_BASE 0x10000000U
@@ -22,9 +22,8 @@
         }                                                                                         \
     } while (0)
 
-static struct rvasm as;
-static struct rvsim sim;
-static struct rvsim_failure failure;
+static struct fasm as;
+static struct fsim sim;
 static unsigned long long rng_state, seed_now;
 static const char *src_now;
 static size_t src_len;
@@ -61,7 +60,7 @@ static void execute(void)
         bool wr = false;
 
         CHECK(pc < as.num_words);
-        CHECK(++steps <= RVASM_MAX_WORDS);
+        CHECK(++steps <= FASM_MAX_WORDS);
         w = as.code[pc];
         op = w & 0x7F, rd = (w >> 7) & 31, f3 = (w >> 12) & 7;
         rs1 = (w >> 15) & 31, rs2 = (w >> 20) & 31, f7 = w >> 25;
@@ -143,7 +142,7 @@ static void execute(void)
             uint32_t a = x[rs1], b = x[rs2];
             bool taken = false;
 
-            CHECK(off % 4 == 0 && off > 0 && off < RVASM_MAX_WORDS * 4);
+            CHECK(off % 4 == 0 && off > 0 && off < FASM_MAX_WORDS * 4);
             switch (f3) {
             case 0: taken = a == b; break;
             case 1: taken = a != b; break;
@@ -163,7 +162,7 @@ static void execute(void)
             uint32_t off = ((w >> 20) & 0x7FE) | ((w >> 9) & 0x800) | (w & 0xFF000)
                 | ((w >> 11) & 0x100000);
 
-            CHECK(rd == 0 && off % 4 == 0 && off > 0 && off < RVASM_MAX_WORDS * 4);
+            CHECK(rd == 0 && off % 4 == 0 && off > 0 && off < FASM_MAX_WORDS * 4);
             next = pc + off / 4;
             break;
         }
@@ -183,11 +182,11 @@ static void execute(void)
 }
 
 static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "addi ", "andi ",
-    "slli ", "srai ", "lw ", "sw ", "beq ", "bne ", "blt ", "bgeu ", "j ", "li ", "mv ", "ret",
+    "slli ", "srai ", "lw ", "sw ", "beq ", "bne ", "blt ", "bgeu ", "ble ", "beqz ", "j ", "li ", "mv ", "ret",
     "fail ", "a0", "a1", "a2", "a7", "t0", "t1", "t2", "t5", "t6", "zero", "sp", ", ", ", ", ",",
     "\n", "\n", "\n", "l1", "l2", "l3", "l1:", "l2:\n", "l3:\n", ":", "0", "1", "5", "0x400",
     "0x20", "-2048", "2047", "4096", "0xFFFFFFFF", "99999999999", "ctx.temp", "ctx.s0", "ctx.s7",
-    "ctx.", "GPIO_OUT_W1TS", "GPIO_OUT_W1TC", "GPIO_IN", "TEST_HI", ".func ", ".period ", ".test ", "-> ", "x3 ", "led=on ",
+    "ctx.", "GPIO_OUT_W1TS", "GPIO_OUT_W1TC", "GPIO_IN", "TEST_HI", ".func ", ".period ",
     " -> ", "=", "#", "\"", "(a0)", "\t", "\r\n", "\xff", "-" };
 
 #define PICK(a) a[rnd() % (sizeof(a) / sizeof(a[0]))]
@@ -198,7 +197,9 @@ static size_t generate(char *buf, size_t cap)
     static const char *const r[] = { "a1", "a2", "a6", "t0", "t3", "t6" };
     static const char *const rr[] = { "add", "sub", "xor", "sltu", "mul", "div", "sra", "remu" };
     static const char *const ri[] = { "addi", "andi", "xori", "slti", "sltiu", "ori" };
-    static const char *const br[] = { "beq", "bne", "blt", "bge", "bltu", "bgeu" };
+    static const char *const br[] = { "beq", "bne", "blt", "bge", "bltu", "bgeu", "bgt", "ble",
+        "bgtu", "bleu" };
+    static const char *const bz[] = { "beqz", "bnez", "bltz", "bgez", "bgtz", "blez" };
     static const char *const ld[] = { "ctx.temp", "ctx.s0", "ctx.s7", "GPIO_IN", "TEST_HI" };
     static const char *const st[] = { "ctx.s0", "ctx.s3", "ctx.s7", "TEST_HI" };
     static const char *const hw[] = { "GPIO_OUT_W1TS", "GPIO_OUT_W1TC" };
@@ -218,7 +219,13 @@ static size_t generate(char *buf, size_t cap)
         case 2: P("%s %s, %s, %d\n", PICK(ri), PICK(r), PICK(r), (int)(rnd() % 4096) - 2048); break;
         case 3: P("lw %s, %s\n", PICK(r), PICK(ld)); break;
         case 4: P("sw %s, %s\n", PICK(r), PICK(st)); break;
-        case 5: case 6:
+        case 5:
+            if (rnd() % 4 == 0) {
+                P("%s %s, l%d\n", PICK(bz), PICK(r), next_label + (int)(rnd() % 3));
+                break;
+            }
+            /* fall through */
+        case 6:
             P("%s %s, %s, l%d\n", PICK(br), PICK(r), PICK(r), next_label + (int)(rnd() % 3));
             break;
         case 7: P("l%d:\n", next_label++); break;
@@ -277,12 +284,13 @@ int main(int argc, char **argv)
         memcpy(exact, text, n);
         src_now = exact;
         src_len = n;
-        if (rvasm_assemble(&as, &test_env, exact, n) == RVASM_OK) {
+        if (fasm_assemble(&as, &test_env, exact, n) == FASM_OK) {
             accepted++;
             for (int k = 0; k < 8; k++) {
                 execute();
             }
-            if (!rvsim_test(&as, &test_env, &sim, &failure) && failure.ret < 0) {
+            fsim_init(&sim, &test_env);
+            if (isa_sim_call(&sim, &test_env, as.code, as.num_words) < 0) {
                 printf("FAIL simulator refused a program, seed %llu:\n%.*s\n", seed_now, (int)n,
                     exact);
                 return 1;

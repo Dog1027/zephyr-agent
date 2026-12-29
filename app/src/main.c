@@ -13,6 +13,7 @@
 #include "hwtest.h"
 #include "runtime.h"
 #include "selftest.h"
+#include "shell.h"
 #include "tools.h"
 #include "chat_wifi.h"
 
@@ -27,6 +28,9 @@ static const char help[] = "直接輸入想做的事，例如：開燈、溫度�
                            "  /remove <名稱>   移除函式（不經過 LLM）\n"
                            "  /clear           清除對話記憶\n"
                            "  /debug on|raw|off  顯示 LLM 的輸入輸出，raw 為完整 JSON\n"
+                           #ifdef CONFIG_APP_LLM_SHELL
+                           "  $ <指令>         直接執行 LLM 用的指令，$ help 列出全部\n"
+#endif
                            "  /help            這個說明\n";
 
 static void temp_work_fn(struct k_work *work);
@@ -184,10 +188,10 @@ int main(void)
         printk("無法讀取設定（錯誤 %d）\n", ret);
     }
     if (crash.kind != CRASH_NONE) {
-        printk("上次因為%s而重開機（%s，mepc 0x%08x，mcause %u），函式都已清除\n",
+        printk("上次因為%s而重開機（%s，pc 0x%08x，cause %u），函式都已清除\n",
             crash.kind == CRASH_FAULT ? "錯誤" : "卡死",
-            crash.name[0] != '\0' ? crash.name : "韌體本身", (unsigned int)crash.mepc,
-            (unsigned int)crash.mcause);
+            crash.name[0] != '\0' ? crash.name : "韌體本身", (unsigned int)crash.pc,
+            (unsigned int)crash.cause);
     }
 
     while (true) {
@@ -196,6 +200,11 @@ int main(void)
         }
         if (line[0] == '/') {
             command(line);
+        }
+        else if (IS_ENABLED(CONFIG_APP_LLM_SHELL) && line[0] == '$') {
+            enum tools_status status;
+
+            printk("%s\n", shell_run(line, strlen(line), true, &status));
         }
         else {
             agent_chat(line);

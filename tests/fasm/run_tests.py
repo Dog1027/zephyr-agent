@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests for app/src/rvasm.c. Run inside the dev container: just test-asm"""
+"""Host tests for app/src/fasm.c, fsim.c and isa/riscv. Run inside the dev container: just test-asm"""
 
 import glob
 import os
@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "..", "..", "app")
+SOURCES = ["fasm.c", "fsim.c", "isa/riscv/asm.c", "isa/riscv/sim.c"]
 HEAD = ".func f\n.period 10\n"  # the code under test starts at line 3
 REGS = [f"a{i}" for i in range(1, 7)] + [f"t{i}" for i in range(7)]
 FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
@@ -20,7 +21,8 @@ HW = {"GPIO_OUT_W1TS": 0x60004008, "GPIO_OUT_W1TC": 0x6000400C,
 R_OPS = "add sub and or xor sll srl sra slt sltu mul div divu rem remu".split()
 I_OPS = "addi andi ori xori slti sltiu".split()
 S_OPS = "slli srli srai".split()
-B_OPS = "beq bne blt bge bltu bgeu".split()
+B_OPS = "beq bne blt bge bltu bgeu bgt ble bgtu bleu".split()
+Z_OPS = "beqz bnez bltz bgez bgtz blez".split()
 LI_EDGES = [0, 1, -1, 2047, 2048, -2048, -2049, 4095, 4096, 0x7FF, 0x800, 0xFFF, 0x1000, 0x17FF,
             0x1800, 0x7FFFF7FF, 0x7FFFF800, 0x7FFFFFFF, -0x80000000, 0x80000000, 0xFFFFF7FF,
             0xFFFFF800, 0xFFFFFFFF, 0x60004008, 0x12345678]
@@ -54,6 +56,10 @@ REJECT = [
     # read before write
     ("add t0, t1, t2\nret", 3, "UNINIT"),
     ("mv t0, t0\nret", 3, "UNINIT"),
+    ("li t0, 1\nble t0, t1, x\nx: ret", 4, "UNINIT"),
+    ("li t1, 1\nble t0, t1, x\nx: ret", 4, "UNINIT"),
+    ("blez t0, x\nx: ret", 3, "UNINIT"),
+    ("beqz zero, zero, x\nx: zero: ret", 3, "SYNTAX"),
     ("sw t0, ctx.s0\nret", 3, "UNINIT"),
     ("li t0, 1\nbeq t0, zero, x\nli t1, 1\nx:\nmv t2, t1\nret", 7, "UNINIT"),
     ("li t0, 1\nbeq t0, zero, x\nli t1, 1\nret\nx:\nmv t2, t1\nret", 8, "UNINIT"),
@@ -100,24 +106,7 @@ REJECT = [
     (".func g\nret", 3, "DIRECTIVE"),
     (".period 20\nret", 3, "DIRECTIVE"),
     (".word 0x73\nret", 3, "DIRECTIVE"),
-    # tests
-    ("ret\n.test ctx.temp=1", 4, "SYNTAX"),
-    ("ret\n.test ctx.temp=1 ->", 4, "SYNTAX"),
-    ("ret\n.test ctx.temp=1 x3", 4, "SYNTAX"),
-    ("ret\n.test ctx.temp=1 x3 ctx.temp=2 -> led=on", 4, "SYNTAX"),
-    ("ret\n.test ctx.temp=1 -> led=1", 4, "SYNTAX"),
-    ("ret\n.test ctx.temp=1 -> led", 4, "SYNTAX"),
-    ("ret\n.test ctx.temp=1 -> lamp=on", 4, "NAME"),
-    ("ret\n.test led=on -> led=on", 4, "NAME"),
-    ("ret\n.test ctx.temp=1 x0 -> led=on", 4, "RANGE"),
-    ("ret\n.test x20001 -> led=on", 4, "RANGE"),
-    ("ret\n.test x20000 -> led=on\n.test x1 -> led=on", 5, "TOO_LARGE"),
-    ("ret\n.test ctx.temp=1 -> GPIO_OUT_W1TS=1", 4, "PERM"),
-    ("ret\n.test TEST_HI=1 -> led=on", 4, "PERM"),
-    ("ret\n.test ctx.temp=1 -> " + "ctx.s0=1 " * 32, 4, "TOO_LARGE"),
-    ("ret\n.test ctx.temp=1 -> ctx.temp=1", 4, "PERM"),
-    ("ret\n.test GPIO_OUT_W1TS=1 -> ctx.s0=1", 4, "PERM"),
-    ("ret\n" + ".test ctx.temp=1 -> ctx.s0=1\n" * 9, 12, "TOO_LARGE"),
+    (".test ctx.temp=1 -> led=on\nret", 3, "DIRECTIVE"),
 ]
 
 # Complete programs, including the header
@@ -152,11 +141,6 @@ off:
         li   t3, 0x400
         sw   t3, GPIO_OUT_W1TC
         ret
-
-.test ctx.temp=60 -> fan=off
-.test ctx.temp=61 -> fan=on
-.test ctx.temp=55 x100 -> fan=on
-.test ctx.temp=54 -> fan=off led=off
 """
 
 
@@ -170,7 +154,7 @@ def assemble(cli, programs):
 
 def words(line):
     assert line.startswith("OK "), line
-    return [int(w, 16) for w in line.split()[5:]]
+    return [int(w, 16) for w in line.split("|")[0].split()[4:]]
 
 
 def to_gnu(line):
@@ -223,7 +207,8 @@ def random_program(rng, tag):
         elif kind == 5:
             n = labels + rng.randrange(4)
             used.add(n)
-            body.append(f"{rng.choice(B_OPS)} {src()}, {src()}, {tag}_{n}")
+            body.append(f"{rng.choice(B_OPS)} {src()}, {src()}, {tag}_{n}" if rng.random() < 0.7
+                        else f"{rng.choice(Z_OPS)} {src()}, {tag}_{n}")
         elif kind == 6:
             body.append(f"{tag}_{labels}:")
             labels += 1
@@ -252,10 +237,11 @@ def test_encoding(cli, prefix, tmp):
     for i in range(0, len(singles), 50):
         programs.append(init + singles[i:i + 50] + ["ret"])
     # Every branch at every distance up to the size limit
-    for op in B_OPS + ["j"]:
+    for op in B_OPS + Z_OPS + ["j"]:
         for n in range(0, 124, 1 if op in ("beq", "j") else 9):
             tag = f"d_{op}_{n}"
-            jump = f"j {tag}" if op == "j" else f"{op} t0, t1, {tag}"
+            jump = (f"j {tag}" if op == "j" else f"{op} t0, {tag}" if op in Z_OPS
+                    else f"{op} t0, t1, {tag}")
             programs.append(["li t0, 1", "li t1, 2", jump] + ["mv t2, t0"] * n
                             + [f"{tag}:", "ret"] if n <= 123 else [])
     rng = random.Random(1)
@@ -291,44 +277,54 @@ def test_accept(cli):
         HEAD + "li t0, 1\n" * 126 + "ret",
         HEAD + "sw zero, GPIO_OUT_W1TS\nli t0, 0x7DF\nsw t0, GPIO_OUT_W1TC\nret",
     ])
-    assert fan.startswith("OK fan 100 0x400 4/pass "), fan
+    assert fan.startswith("OK fan 100 0x400 "), fan
     assert crlf == fan, crlf
     assert len(words(limit)) == 128, limit
-    assert const.startswith("OK f 10 0x7df 0/pass "), const
+    assert const.startswith("OK f 10 0x7df "), const
     return "README example, CRLF, size limit, constants"
 
 
-# (code with .test lines, result of the simulation)
+# (code, steps, expected result after each step: fail number, led, fan, s0, s1)
 COUNT = "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
 LED_ON, LED_OFF = "li t5, 0x100\nsw t5, GPIO_OUT_W1TC\n", "li t5, 0x100\nsw t5, GPIO_OUT_W1TS\n"
 SIMULATE = [
-    # state, inputs and pins are kept from line to line
-    (COUNT + "ret\n.test x3 -> ctx.s0=3\n.test x20 -> ctx.s0=23", "pass"),
-    (COUNT + "ret\n.test x3 -> ctx.s0=3\n.test x20 -> ctx.s0=20", "t1c20r0v23"),
-    (COUNT + "ret\n.test ctx.s0=7 -> ctx.s0=8\n.test ctx.s0=-2 -> ctx.s0=-1", "pass"),
-    ("lw t0, ctx.temp\nsw t0, ctx.s1\nret\n.test ctx.temp=9 -> ctx.s1=9\n.test x1 -> ctx.s1=9", "pass"),
-    (LED_ON + "ret\n.test x1 -> led=on fan=off", "pass"),
-    ("ret\n.test x1 -> led=off fan=off\n.test x1 -> led=on", "t1c1r0v0"),
+    # state, inputs and pins are kept from step to step
+    (COUNT + "ret", ["x3", "x20"], ["0 off off 3 0", "0 off off 23 0"]),
+    (COUNT + "ret", ["s0=7", "s0=-2"], ["0 off off 8 0", "0 off off -1 0"]),
+    ("lw t0, ctx.temp\nsw t0, ctx.s1\nret", ["temp=9", "x1"], ["0 off off 0 9"] * 2),
+    ("lw t0, ctx.temp\nbeqz t0, x\n" + LED_ON + "x: ret", ["temp=0", "temp=1", "temp=0"],
+     ["0 off off 0 0", "0 on off 0 0", "0 on off 0 0"]),
     # every write counts, in order
-    (LED_ON + LED_OFF + "ret\n.test x1 -> led=off", "pass"),
-    (LED_OFF + LED_ON + "ret\n.test x1 -> led=on", "pass"),
-    (LED_ON + "sw zero, GPIO_OUT_W1TC\nret\n.test x1 -> led=on", "pass"),
+    (LED_ON + LED_OFF + "ret", ["x1"], ["0 off off 0 0"]),
+    (LED_OFF + LED_ON + "ret", ["x1"], ["0 on off 0 0"]),
+    (LED_ON + "sw zero, GPIO_OUT_W1TC\nret", ["x1"], ["0 on off 0 0"]),
     # time advances by one period per call, and can be set
-    ("lw t0, ctx.time_ms\nsw t0, ctx.s0\nret\n.test x1 -> ctx.s0=0\n.test x5 -> ctx.s0=50\n"
-     ".test ctx.time_ms=1000 x2 -> ctx.s0=1010", "pass"),
-    # inputs, and outputs read back
-    ("lw t0, GPIO_IN\nsw t0, ctx.s0\nret\n.test GPIO_IN=0x3 -> ctx.s0=0x103\n"
-     ".test GPIO_IN=0xFFFF -> ctx.s0=0xFBFF", "pass"),
-    # fail
-    (COUNT + "li t1, 3\nblt t0, t1, ok\nfail 42\nok: ret\n.test x5 -> ctx.s0=5", "t0c3r42v0"),
-    ("ret\n.test x20000 -> led=off", "pass"),
+    ("lw t0, ctx.time_ms\nsw t0, ctx.s0\nret", ["x1", "x5", "time_ms=1000 x2"],
+     ["0 off off 0 0", "0 off off 50 0", "0 off off 1010 0"]),
+    # outputs are read back
+    ("lw t0, GPIO_IN\nsw t0, ctx.s0\nret", ["x1"], ["0 off off 256 0"]),
+    # a failure ends the step
+    (COUNT + "li t1, 3\nblt t0, t1, ok\nfail 42\nok: ret", ["x2", "x5"],
+     ["0 off off 2 0", "42 off off 3 0"]),
 ]
+THRESHOLD_STEPS = (["temp=60", "temp=61", "temp=55 x100", "temp=54"], ["off", "on", "on", "off"])
+
+
+def with_steps(program, steps):
+    return program.rstrip("\n") + "".join(f"\n%step {s}" for s in steps)
+
+
+def results(line):
+    return line.split("|")[1:]
 
 
 def test_simulate(cli):
-    for (src, result), out in zip(SIMULATE, assemble(cli, [HEAD + c[0] for c in SIMULATE])):
-        assert out.startswith("OK ") and out.split()[4].split("/")[1] == result, f"{src}\n{result}: {out}"
-    return f"{len(SIMULATE)} programs with .test lines"
+    out = assemble(cli, [with_steps(HEAD + c, steps) for c, steps, _ in SIMULATE]
+                   + [with_steps(THRESHOLD, THRESHOLD_STEPS[0])])
+    for (src, steps, expected), line in zip(SIMULATE, out):
+        assert results(line) == expected, f"{src}\n{steps}\n{expected}: {line}"
+    assert [r.split()[2] for r in results(out[-1])] == THRESHOLD_STEPS[1], out[-1]
+    return f"{len(out)} programs"
 
 
 def main():
@@ -339,13 +335,13 @@ def main():
     jobs = min(8, os.cpu_count() or 1)
     iterations = int(os.environ.get("FUZZ_ITERATIONS", "2000000"))
 
-    tmp = tempfile.mkdtemp(prefix="rvasm-")
+    tmp = tempfile.mkdtemp(prefix="fasm-")
     try:
         cc = ["gcc", "-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-I" + APP + "/include",
-              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", APP + "/src/rvasm.c", APP + "/src/rvsim.c"]
+              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *(APP + "/src/" + f for f in SOURCES)]
         cli, fuzz = tmp + "/cli", tmp + "/fuzz"
         with ThreadPoolExecutor() as pool:
-            for job in [pool.submit(subprocess.run, cc + [HERE + "/rvasm_cli.c", "-o", cli], check=True),
+            for job in [pool.submit(subprocess.run, cc + [HERE + "/fasm_cli.c", "-o", cli], check=True),
                         pool.submit(subprocess.run, cc + ["-O2", HERE + "/fuzz.c", "-o", fuzz], check=True)]:
                 job.result()
 

@@ -10,9 +10,9 @@
 
 #include "board.h"
 #include "console.h"
+#include "isa.h"
 #include "names.h"
 #include "runtime.h"
-#include "rvsim.h"
 
 #define MAX_SOURCE 4096
 
@@ -50,7 +50,7 @@ const char tools_json[] = "["
     TOOL("load_function",
         "Last resort, only if set_pin and add_rule cannot do it: load your own assembly function. "
         "The user is asked for permission.",
-        PROP("source", "string", "Assembly source with .test lines") ","
+        PROP("source", "string", "Assembly source") ","
         PROP("description", "string",
             "For the user, in the user's language: what it reads, which pin it controls and when"),
         "\"source\",\"description\"")
@@ -60,7 +60,7 @@ const char tools_json[] = "["
 "]";
 /* clang-format on */
 
-static struct rvasm as;
+static struct fasm as;
 static char source[MAX_SOURCE];
 
 struct text {
@@ -81,7 +81,7 @@ __attribute__((format(printf, 2, 3))) static void append(struct text *t, const c
     t->len = MIN(t->len + (size_t)MAX(n, 0), t->cap - 1);
 }
 
-static bool pin_is_on(const struct rvasm_pin *pin)
+static bool pin_is_on(const struct fasm_pin *pin)
 {
     bool high = (board_gpio_read() & BIT(pin->gpio)) != 0;
 
@@ -89,7 +89,7 @@ static bool pin_is_on(const struct rvasm_pin *pin)
 }
 
 /* By name, "GPIO8" or "8" */
-static const struct rvasm_pin *find_pin(struct mj v)
+static const struct fasm_pin *find_pin(struct mj v)
 {
     char name[MAX_PIN_NAME + 1];
     char number[8];
@@ -113,9 +113,9 @@ static const struct rvasm_pin *find_pin(struct mj v)
 }
 
 /* An "input" is a read-only ctx field */
-static bool is_input(const struct rvasm_field *f)
+static bool is_input(const struct fasm_field *f)
 {
-    return f->perm == RVASM_R;
+    return f->perm == FASM_R;
 }
 
 static void unknown_pin(struct text *out)
@@ -132,7 +132,7 @@ void tools_describe_hardware(struct mj_out *out)
 
     mj_text(out, "Inputs: temp (chip temperature, degrees Celsius), time_ms (uptime).\nPins:\n");
     for (size_t i = 0; i < ARRAY_SIZE(pins); i++) {
-        const struct rvasm_pin *p = &pins[i];
+        const struct fasm_pin *p = &pins[i];
 
         mj_text(out, "- ");
         mj_text(out, p->name);
@@ -191,8 +191,8 @@ static bool pins_need_confirmation(uint32_t mask)
 
 static void set_pin(struct mj args, struct text *out)
 {
-    const struct rvasm_pin *pin = find_pin(mj_get(args, "pin"));
-    char owner[RVASM_MAX_NAME + 1];
+    const struct fasm_pin *pin = find_pin(mj_get(args, "pin"));
+    char owner[FASM_MAX_NAME + 1];
     bool on;
 
     if (pin == NULL) {
@@ -247,7 +247,7 @@ static void describe_error(enum runtime_err err, struct text *out)
 {
     if (err == RUNTIME_E_ASM) {
         append_error_line(out, as.err_line);
-        append(out, "%s: %s", rvasm_err_name(as.err), as.err_msg);
+        append(out, "%s: %s", fasm_err_name(as.err), as.err_msg);
     }
     else if (err == RUNTIME_E_FULL) {
         append(out, "error: all %d places are used, remove a function first", RUNTIME_MAX_FUNCS);
@@ -257,108 +257,14 @@ static void describe_error(enum runtime_err err, struct text *out)
     }
 }
 
-static void append_assign(struct text *t, const struct rvasm_assign *a, uint32_t value)
-{
-    if (a->kind == RVASM_NAME_PIN) {
-        append(t, "%s=%s", names_env.pins[a->index].name, value != 0 ? "on" : "off");
-    }
-    else if (a->kind == RVASM_NAME_REG) {
-        append(t, "%s=0x%x", names_env.regs[a->index].name, (unsigned int)value);
-    }
-    else {
-        append(t, "%s=%d", names_env.fields[a->index].name, (int)value);
-    }
-}
-
-/* Runs the .test lines of the assembled program. On failure, out tells the LLM why. */
-static bool run_tests(struct text *out)
-{
-    static struct rvsim sim;
-    struct rvsim_failure f;
-    const struct rvasm_assign *expected;
-
-    if (as.num_tests == 0) {
-        append(out, "error: .test lines are missing. Cover every condition of the user");
-        return false;
-    }
-    for (size_t i = 0; i < NUM_PINS; i++) {
-        bool tested = (as.gpio_used & BIT(pins[i].gpio)) == 0;
-
-        for (size_t k = 0; k < as.num_assigns; k++) {
-            tested |= as.assigns[k].kind == RVASM_NAME_PIN && as.assigns[k].index == i;
-        }
-        if (!tested) {
-            append(out, "error: no .test line checks the pin %s", pins[i].name);
-            return false;
-        }
-    }
-    if (rvsim_test(&as, &names_env, &sim, &f)) {
-        return true;
-    }
-
-    append_error_line(out, as.tests[f.test].line);
-    append(out, "TEST: ");
-    if (f.ret != 0) {
-        append(out, "the function returned fail %d in call %u", (int)f.ret, (unsigned int)f.call);
-    }
-    else {
-        expected = &as.assigns[f.assign];
-        append(out, "after this line ");
-        append_assign(out, expected, f.actual);
-        append(out, ", expected ");
-        append_assign(out, expected, expected->value);
-    }
-    append(out, ". State:");
-    for (size_t i = 0; i < names_env.num_fields; i++) {
-        const struct rvasm_field *field = &names_env.fields[i];
-
-        if (!is_input(field) && sim.ctx[field->offset / 4] == 0) {
-            continue;
-        }
-        append(out, " %s=%d", field->name, (int)sim.ctx[field->offset / 4]);
-    }
-    append(out, ". Decide whether the code or the test is wrong and correct it");
-    return false;
-}
-
-/* The tested scenario, for the user */
-static void print_tests(void)
-{
-    char line[160];
-
-    printk("模擬測試（依序執行，全部通過）：\n");
-    for (size_t i = 0; i < as.num_tests; i++) {
-        const struct rvasm_test *test = &as.tests[i];
-        const struct rvasm_assign *a = &as.assigns[test->first];
-        struct text t = { .s = line, .cap = sizeof(line) };
-        uint64_t ms = (uint64_t)test->calls * as.period_ms;
-
-        line[0] = '\0';
-        for (size_t k = 0; k < test->num_inputs; k++, a++) {
-            append_assign(&t, a, a->value);
-            append(&t, " ");
-        }
-        append(&t, "執行 %u 次（%u.%02u 秒） →", test->calls, (unsigned int)(ms / 1000),
-            (unsigned int)(ms % 1000 / 10));
-        for (size_t k = 0; k < test->num_expected; k++, a++) {
-            append(&t, " ");
-            append_assign(&t, a, a->value);
-        }
-        printk("  %u. %s\n", (unsigned int)i + 1, line);
-    }
-}
-
-/* source holds the program. description is NULL for templates. Returns true if it runs now. */
+/* source holds the program. description is NULL for templates; if it is empty, the user sees the
+ * program instead. Returns true if it runs now. */
 static bool load(const char *description, struct text *out)
 {
     enum runtime_err err = runtime_check(source, strlen(source), &as);
 
     if (err != RUNTIME_OK) {
         describe_error(err, out);
-        return false;
-    }
-
-    if (description != NULL && !run_tests(out)) {
         return false;
     }
 
@@ -372,9 +278,11 @@ static bool load(const char *description, struct text *out)
             }
         }
         printk("%s\n", as.gpio_used == 0 ? "無" : "");
-        if (description != NULL) {
+        if (description != NULL && description[0] == '\0') {
+            printk("%s\n", source);
+        }
+        else if (description != NULL) {
             printk("說明：%s\n", description);
-            print_tests();
         }
         if (!console_confirm("要載入嗎？")) {
             append(out, "The user refused.");
@@ -408,16 +316,29 @@ static void load_function(struct mj args, struct text *out)
     load(description, out);
 }
 
+enum tools_status tools_load_program(const char *program, size_t len, char *result, size_t cap)
+{
+    struct text out = { .s = result, .cap = cap };
+
+    result[0] = '\0';
+    if (len >= sizeof(source)) {
+        append(&out, "error: source is longer than %d bytes", MAX_SOURCE - 1);
+        return out.status;
+    }
+    memcpy(source, program, len);
+    source[len] = '\0';
+    load("", &out);
+    return out.status;
+}
+
 /* --- Templates --- */
 
 static void add_rule(struct mj args, struct text *out)
 {
-    const struct rvasm_pin *pin = find_pin(mj_get(args, "pin"));
-    char type[8], name[RVASM_MAX_NAME + 1], input[16];
-    const char *on_reg, *off_reg;
-    unsigned int mask;
+    const struct fasm_pin *pin = find_pin(mj_get(args, "pin"));
+    char type[8], name[FASM_MAX_NAME + 1], input[16];
+    struct isa_rule rule = { .name = name, .input = input };
     int32_t on_value, off_value, period;
-    bool above;
     bool known_input = false;
 
     if (mj_string(mj_get(args, "type"), type, sizeof(type)) < 0
@@ -429,27 +350,23 @@ static void add_rule(struct mj args, struct text *out)
     if (mj_string(mj_get(args, "name"), name, sizeof(name)) <= 0
         || strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
             != strlen(name)) {
-        append(out, "error: name must be 1-%d letters, digits or underscores", RVASM_MAX_NAME);
+        append(out, "error: name must be 1-%d letters, digits or underscores", FASM_MAX_NAME);
         return;
     }
     if (pin == NULL) {
         unknown_pin(out);
         return;
     }
-    on_reg = pin->safe_level ? "GPIO_OUT_W1TC" : "GPIO_OUT_W1TS";
-    off_reg = pin->safe_level ? "GPIO_OUT_W1TS" : "GPIO_OUT_W1TC";
-    mask = BIT(pin->gpio);
+    rule.on_reg = pin->safe_level ? "GPIO_OUT_W1TC" : "GPIO_OUT_W1TS";
+    rule.off_reg = pin->safe_level ? "GPIO_OUT_W1TS" : "GPIO_OUT_W1TC";
+    rule.mask = BIT(pin->gpio);
 
     if (strcmp(type, "blink") == 0) {
         if (!mj_int(mj_get(args, "period_ms"), &period)) {
             period = 500;
         }
-        snprintf(source, sizeof(source),
-            ".func %s\n.period %d\n"
-            "lw t0, ctx.s0\nxori t0, t0, 1\nsw t0, ctx.s0\n"
-            "li t1, 0x%x\nbeq t0, zero, off\nsw t1, %s\nret\n"
-            "off:\nli t1, 0x%x\nsw t1, %s\nret\n",
-            name, (int)period, mask, on_reg, mask, off_reg);
+        rule.period_ms = period;
+        isa_write_blink(source, sizeof(source), &rule);
         if (load(NULL, out)) {
             append(out, ": %s toggles", pin->name);
         }
@@ -476,34 +393,29 @@ static void add_rule(struct mj args, struct text *out)
         append(out, "error: on_value and off_value must be integers");
         return;
     }
-    above = strcmp(type, "above") == 0;
-    if (above ? off_value > on_value : off_value < on_value) {
-        append(out, "error: off_value must be %s than on_value", above ? "lower" : "higher");
+    rule.above = strcmp(type, "above") == 0;
+    if (rule.above ? off_value > on_value : off_value < on_value) {
+        append(out, "error: off_value must be %s than on_value", rule.above ? "lower" : "higher");
         return;
     }
     if (!mj_int(mj_get(args, "period_ms"), &period)) {
         period = 100;
     }
 
-    /* blt a, b jumps if a < b */
-    snprintf(source, sizeof(source),
-        ".func %s\n.period %d\n"
-        "lw t0, ctx.%s\nli t1, %d\nli t2, %d\n"
-        "blt %s, on\nblt %s, off\nret\n"
-        "on:\nli t3, 0x%x\nsw t3, %s\nret\n"
-        "off:\nli t3, 0x%x\nsw t3, %s\nret\n",
-        name, (int)period, input, (int)on_value, (int)off_value, above ? "t1, t0" : "t0, t1",
-        above ? "t0, t2" : "t2, t0", mask, on_reg, mask, off_reg);
+    rule.period_ms = period;
+    rule.on_value = on_value;
+    rule.off_value = off_value;
+    isa_write_threshold(source, sizeof(source), &rule);
     /* What the rule really does, in case the LLM tells the user something else */
     if (load(NULL, out)) {
         append(out, ": %s on when %s %c %d, off when %s %c %d", pin->name, input,
-            above ? '>' : '<', (int)on_value, input, above ? '<' : '>', (int)off_value);
+            rule.above ? '>' : '<', (int)on_value, input, rule.above ? '<' : '>', (int)off_value);
     }
 }
 
 static void remove_function(struct mj args, struct text *out)
 {
-    char name[RVASM_MAX_NAME + 1];
+    char name[FASM_MAX_NAME + 1];
 
     if (mj_string(mj_get(args, "name"), name, sizeof(name)) < 0
         || runtime_remove(name) != RUNTIME_OK) {

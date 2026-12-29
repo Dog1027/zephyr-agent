@@ -24,7 +24,7 @@ monitor:
 
 # Host tests for the assembler (no board needed)
 test-asm:
-    python3 {{topdir}}/tests/rvasm/run_tests.py
+    python3 {{topdir}}/tests/fasm/run_tests.py
 
 # Build, flash and monitor a test firmware: just board-test hwtest | selftest
 board-test name: check-env
@@ -47,4 +47,12 @@ test-qemu: check-env
     {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
     python3 {{topdir}}/tests/qemu/run.py {{topdir}}/build-qemu/zephyr/zephyr.elf
     {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
-    python3 {{topdir}}/tests/qemu/chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf
+    python3 {{topdir}}/tests/qemu/shell.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf
+    {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu-call {{app_dir}} -- -DCONFIG_APP_LLM_SHELL=n
+    python3 {{topdir}}/tests/qemu/chat.py {{topdir}}/build-qemu-call/zephyr/zephyr.elf
+
+# Rate a real LLM with fixed questions in QEMU, before using it on the board:
+# just eval qwen3.5-dflash2:9b --repeat 3
+eval model *args: check-env
+    {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
+    python3 {{topdir}}/tests/llm/eval.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf {{model}} {{args}}

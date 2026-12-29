@@ -8,6 +8,8 @@
 
 #include "chat_config.h"
 #include "console.h"
+#include "isa.h"
+#include "shell.h"
 #include "minijson.h"
 #include "llm.h"
 #include "tools.h"
@@ -43,6 +45,46 @@ static const char system_prompt[] =
     "firmware. Use its values, but never repeat the block.\n"
     "\n";
 
+/* The same with CONFIG_APP_LLM_SHELL */
+static const char shell_system_prompt[] =
+    "You control a small ESP32-C3 board for the user through its shell. Answer in the user's "
+    "language (Chinese: Traditional Chinese), short, plain text, no Markdown.\n"
+    "\n"
+    "For every request:\n"
+    "1. Make sure you know what the user wants. If something necessary is missing and has no "
+    "obvious value (for example the switch-off threshold), ask one short question and suggest a "
+    "value. Otherwise do not ask.\n"
+    "2. Use pin for one-time actions and rule for permanent behaviour if they do exactly what the "
+    "user wants. rule only has one limit for on and one for off, or blinks. It cannot count, wait, "
+    "check a range, or combine conditions (\"3 times in a row\", \"for 10 seconds\", \"and\").\n"
+    "3. For everything else write an assembly function and use func load. Run help asm before you "
+    "write the first one. Never leave out a condition to make rule fit.\n"
+    "Never ask for permission to run a command and do not show code to the user: run it at once. "
+    "The firmware shows what is needed and asks the user itself. If the user agrees to something "
+    "you proposed, you still have to run the command.\n"
+    "If a command returned an error, fix the cause and try again, or tell the user.\n"
+    "Every message of the user starts with the state of the board in [brackets], added by the "
+    "firmware. Use its values, but never repeat the block.\n"
+    "\n";
+
+static const char shell_prompt[] =
+    "\n"
+    "To run commands, answer with nothing but lines starting with \"$ \". The output comes back in "
+    "the next message. Without such a line nothing happens on the board, so never say something was "
+    "done before you saw ok. After ok do not repeat the command; tell the user in one sentence. "
+    "This is not Linux, there are only these commands:\n";
+
+static const char shell_example[] =
+    "\n"
+    "Example of a conversation:\n"
+    "User: Turn the light off\n"
+    "You: $ pin led off\n"
+    "User: $ pin led off\n"
+    "ok: led is off\n"
+    "You: The light is off.\n"
+    "User: Turn it on when it was hot 5 times in a row\n"
+    "You: $ help asm\n";
+
 /* Tools are described and called as text instead of through the "tools" field of
  * the API: some servers silently drop that field for some models, which then
  * invent results.
@@ -55,52 +97,23 @@ static const char tools_prompt[] =
     "the board, so never say something was done before you saw RESULT ok. After RESULT ok do not repeat "
     "the call; tell the user in one sentence. Definitions:\n";
 
+/* At the very end: without an example, LLMs often claim to have done something instead of
+ * calling the tool.
+ */
+static const char example_prompt[] =
+    "\n\n"
+    "Example of a conversation:\n"
+    "User: Turn the light off\n"
+    "You: CALL {\"name\":\"set_pin\",\"arguments\":{\"pin\":\"led\",\"on\":false}}\n"
+    "User: RESULT set_pin: ok: led is off\n"
+    "You: The light is off.\n";
+
+/* Followed by isa_manual and isa_example */
 static const char asm_prompt[] =
     "\n"
-    "Assembly for load_function (RISC-V subset, one instruction per line, # for comments):\n"
-    ".func name / .period ms come first; period is a multiple of 10. The function is called once "
-    "per period and must run to ret.\n"
-    "Registers: a1-a6, t0-t6, zero (read only). Every register must be written before it is "
-    "read; values are lost between calls.\n"
-    "Memory only by name: lw t0, ctx.temp / lw t0, ctx.time_ms / lw or sw t0, ctx.s0 to ctx.s7 "
-    "(kept between calls, 0 at first) / sw t0, GPIO_OUT_W1TS or GPIO_OUT_W1TC / lw t0, GPIO_IN.\n"
-    "add sub and or xor sll srl sra slt sltu mul div divu rem remu rd, rs1, rs2\n"
-    "addi andi ori xori slti sltiu rd, rs1, imm (-2048 to 2047) / slli srli srai rd, rs1, 0-31\n"
-    "beq bne blt bge bltu bgeu rs1, rs2, label / j label / li rd, number / mv rd, rs / ret / "
-    "fail N (1-255, reports an error; 3 in a row stop the function)\n"
-    "Jumps only go forward: no loops, no calls, no other instructions. The last instruction must "
-    "be ret, fail or j. At most 128 instructions.\n"
-    "A value written to GPIO_OUT_* must be set with li in the same block, after the last label.\n"
-    "Tests are required, at most 8: .test inputs xN -> results. The function is called N times "
-    "(default 1) with these inputs, then the results are compared: a pin is on or off, ctx.s0=3 "
-    "also works. All lines run in order as one scenario: state, inputs and pins are kept. At the "
-    "start all pins are off and s0-s7 are 0. Cover every condition of the user, also the last call "
-    "before it becomes true. The user sees the tests before agreeing.\n"
-    "Example for a pin called led with bit value 0x100, on = GPIO_OUT_W1TC. On after temp was "
-    "above 50 for 5 calls in a row, otherwise off:\n"
-    ".func hot5\n"
-    ".period 1000\n"
-    "lw t0, ctx.temp\n"
-    "li t1, 50\n"
-    "blt t1, t0, hot\n"
-    "sw zero, ctx.s0\n"
-    "li t2, 0x100\n"
-    "sw t2, GPIO_OUT_W1TS\n"
-    "ret\n"
-    "hot:\n"
-    "lw t3, ctx.s0\n"
-    "addi t3, t3, 1\n"
-    "sw t3, ctx.s0\n"
-    "li t4, 5\n"
-    "blt t3, t4, wait\n"
-    "li t2, 0x100\n"
-    "sw t2, GPIO_OUT_W1TC\n"
-    "wait:\n"
-    "ret\n"
-    ".test ctx.temp=60 x4 -> led=off\n"
-    ".test ctx.temp=60 -> led=on\n"
-    ".test ctx.temp=50 -> led=off\n"
-    ".test ctx.temp=60 x4 -> led=off\n";
+    "Assembly for load_function:\n"
+    "The first line is .func name, the second line is .period ms, which is a multiple of 10. The "
+    "function is called once per period and must run to ret.\n";
 
 /* Messages after the system prompt as JSON, each with a leading comma. The
  * oldest turns are dropped when it is full.
@@ -243,11 +256,25 @@ static void write_body(struct mj_out *out)
     mj_quoted(out, chat_config.model);
     mj_raw(out, ",\"stream\":false,\"temperature\":0.2,\"max_tokens\":4096,\"messages\":["
                   "{\"role\":\"system\",\"content\":\"");
+    if (IS_ENABLED(CONFIG_APP_LLM_SHELL)) {
+        mj_text(out, shell_system_prompt);
+        tools_describe_hardware(out);
+        mj_text(out, shell_prompt);
+        shell_describe(out);
+        mj_text(out, shell_example);
+        mj_raw(out, "\"}");
+        mj_raw_n(out, history.data, history.len);
+        mj_raw(out, "]}");
+        return;
+    }
     mj_text(out, system_prompt);
     tools_describe_hardware(out);
     mj_text(out, asm_prompt);
+    mj_text(out, isa_manual);
+    mj_text(out, isa_example);
     mj_text(out, tools_prompt);
     mj_text(out, tools_json);
+    mj_text(out, example_prompt);
     mj_raw(out, "\"}");
     mj_raw_n(out, history.data, history.len);
     mj_raw(out, "]}");
@@ -413,29 +440,27 @@ static bool failed_before(const struct turn *turn, uint32_t id)
     return false;
 }
 
-static int run_call(struct turn *turn, struct mj call)
+/* Runs a tool, or load_program if source is not NULL, and adds the result to the history */
+static int run_tool(struct turn *turn, const char *name, struct mj args, const char *source,
+    size_t len)
 {
     static char result[1024];
     enum tools_status status = TOOLS_NO_CHANGE;
-    struct mj args = mj_get(call, "arguments");
-    char name[32];
+    uint32_t id = source != NULL ? hash(2166136261U, source, len) : call_id(name, args);
 
-    if (call.s == NULL || mj_string(mj_get(call, "name"), name, sizeof(name)) < 0) {
-        strcpy(name, "CALL");
-        strcpy(result, "error: expected CALL {\"name\":\"...\",\"arguments\":{...}} with valid JSON");
-    }
-    else if (failed_before(turn, call_id(name, args))) {
+    if (failed_before(turn, id)) {
         turn->repeated++;
         strcpy(result, "error: this is exactly the same as a call that failed before, so it was not "
                        "tried again. Read that error and change the part it names");
     }
     else {
-        status = tools_call(name, args, result, sizeof(result));
+        status = source != NULL ? tools_load_program(source, len, result, sizeof(result))
+                                : tools_call(name, args, result, sizeof(result));
         if (status == TOOLS_DONE) {
             turn->num_failed = 0; /* the same call may work now */
         }
         else if (strncmp(result, "error", 5) == 0) {
-            turn->failed[turn->num_failed++ % ARRAY_SIZE(turn->failed)] = call_id(name, args);
+            turn->failed[turn->num_failed++ % ARRAY_SIZE(turn->failed)] = id;
         }
     }
     turn->changed |= status == TOOLS_DONE;
@@ -443,6 +468,114 @@ static int run_call(struct turn *turn, struct mj call)
     printk("  [%s] %s%s", name, result,
         result[0] != '\0' && result[strlen(result) - 1] == '\n' ? "" : "\n");
     return add_tool_result(name, result);
+}
+
+static int run_call(struct turn *turn, struct mj call)
+{
+    static const char invalid[] =
+        "error: expected CALL {\"name\":\"...\",\"arguments\":{...}} with valid JSON";
+    char name[32];
+
+    if (call.s == NULL || mj_string(mj_get(call, "name"), name, sizeof(name)) < 0) {
+        printk("  [CALL] %s\n", invalid);
+        return add_tool_result("CALL", invalid);
+    }
+    return run_tool(turn, name, mj_get(call, "arguments"), NULL, 0);
+}
+
+static bool knows_manual(void)
+{
+    static const char title[] = SHELL_MANUAL_TITLE;
+
+    for (size_t i = 0; i + sizeof(title) - 1 <= history.len; i++) {
+        if (memcmp(history.data + i, title, sizeof(title) - 1) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Like run_tool() for a shell command, or for a program without one */
+static int run_command(struct turn *turn, const char *cmd, size_t len)
+{
+    const char *result;
+    enum tools_status status = TOOLS_NO_CHANGE;
+    uint32_t id = hash(2166136261U, cmd, len);
+    const char *line = *cmd == '.' ? "$ func load" : cmd;
+    int line_len = (int)(*cmd == '.' ? strlen(line) : MIN(len, strcspn(cmd, "\r\n")));
+    struct mj_out out;
+
+    printk("  %.*s\n", line_len, line);
+    if (failed_before(turn, id)) {
+        turn->repeated++;
+        result = "error: this is exactly the same as a command that failed before, so it was not "
+                 "tried again. Read that error and change the part it names";
+    }
+    else {
+        result = shell_run(cmd, len, knows_manual(), &status);
+        if (status == TOOLS_DONE) {
+            turn->num_failed = 0; /* the same command may work now */
+        }
+        else if (strncmp(result, "error", 5) == 0) {
+            turn->failed[turn->num_failed++ % ARRAY_SIZE(turn->failed)] = id;
+        }
+    }
+    turn->changed |= status == TOOLS_DONE;
+    turn->refused |= status == TOOLS_REFUSED;
+    printk("  [shell] %s\n", strstr(result, SHELL_MANUAL_TITLE) != NULL ? "（組語手冊）" : result);
+
+    begin_message(&out, "user");
+    mj_text_n(&out, line, (size_t)line_len);
+    mj_text(&out, "\n");
+    mj_text(&out, result);
+    return end_message(&out);
+}
+
+static int run_commands(struct turn *turn, char *content, bool last)
+{
+    const char *cmd;
+    size_t len = 0;
+    const char *end = content;
+    bool knew_manual;
+    int ret;
+
+    cmd = shell_find(content, &len);
+    printk("%.*s", (int)(cmd - content), content);
+    if (last) {
+        return -ELOOP;
+    }
+    /* Without what follows the last command: often output that the LLM made up */
+    for (; cmd != NULL; cmd = shell_find(end, &len)) {
+        end = cmd + len;
+    }
+    content[end - content] = '\0';
+    ret = add_text_message("assistant", content);
+    knew_manual = knows_manual();
+    for (cmd = shell_find(content, &len);
+        ret == 0 && cmd != NULL && !turn->refused && turn->repeated < MAX_REPEATED;
+        cmd = shell_find(cmd + len, &len)) {
+        ret = run_command(turn, cmd, len);
+        if (!knew_manual && knows_manual()) {
+            break; /* the rest was written without the manual */
+        }
+    }
+    return ret;
+}
+
+/* A complete program in an answer without CALL: LLMs like to show it and ask whether to
+ * load it. From .func to the end of the code block or of the answer.
+ */
+static const char *find_program(char *content, size_t *len)
+{
+    char *start = find_line(content, ".func");
+    const char *end;
+
+    if (start == NULL || find_line(start, ".period") == NULL) {
+        return NULL;
+    }
+    end = strstr(start, "```");
+    *len = end != NULL ? (size_t)(end - start) : strlen(start);
+    return start;
 }
 
 /* Nothing of an incomplete answer may be executed. Returns 1 to ask again. */
@@ -459,7 +592,29 @@ static int handle_bad_answer(struct turn *turn, bool cut_off)
     ret = add_text_message("user", cut_off
             ? "Your answer was cut off at the length limit and nothing of it was executed. Think "
               "less and answer shorter."
+            : IS_ENABLED(CONFIG_APP_LLM_SHELL)
+            ? "Your answer was empty. Answer the user or run a command."
             : "Your answer was empty. Answer the user or CALL a tool.");
+    return ret != 0 ? ret : 1;
+}
+
+/* Decides whether the LLM gets the results. Returns like handle_response(). */
+static int after_tools(struct turn *turn, int ret)
+{
+    if (ret == 0 && turn->refused) {
+        static const char question[] = "已取消。想怎麼改？";
+
+        /* No further request: the LLM would only ask for the same again */
+        printk("%s\n", question);
+        return add_text_message("assistant", question);
+    }
+    if (ret == 0 && turn->repeated >= MAX_REPEATED) {
+        static const char stuck[] = "同樣的錯誤一直重複，我先停下來。可以換個說法，或告訴我要改哪裡。";
+
+        /* Kept in the history, so that the user can give a hint */
+        printk("%s\n", stuck);
+        return add_text_message("assistant", stuck);
+    }
     return ret != 0 ? ret : 1;
 }
 
@@ -471,6 +626,8 @@ static int handle_response(struct turn *turn, int len, bool last)
     struct mj choice = mj_at(mj_get(mj_parse(response, len), "choices"), 0);
     struct mj message = mj_get(choice, "message");
     char *content, *call, *invented;
+    const char *program;
+    size_t program_len;
     char reason[16];
     int ret;
 
@@ -492,10 +649,23 @@ static int handle_response(struct turn *turn, int len, bool last)
     }
     turn->bad = 0;
 
-    call = find_line(content, "CALL");
+    if (IS_ENABLED(CONFIG_APP_LLM_SHELL) && shell_find(content, &program_len) != NULL) {
+        ret = run_commands(turn, content, last);
+        return ret == -ELOOP ? ret : after_tools(turn, ret);
+    }
+    call = IS_ENABLED(CONFIG_APP_LLM_SHELL) ? NULL : find_line(content, "CALL");
     if (call == NULL) {
         printk("%s\n", content);
-        return add_text_message("assistant", content);
+        ret = add_text_message("assistant", content);
+        program = last ? NULL : find_program(content, &program_len);
+        if (ret != 0 || program == NULL) {
+            return ret;
+        }
+        /* It is checked and the user is asked, as always */
+        ret = IS_ENABLED(CONFIG_APP_LLM_SHELL)
+            ? run_command(turn, program, program_len)
+            : run_tool(turn, "load_function", (struct mj){ 0 }, program, program_len);
+        return after_tools(turn, ret);
     }
 
     /* Results the LLM made up itself, and everything it concluded from them */
@@ -521,21 +691,7 @@ static int handle_response(struct turn *turn, int len, bool last)
         /* Skip the arguments: they may contain anything */
         call = find_line(value.s != NULL ? (char *)value.s + value.len : strchr(json, '\n'), "CALL");
     }
-    if (ret == 0 && turn->refused) {
-        static const char question[] = "已取消。想怎麼改？";
-
-        /* No further request: the LLM would only ask for the same again */
-        printk("%s\n", question);
-        return add_text_message("assistant", question);
-    }
-    if (ret == 0 && turn->repeated >= MAX_REPEATED) {
-        static const char stuck[] = "同樣的錯誤一直重複，我先停下來。可以換個說法，或告訴我要改哪裡。";
-
-        /* Kept in the history, so that the user can give a hint */
-        printk("%s\n", stuck);
-        return add_text_message("assistant", stuck);
-    }
-    return ret != 0 ? ret : 1;
+    return after_tools(turn, ret);
 }
 
 /* Trying again is safe: tools only run after a complete response */
@@ -581,7 +737,7 @@ void agent_chat(const char *user_text)
 
         if (last) {
             ret = add_text_message("user",
-                "This is the last step: CALL is not possible any more. Tell the user what was done "
+                "This is the last step: no more tools or commands. Tell the user what was done "
                 "and what was not.");
             if (ret != 0) {
                 break;

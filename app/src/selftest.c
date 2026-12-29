@@ -13,7 +13,7 @@
 
 #include "board.h"
 #include "runtime.h"
-#include "rvsim.h"
+#include "isa.h"
 
 #define STAGE_MAGIC 0x54455354U
 #define LED         BIT(8)
@@ -31,7 +31,7 @@ static BOARD_RETAINED struct {
     uint32_t failed;
 } progress;
 
-static struct rvasm as;
+static struct fasm as;
 static struct runtime_info info;
 
 #define HEAD(name, period) ".func " name "\n.period " #period "\n"
@@ -70,12 +70,12 @@ static enum runtime_err load(const char *src)
     enum runtime_err err = runtime_load(src, strlen(src), &as);
 
     if (err == RUNTIME_E_ASM) {
-        printk("  line %u %s: %s\n", as.err_line, rvasm_err_name(as.err), as.err_msg);
+        printk("  line %u %s: %s\n", as.err_line, fasm_err_name(as.err), as.err_msg);
     }
     return err;
 }
 
-static bool rejected(const char *src, enum rvasm_err err, unsigned int line)
+static bool rejected(const char *src, enum fasm_err err, unsigned int line)
 {
     return load(src) == RUNTIME_E_ASM && as.err == err && as.err_line == line;
 }
@@ -116,13 +116,13 @@ static void test_reject(void)
     runtime_find("toggle", &info);
     runs = info.runs;
     check("pin of another function is rejected",
-        rejected(HEAD("other", 10) "li t0, 0x100\nsw t0, GPIO_OUT_W1TS\nret\n", RVASM_E_GPIO_BUSY,
+        rejected(HEAD("other", 10) "li t0, 0x100\nsw t0, GPIO_OUT_W1TS\nret\n", FASM_E_GPIO_BUSY,
             4));
     check("other pins are rejected",
-        rejected(HEAD("other", 10) "li t0, 0x400\nsw t0, GPIO_OUT_W1TS\nret\n", RVASM_E_REG_MASK,
+        rejected(HEAD("other", 10) "li t0, 0x400\nsw t0, GPIO_OUT_W1TS\nret\n", FASM_E_REG_MASK,
             4));
     check("a bad new version is rejected",
-        rejected(HEAD("toggle", 10) "again:\nj again\n", RVASM_E_BACKWARD, 4));
+        rejected(HEAD("toggle", 10) "again:\nj again\n", FASM_E_BACKWARD, 4));
     k_msleep(300);
     check("the old version keeps running",
         runtime_find("toggle", &info) && info.runs > runs && info.period_ms == 100);
@@ -169,7 +169,7 @@ static void test_simulator(void)
     static const uint32_t values[] = { 0, 1, 2, 31, 33, 0x7FF, 0x12345678, 0x7FFFFFFF, 0x80000000,
         0x80000001, 0xFFFFFFF9, 0xFFFFFFFF };
     static char src[2048];
-    static struct rvsim sim;
+    static struct fsim sim;
     bool ok = true;
 
     for (size_t i = 0; ok && i < ARRAY_SIZE(values) * ARRAY_SIZE(values); i++) {
@@ -197,8 +197,8 @@ static void test_simulator(void)
         snprintf(src + n, sizeof(src) - n, "sw t2, ctx.s6\nli t2, 1\nsw t2, ctx.s7\nret\n");
 
         ok = load(src) == RUNTIME_OK;
-        rvsim_init(&sim, &names_env);
-        ok = ok && rvsim_call(&sim, &names_env, as.code, as.num_words) == 0;
+        fsim_init(&sim, &names_env);
+        ok = ok && isa_sim_call(&sim, &names_env, as.code, as.num_words) == 0;
         for (int wait = 0; ok && wait < 100; wait++) {
             if (runtime_find("sim", &info) && info.runs > 0) {
                 break;
@@ -309,7 +309,7 @@ void selftest_run(const struct crash_info *crash)
     case STAGE_ILLEGAL_INSN:
         check("illegal instruction: rebooted and reported",
             crash->kind == CRASH_FAULT && strcmp(crash->name, "illegal") == 0
-                && crash->mcause == 2);
+                && crash->cause == 2);
         crash_on_purpose(STAGE_HANG, "hang", 0x0000006F /* jump to itself */);
         break;
 

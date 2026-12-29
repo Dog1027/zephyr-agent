@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "rvasm.h"
+#include "fasm.h"
 
 struct crash_info {
     enum {
@@ -14,9 +14,9 @@ struct crash_info {
         CRASH_FAULT, /* CPU exception or kernel error */
         CRASH_HANG, /* watchdog reset while a function was running */
     } kind;
-    char name[RVASM_MAX_NAME + 1]; /* empty: not inside a function */
-    uint32_t mepc;
-    uint32_t mcause;
+    char name[FASM_MAX_NAME + 1]; /* empty: not inside a function */
+    uint32_t pc;
+    uint32_t cause;
 };
 
 /* Call once at boot, before the runtime starts: returns and clears the record */

@@ -10,7 +10,7 @@
 #include <zephyr/devicetree/gpio.h>
 #include <zephyr/sys/util.h>
 
-#include "rvasm.h"
+#include "fasm.h"
 
 #define FN_NUM_STATE 8
 
@@ -31,9 +31,9 @@ struct fn_ctx {
 #define NUM_PINS      DT_CHILD_NUM(AGENT_PINS)
 #define PIN_BIT(node) BIT(DT_GPIO_PIN(node, gpios))
 #define PINS_MASK     (DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (|)))
-extern const struct rvasm_pin pins[NUM_PINS];
+extern const struct fasm_pin pins[NUM_PINS];
 
 /* gpio_busy is left at 0; the runtime fills it in */
-extern const struct rvasm_env names_env;
+extern const struct fasm_env names_env;
 
 #endif

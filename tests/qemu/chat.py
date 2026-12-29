@@ -93,8 +93,7 @@ def last_results(request):
     return out
 
 
-COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n" \
-          ".test x5 -> ctx.s0=5\n"
+COUNTER = ".func count\n.period 10\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
 BAD = ".func count\n.period 10\nlw t0, ctx.nope\nret\n"
 
 
@@ -122,7 +121,8 @@ def test(b):
                  '- water_pump: Pump for the "tank". GPIO5, bit value 0x20, on = GPIO_OUT_W1TS, '
                  "off = GPIO_OUT_W1TC. The firmware asks the user before switching it on\n"):
         assert line in body["messages"][0]["content"], line
-    tools = json.loads(body["messages"][0]["content"].split("Definitions:\n")[1])
+    tools, _ = json.JSONDecoder().raw_decode(
+        body["messages"][0]["content"].split("Definitions:\n")[1])
     assert [t["name"] for t in tools] == [
         "get_status", "set_pin", "add_rule", "load_function", "remove_function"]
     yield "request format, model selection"
@@ -210,22 +210,29 @@ def test(b):
     assert "no functions" in b.say("/status")[0]
     yield "load_function: correction, permission, refusal"
 
-    # .test lines: missing, not covering the pin, failing; the example of the prompt must pass
+    # The example of the prompt must be valid
     example = req[0]["messages"][0]["content"].split("otherwise off:\n")[1].split("\n\n")[0]
-    assert example.startswith(".func hot5") and example.count(".test") == 4, example
-    sources = [example.split(".test")[0], example.split(".test")[0] + ".test x1 -> ctx.s0=0\n",
-               example.replace("x4 -> led=off", "x4 -> led=on", 1), example]
-    out, req = b.say("連續", [call(("load_function", {"source": s, "description": "連續 5 次"}))
-                            for s in sources] + [reply("好")], ["y"])
-    results = [last_results(r)[0] for r in req[1:]]
-    assert ".test lines are missing" in results[0] and "checks the pin led" in results[1], results
-    assert 'error: line 20 ".test ctx.temp=60 x4 -> led=on": TEST: ' in results[2], results
-    assert "TEST: after this line led=off, expected led=on. State: time_ms=4000 temp=60 s0=4." \
-        in results[2], results
-    assert results[3] == "ok: function hot5 is running every 1000 ms", results
-    assert "1. temp=60 執行 4 次（4.00 秒） → led=off\n" in out and "2. temp=60 執行 1 次" in out, out
+    assert example.startswith(".func hot5") and example.endswith("ret"), example
+    out, req = b.say("連續", [call(("load_function", {"source": example, "description": "連續 5 次"})),
+                            reply("好")], ["y"])
+    assert last_results(req[1]) == ["ok: function hot5 is running every 1000 ms"], req[1]
+    assert "控制腳位：led（GPIO8）" in out and "說明：連續 5 次" in out, out
     b.say("/remove hot5")
-    yield ".test lines"
+    yield "example of the prompt"
+
+    # A program shown without a CALL is handled like one: checked, and the user decides
+    shown = "我寫好了：\n\n```assembly\n" + example + "\n```\n請確認是否要載入？"
+    out, req = b.say("連續", [reply(shown.replace("li t4, 5", "li t7, 5")), reply(shown), reply("好")], ["y"])
+    assert 'li t7, 5": REG: \'t7\' does not exist' in last_results(req[1])[0], req[1]
+    assert last_results(req[2]) == ["ok: function hot5 is running every 1000 ms"], req[2]
+    assert "請確認是否要載入？" in out and "控制腳位：led" in out, out
+    b.say("/remove hot5")
+    out, _ = b.say("連續", [reply(example)], ["n"])
+    assert "已取消。想怎麼改？" in out and "no functions" in b.say("/status")[0], out
+    # Not complete: only shown
+    out, req = b.say("範例", [reply("像這樣：\n.func hot5\n…")])
+    assert "[load_function]" not in out and "沒有操作板子" in out, out
+    yield "program without CALL"
 
     # The same mistake again: not tried, then stopped, but remembered for a hint of the user
     out, req = b.say("計數", [call(("load_function", bad)),
@@ -277,6 +284,7 @@ def test(b):
     yield "/debug"
 
     # Failures must not leave half a turn behind
+    b.say("/clear")  # so that no old turns are dropped while counting
     before = len(b.say("嗨", [reply("嗨")])[1][0]["messages"])
     out, _ = b.say("壞掉", ["", reply("嗨")])
     assert "連線中斷" in out and "2 秒後重試（1/3）" in out and "嗨" in out, out
