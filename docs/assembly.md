@@ -40,6 +40,8 @@ cool:
 | `i2c_read` | device, register, 1–3 bytes | value, first byte highest; -1 on error |
 | `i2c_write` | device, register, value, 0–3 bytes | 0; -1 on error |
 
+Registers of I2C devices are 8 bits here. For 16-bit commands, use the `i2c` commands of the shell.
+
 ## What is checked
 
 The board rejects a program with the line, the reason and a hint, and the LLM corrects it:
@@ -51,7 +53,7 @@ error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not
 * Only known names, instructions and registers, with values in range
 * Jumps only go forward, and the end is `ret`, `fail` or `j`, so every call ends
 * Registers are written before they are read, and all arguments of a call are set
-* A pin belongs to one function at a time
+* A pin belongs to one function at a time, and the pin for `pin_set` is a constant, set with `li` shortly before
 * At most 128 instructions
 
 This guarantees that a program stays within its limits, **not that its logic is right**. The user sees the

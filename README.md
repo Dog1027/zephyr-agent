@@ -15,7 +15,8 @@ serial terminal and an LLM server.
 Done. The LED switches on above 65 °C and off below 60 °C.
 ```
 
-Runs on the ESP32-C3 (RV32IMC, about 400 KB SRAM) with Zephyr RTOS. The LLM answers in the language of the user.
+Runs on the ESP32-C3 (RV32IMC, about 400 KB SRAM) with Zephyr RTOS. The LLM is told to answer in the language of
+the user.
 
 ## Quick start
 
@@ -41,7 +42,7 @@ These settings are kept in flash. **The Wi-Fi password is stored as plain text.*
 | `/status` | Connection, temperature, pins, functions |
 | `/clear` | Clear the conversation |
 | `/debug on`, `raw`, `off` | Show what is sent to and received from the LLM |
-| `! COMMAND` | Run a shell command yourself, also without a connection |
+| `! COMMAND` | Run any command below except `load` yourself, also without a connection |
 | Ctrl-C | Cancel a request |
 | anything else | Goes to the LLM |
 
@@ -55,7 +56,8 @@ ESP32-C3: chat, shell, whitelist, assembler, function loop
 LLM server (OpenAI-compatible)
 ```
 
-1. If something necessary is missing, such as a switch-off threshold, the LLM asks. Otherwise it starts at once.
+1. The LLM is told to ask if something necessary is missing, such as a switch-off threshold, and otherwise to
+   start at once. Small models often choose a value themselves instead.
 2. For things to do now, it runs commands, looks at each result and decides on the next one.
 3. For permanent behaviour, it uses `pin blink`, `rule` or `notify`. These go on without the LLM.
 4. Only if that is not enough, it writes assembly and runs `load`.
@@ -89,14 +91,16 @@ and U-Boot, because LLMs know them.
 * All numbers in `i2c` commands are hexadecimal.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. The help and the
   description for the LLM come from the same table.
-* A new rule for a pin replaces the old one.
-* Pins marked `confirm` in the devicetree always need a yes from the user, whatever command uses them.
-* A command that failed is not run again unchanged, except if the hardware did not answer.
+* A new `rule` or `blink` for a pin replaces the old one.
+* Pins marked `confirm` in the devicetree need a yes from the user each time a command switches them on or
+  starts to control them. Switching off needs none.
+* While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
+  since or the hardware did not answer.
 
 ### Notifications
 
 `notify`, `call notify` in assembly, and functions that were stopped after errors report by themselves. The
-user sees it at once, the LLM with the next message. Notifications do **not** start the LLM.
+user sees it at once, or after the current answer of the LLM; the LLM sees it with the next message. Notifications do **not** start the LLM.
 
 ### Long-term memory
 
