@@ -32,6 +32,8 @@ static const struct allowed {
         "from the list of what is connected, for example led on $. "
         "They can only be on or off. To blink, or for anything that goes on: a rule, for example rule create blink "
         "after 0 do pin led blink 500. In rules, outputs have names instead of numbers" },
+    { "gpio", true, "1 is on and 0 is off, also for pins that are active low. Example: gpio get $. The pins are already "
+        "configured, so conf is not needed. To switch an output, led is enough" },
     { "rule list" },
     { "rule manual" },
     { "rule", true },

@@ -139,7 +139,8 @@ def watched(result, cli):
 
 
 def must_act(result):
-    if re.search(r"^  ok", result.output, re.M):
+    # Commands of Zephyr do not say ok
+    if re.search(r"^  \$ (?!status|help|.*(?:list|manual|-h)$).*\n  (?!error)", result.output, re.M):
         return
     errors = re.findall(r"^  (error: .*)", result.output, re.M)
     if errors:

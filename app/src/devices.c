@@ -112,15 +112,18 @@ struct target {
     const char *cmd;
     const struct device *dev;
     int32_t number; /* the fourth word, -1 if it can be anything */
-    uint8_t pin; /* index, only for led */
+    uint8_t pin; /* index, if there is a number */
 };
 
 /* The driver of gpio-leds counts all child nodes */
 #define LED(node)                                                                                 \
     COND_CODE_1(AGENT_IS_INPUT_PIN(node), (), ({ "led", DEVICE_DT_GET(DT_PARENT(AGENT_DEVICE(node))),                     \
         DT_NODE_CHILD_IDX(AGENT_DEVICE(node)), PIN_INDEX(node) },))
+#define GPIO(node)                                                                                \
+    { "gpio", DEVICE_DT_GET(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios)), PIN_GPIO(node), PIN_INDEX(node) },
 static const struct target targets[] = {
     AGENT_PINS(LED)
+    AGENT_PINS(GPIO)
 #ifdef BOARD_I2C
     { "i2c", DEVICE_DT_GET(BOARD_I2C), -1 },
 #endif
@@ -152,6 +155,19 @@ bool devices_command_example(const char *cmd, char *buf, size_t cap)
     return false;
 }
 
+/* The commands that cannot switch anything on */
+static bool is_safe(const char *subcommand, const char *value)
+{
+    static const char *const safe[] = { "off", "get_info", "get" };
+
+    for (size_t i = 0; i < ARRAY_SIZE(safe); i++) {
+        if (strcmp(subcommand, safe[i]) == 0) {
+            return true;
+        }
+    }
+    return strcmp(subcommand, "set") == 0 && strcmp(value, "0") == 0;
+}
+
 static bool is_help(const char *word)
 {
     return word[0] == '\0' || strcmp(word, "-h") == 0 || strcmp(word, "--help") == 0;
@@ -159,8 +175,9 @@ static bool is_help(const char *word)
 
 bool devices_check_command(const char *line, uint32_t *gpios, char *error, size_t cap)
 {
-    char words[4][DEVICES_MAX_VALUE_NAME + 1] = { 0 };
+    char words[5][DEVICES_MAX_VALUE_NAME + 1] = { 0 };
     const struct device *dev;
+    bool numbered = false;
     char *end;
     uint32_t number;
     size_t n;
@@ -185,19 +202,27 @@ bool devices_check_command(const char *line, uint32_t *gpios, char *error, size_
     dev = shell_device_get_binding(words[2]);
     number = strtoul(words[3], &end, 0);
     for (const struct target *t = targets; t->dev != NULL; t++) {
-        if (strcmp(t->cmd, words[0]) != 0 || t->dev != dev) {
+        if (strcmp(t->cmd, words[0]) != 0) {
+            continue;
+        }
+        numbered = t->number >= 0;
+        if (t->dev != dev) {
             continue;
         }
         if (t->number < 0 || is_help(words[3])) { /* without the number, the command only prints its help */
             return true;
         }
         if (*end == '\0' && number == (uint32_t)t->number) {
-            *gpios = strcmp(words[1], "off") == 0 || strcmp(words[1], "get_info") == 0 ? 0 : BIT(pins[t->pin].gpio);
+            if (pins[t->pin].input && strcmp(words[1], "get") != 0) {
+                snprintf(error, cap, "error: %s is an input, only %s get is possible", pins[t->pin].name, words[0]);
+                return false;
+            }
+            *gpios = is_safe(words[1], words[4]) ? 0 : BIT(pins[t->pin].gpio);
             return true;
         }
     }
     n = (size_t)snprintf(error, cap, "error: %s %s%s%s is not available, only", words[0], words[2],
-        strcmp(words[0], "led") == 0 ? " " : "", strcmp(words[0], "led") == 0 ? words[3] : "");
+        numbered ? " " : "", numbered ? words[3] : "");
     for (const struct target *t = targets; t->dev != NULL && n < cap; t++) {
         if (strcmp(t->cmd, words[0]) == 0) {
             char name[DEVICES_MAX_VALUE_NAME + 1];
@@ -311,17 +336,18 @@ void devices_describe(size_t i, char *buf, size_t cap)
     bool any = false;
 
     if (i < NUM_PINS) {
+        const char *cmd = pins[i].input ? "gpio" : "led";
+        char target[DEVICES_MAX_VALUE_NAME + 1] = "";
+
+        for (const struct target *t = targets; t->dev != NULL; t++) {
+            if (strcmp(t->cmd, cmd) == 0 && t->pin == i) {
+                write_target(t, target, sizeof(target));
+            }
+        }
         if (pins[i].input) {
-            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u", pins[i].gpio);
+            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u. Command: gpio get %s", pins[i].gpio, target);
         }
         else {
-            char target[DEVICES_MAX_VALUE_NAME + 1] = "";
-
-            for (const struct target *t = targets; t->dev != NULL; t++) {
-                if (strcmp(t->cmd, "led") == 0 && t->pin == i) {
-                    write_target(t, target, sizeof(target));
-                }
-            }
             snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. Commands: led on %s, led off %s%s",
                 pins[i].gpio, target, target, pins[i].confirm ? ". The firmware asks the user before switching it on" : "");
         }

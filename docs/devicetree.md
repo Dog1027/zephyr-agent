@@ -229,8 +229,8 @@ user that it is not set up:
 - clock: time of the day. Only for conditions, for example 18:30
 - led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0
 - water_pump: Water pump for the plants. For conditions and actions, on or off, GPIO18. Commands: led on outputs 0, led off outputs 0. The firmware asks the user before switching it on
-- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9
-- door: Door switch, on while the door is closed. Only for conditions, on or off, GPIO2
+- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9. Command: gpio get gpio0 9
+- door: Door switch, on while the door is closed. Only for conditions, on or off, GPIO2. Command: gpio get gpio0 2
 - temp: chip temperature. Only for conditions, a number: temp.die_temp in degrees C
 - light: light sensor at pin D1 (GPIO1), higher when it is dark. Only for conditions, a number: light.voltage in V
 ```
