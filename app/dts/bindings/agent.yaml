@@ -1,0 +1,125 @@
+description: |
+  What the LLM may use. Each child node is one thing, and the node name is its name in
+  the chat, in all commands and in functions; water-pump becomes water_pump. What is not
+  listed here stays hidden from the LLM.
+
+  The hardware itself is described as usual in Zephyr. device points to it, and decides
+  what it is:
+
+    device points to                          it is
+    a child of gpio-leds                      an output, off at boot; also for relays
+    a child of gpio-keys                      an input, on or off; also for switches
+    a voltage-divider                         an input in mV
+    a sensor with a driver, plus channel      an input in unit, read once per second
+
+  See docs/devicetree.md for more.
+
+compatible: "agent"
+
+properties:
+  i2c:
+    type: phandle
+    description: |
+      Optional: the I2C controller for the i2c commands of the user, and for the command
+      input with devices that have no driver. Sensors with a driver do not need it.
+
+child-binding:
+  description: One thing that the LLM may use
+
+  properties:
+    device:
+      type: phandle
+      required: true
+      description: The node that describes the hardware, see above
+
+    description:
+      type: string
+      required: true
+      description: |
+        For the LLM, in a few English words: what it is, and what on or a higher value
+        means
+
+    confirm:
+      type: boolean
+      description: |
+        Only for outputs: always ask the user before it is switched on, e.g. for motors
+        and heaters
+
+    channel:
+      type: string
+      description: |
+        Only for sensors, required: what to read. It is a sensor channel of Zephyr in lower
+        case and without SENSOR_CHAN_, for example ambient_temp, humidity, press, light,
+        co2 or distance. For several values of one sensor, add a node for each.
+
+    unit:
+      type: string
+      description: Only for sensors, required. The unit of the result, for example "%"
+
+    scale:
+      type: int
+      default: 1
+      description: |
+        Only for sensors: the value of the driver is multiplied by this before it is
+        rounded to a whole number, for example 10 for a temperature in 0.1 C. State it in
+        unit.
+
+examples:
+  - |
+    / {
+        /* The hardware, as in every Zephyr project */
+        outputs {
+            compatible = "gpio-leds";
+            pump: pump {
+                gpios = <&gpio0 18 GPIO_ACTIVE_HIGH>;
+            };
+        };
+
+        switches {
+            compatible = "gpio-keys";
+            door: door {
+                gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+            };
+        };
+
+        light_adc: light-adc {
+            compatible = "voltage-divider";
+            io-channels = <&adc0 1>;    /* needs channel@1 in &adc0 */
+            output-ohms = <1>;          /* connected directly, without a divider */
+        };
+
+        /* What the LLM may use of it */
+        agent {
+            compatible = "agent";
+
+            water-pump {
+                device = <&pump>;
+                description = "Water pump for the plants";
+                confirm;
+            };
+
+            door {
+                device = <&door>;
+                description = "Door switch, on while the door is closed";
+            };
+
+            light {
+                device = <&light_adc>;
+                description = "light at the window, higher when it is dark";
+            };
+
+            humidity {
+                device = <&sht31>;
+                channel = "humidity";
+                unit = "%";
+                description = "humidity in the room";
+            };
+        };
+    };
+
+    &i2c0 {
+        sht31: sht3xd@44 {
+            compatible = "sensirion,sht3xd";
+            reg = <0x44>;
+        };
+    };

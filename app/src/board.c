@@ -13,8 +13,8 @@
 /* --- Pins --- */
 
 /* In the same order as pins[] */
-#define SPEC(node) GPIO_DT_SPEC_GET(PIN_NODE(node), gpios),
-static const struct gpio_dt_spec specs[NUM_PINS] = { DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, SPEC) };
+#define SPEC(node) GPIO_DT_SPEC_GET(AGENT_DEVICE(node), gpios),
+static const struct gpio_dt_spec specs[NUM_PINS] = { AGENT_PINS(SPEC) };
 
 static int init_analog(void);
 
@@ -84,32 +84,34 @@ void board_simulate_input(uint8_t gpio, bool on)
 
 #ifdef BOARD_ANALOG
 #include <zephyr/drivers/adc.h>
+#include <zephyr/drivers/adc/voltage_divider.h>
 
 #define NUM_SAMPLES 16
 
 #define CHECK_ANALOG(node)                                                                        \
-    BUILD_ASSERT((PINS_MASK & BIT(PORT_ADC_GPIO(DT_IO_CHANNELS_INPUT(node)))) == 0,               \
-        "agent-analog: this GPIO is an agent pin as well");
-DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, CHECK_ANALOG)
+    BUILD_ASSERT((PINS_MASK & BIT(PORT_ADC_GPIO(DT_IO_CHANNELS_INPUT(AGENT_DEVICE(node))))) == 0,               \
+        "agent: the GPIO of " AGENT_NAME(node) " is used as a pin as well");
+AGENT_ANALOG(CHECK_ANALOG)
 
 /* PORT_ADC_GPIO() only knows the channel */
-#define ANALOG_ADC(node) DT_DEP_ORD(DT_IO_CHANNELS_CTLR(node))
-BUILD_ASSERT((DT_FOREACH_CHILD_STATUS_OKAY_SEP(BOARD_ANALOG, ANALOG_ADC, (|)))
-    == (DT_FOREACH_CHILD_STATUS_OKAY_SEP(BOARD_ANALOG, ANALOG_ADC, (&))),
-    "agent-analog: all channels must be of the same ADC");
+#define ANALOG_ADC(node) DT_DEP_ORD(DT_IO_CHANNELS_CTLR(AGENT_DEVICE(node)))
+#define OR_ADC(node)  | ANALOG_ADC(node)
+#define AND_ADC(node) & ANALOG_ADC(node)
+BUILD_ASSERT((0 AGENT_ANALOG(OR_ADC)) == (-1 AGENT_ANALOG(AND_ADC)),
+    "agent: all analog channels must be of the same ADC");
 
 /* Index in analog[] */
-#define ANALOG_INDEX(node) _CONCAT(ANALOG_INDEX_, DT_NODE_FULL_NAME_TOKEN(node))
+#define ANALOG_INDEX(node) _CONCAT(ANALOG_INDEX_, AGENT_TOKEN(node))
 #define ANALOG_INDEX_ITEM(node) ANALOG_INDEX(node),
-enum { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, ANALOG_INDEX_ITEM) };
+enum { AGENT_ANALOG(ANALOG_INDEX_ITEM) };
 
-#define ANALOG_SPEC(node) ADC_DT_SPEC_GET(node),
-static const struct adc_dt_spec analog[] = { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, ANALOG_SPEC) };
+#define ANALOG_SPEC(node) VOLTAGE_DIVIDER_DT_SPEC_GET(AGENT_DEVICE(node)),
+static const struct voltage_divider_dt_spec analog[] = { AGENT_ANALOG(ANALOG_SPEC) };
 
 static int init_analog(void)
 {
     for (size_t i = 0; i < ARRAY_SIZE(analog); i++) {
-        int ret = adc_is_ready_dt(&analog[i]) ? adc_channel_setup_dt(&analog[i]) : -ENODEV;
+        int ret = adc_is_ready_dt(&analog[i].port) ? adc_channel_setup_dt(&analog[i].port) : -ENODEV;
 
         if (ret != 0) {
             return ret;
@@ -118,8 +120,9 @@ static int init_analog(void)
     return 0;
 }
 
-static int read_analog(const struct adc_dt_spec *spec, size_t samples, int32_t *mv)
+static int read_analog(const struct voltage_divider_dt_spec *divider, size_t samples, int32_t *mv)
 {
+    const struct adc_dt_spec *spec = &divider->port;
     uint32_t sum = 0;
     uint16_t raw;
     struct adc_sequence sequence = { .buffer = &raw, .buffer_size = sizeof(raw) };
@@ -132,21 +135,23 @@ static int read_analog(const struct adc_dt_spec *spec, size_t samples, int32_t *
     if (ret == 0) {
         *mv = (int32_t)(sum / samples);
         ret = adc_raw_to_millivolts_dt(spec, mv);
+        /* The voltage before the resistors; does nothing without full-ohms */
+        voltage_divider_scale_dt(divider, mv);
     }
     return ret;
 }
 
 #define DEFINE_ANALOG(node)                                                                       \
-    int BOARD_READ_ANALOG(node)(int32_t *mv)                                                      \
+    int BOARD_READ(node)(int32_t *mv)                                                      \
     {                                                                                             \
         return read_analog(&analog[ANALOG_INDEX(node)], NUM_SAMPLES, mv);                    \
     }
-DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, DEFINE_ANALOG)
+AGENT_ANALOG(DEFINE_ANALOG)
 
 int32_t board_sample_analog(uint8_t gpio)
 {
     for (size_t i = 0; i < ARRAY_SIZE(analog); i++) {
-        if (PORT_ADC_GPIO(analog[i].channel_id) == gpio) {
+        if (PORT_ADC_GPIO(analog[i].port.channel_id) == gpio) {
             int32_t mv = 0;
             int ret = read_analog(&analog[i], 1, &mv);
 
@@ -163,12 +168,12 @@ int32_t board_sample_analog(uint8_t gpio)
 
 bool board_simulate_analog(const char *name, int32_t mv)
 {
-#define ANALOG_NAME(node) STRINGIFY(DT_NODE_FULL_NAME_TOKEN(node)),
-    static const char *const names[] = { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, ANALOG_NAME) };
+#define ANALOG_NAME(node) AGENT_NAME(node),
+    static const char *const names[] = { AGENT_ANALOG(ANALOG_NAME) };
 
     for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
         if (strcmp(names[i], name) == 0) {
-            return adc_emul_const_value_set(analog[i].dev, analog[i].channel_id, (uint32_t)mv) == 0;
+            return adc_emul_const_value_set(analog[i].port.dev, analog[i].port.channel_id, (uint32_t)mv) == 0;
         }
     }
     return false;
@@ -232,10 +237,10 @@ static int read_sensor(struct sensor_input *s, int32_t *value)
 }
 
 #define DEFINE_SENSOR(node)                                                                       \
-    int BOARD_READ_SENSOR(node)(int32_t *value)                                                   \
+    int BOARD_READ(node)(int32_t *value)                                                   \
     {                                                                                             \
         static struct sensor_input input = {                                                      \
-            .dev = DEVICE_DT_GET(DT_PHANDLE(node, sensor)),                                       \
+            .dev = DEVICE_DT_GET(AGENT_DEVICE(node)),                                       \
             .channel = _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)),               \
             .scale = DT_PROP(node, scale),                                                        \
             .ret = -EAGAIN,                                                                       \
@@ -243,7 +248,7 @@ static int read_sensor(struct sensor_input *s, int32_t *value)
                                                                                                   \
         return read_sensor(&input, value);                                                        \
     }
-DT_FOREACH_CHILD_STATUS_OKAY(BOARD_SENSORS, DEFINE_SENSOR)
+AGENT_SENSORS(DEFINE_SENSOR)
 
 #ifdef CONFIG_SENSOR_GENERIC_EMUL
 #include <string.h>
@@ -253,13 +258,13 @@ DT_FOREACH_CHILD_STATUS_OKAY(BOARD_SENSORS, DEFINE_SENSOR)
 bool board_simulate_sensor(const char *name, int32_t value)
 {
 #define SIMULATED_SENSOR(node)                                                                    \
-    { STRINGIFY(DT_NODE_FULL_NAME_TOKEN(node)), EMUL_DT_GET(DT_PHANDLE(node, sensor)),            \
+    { AGENT_NAME(node), EMUL_DT_GET(AGENT_DEVICE(node)),            \
         _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)) },
     static const struct {
         const char *name;
         const struct emul *emul;
         enum sensor_channel channel;
-    } sensors[] = { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_SENSORS, SIMULATED_SENSOR) };
+    } sensors[] = { AGENT_SENSORS(SIMULATED_SENSOR) };
     const int8_t shift = 12;
     q31_t q = value * (1 << (31 - shift));
 

@@ -6,8 +6,8 @@
 
 | To add | Change |
 | --- | --- |
-| Sensor with a Zephyr driver | A node in `agent-sensors`, see [From the devicetree to the LLM](devicetree.md) |
-| Analog input | A node in `agent-analog`, see [From the devicetree to the LLM](devicetree.md) |
+| Pin, analog input or sensor with a Zephyr driver | A node in `agent`, see [From the devicetree to the LLM](devicetree.md) |
+| Another kind of hardware | `agent_node.h`, and where the other kinds are used: `names.c`, `board.c`, `inputs.h` |
 | Input that is always there | A read function and a line in `INPUTS` in `inputs.h` |
 | Command | A file in `app/src/commands/` and a line in `allowed[]`; see `commands/commands.h` |
 | Zephyr's own shell command | Its `CONFIG_` option and a line in `allowed[]` |
@@ -19,7 +19,7 @@
 
 The code is the same for all boards, and Zephyr selects the board: `west build -b <board>`, or `chip` in `justfile`.
 
-1. An overlay in `app/boards/` with `agent-pins` and, if wanted, `agent-analog` and `agent-i2c`. The file name is that of the board, for
+1. An overlay in `app/boards/` with the node `agent`. The file name is that of the board, for
    chips with several clusters with the cluster, such as `xiao_esp32c6_hpcore.overlay`.
 2. A line in `justfile`.
 3. For a new chip, `app/src/port/<chip>/port.h` (see `board.h`) and a default for `APP_PORT` in `app/Kconfig`.

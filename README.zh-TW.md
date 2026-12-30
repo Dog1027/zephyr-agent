@@ -168,10 +168,10 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 
 ### 長期記憶
 
-記下裝置的用法，LLM 下次不必重新摸索。可以自己輸入，或叫 LLM 記住；它不會主動記。
+記下你希望怎麼做，下次不必重新說明。可以自己輸入，或叫 LLM 記住；它不會主動記。
 
 ```
-! memory create sht31 at 44: i2c write i2c0 44 2400, sleep 0.02, i2c direct_read i2c0 44 6. temp = -45 + 175 * raw / 65535
+! memory create plants to water them, switch water_pump on for 5 seconds, only if door is closed
 ```
 
 最多 8 則、每則 200 bytes，存在 Flash，並放進每次請求。滿了會忘掉最舊的一則並顯示出來。
@@ -179,22 +179,32 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 
 ## 硬體
 
-**腳位**只寫在 devicetree，也就是 `app/boards/` 中該板子的 overlay。加一個節點，再編譯、燒錄：
+接了什麼只寫在 devicetree，也就是 `app/boards/` 中該板子的 overlay：硬體照一般 Zephyr 專案的方式寫，再由 `agent` 節點
+列出 LLM 能用哪些。改完再編譯、燒錄：
 
 ```dts
-agent-pins {
-    compatible = "agent-pins";
-
-    water-pump {                                /* 聊天中的名稱是 water_pump */
-        gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
-        description = "Water pump";             /* 給 LLM 看的說明 */
-        confirm;                                /* 開啟前先詢問 */
+/ {
+    outputs {
+        compatible = "gpio-leds";               /* 輸出 */
+        pump: pump { gpios = <&gpio0 18 GPIO_ACTIVE_HIGH>; };
     };
 
-    door {
-        gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
-        description = "Door switch, on while the door is open";
-        input;                                  /* 只能讀取 */
+    switches {
+        compatible = "gpio-keys";               /* 輸入 */
+        door: door { gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>; };
+    };
+
+    agent {
+        water-pump {                            /* 聊天中的名稱是 water_pump */
+            device = <&pump>;
+            description = "Water pump";         /* 給 LLM 看的說明 */
+            confirm;                            /* 開啟前先詢問 */
+        };
+
+        door {
+            device = <&door>;
+            description = "Door switch, on while the door is closed";
+        };
     };
 };
 ```
@@ -202,18 +212,8 @@ agent-pins {
 輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，條件與函式都能使用；條件每 10 ms 檢查一次。
 預設只開放 LED 與按鈕。不能使用的腳位是給 Flash 與 USB 用的。
 
-**類比輸入**也寫在同一個檔案，單位是 mV，範圍約 0 到 3300：
-
-```dts
-agent-analog {
-    compatible = "agent-analog";
-
-    light {
-        io-channels = <&adc0 1>;                /* &adc0 中也要有 channel@1 */
-        description = "light sensor at pin D1 (GPIO1), higher when it is dark";
-    };
-};
-```
+**類比輸入**是 `compatible = "voltage-divider"` 的節點，單位是 mV，範圍約 0 到 3300。有 Zephyr 驅動程式的**感測器**只要在 `agent`
+加一個節點。兩者的範例見 [From the devicetree to the LLM](docs/devicetree.md)。
 
 兩種晶片的通道 N 都是 GPIO N。ESP32-C6 可用 GPIO0–6（XIAO 上空著的是 D0–D2，GPIO3 給天線使用），ESP32-C3 可用 GPIO0–4，
 但不能和 I2C 的腳位重複。數值是 16 次取樣的平均；`function call adc_read` 只取樣一次，約 33 µs。
@@ -246,7 +246,7 @@ agent-analog {
 * **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
   要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
 * **重開機後，`rule create` 的規則會全部自動生效**，包括會開啟 `confirm` 腳位的規則。 LLM 或 Wi-Fi 斷線時，規則仍會繼續執行。
-* I2C 與 `agent-sensors` 只以模擬的 EEPROM 與感測器測試過，還沒接過真的裝置。
+* I2C 與感測器只以模擬的 EEPROM 與感測器測試過，還沒接過真的裝置。
 * 尚未完成：由通知觸發 LLM、逐字顯示回答。
 
 ## 更多說明（英文）

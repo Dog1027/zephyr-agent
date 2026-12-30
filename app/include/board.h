@@ -1,5 +1,5 @@
 /* Hardware access. Most of it goes through Zephyr's drivers and the devicetree and works on
- * every board: the pins (agent-pins), the temperature (alias die-temp0) and the watchdog
+ * every board: the pins and inputs (agent), the temperature (alias die-temp0) and the watchdog
  * (alias watchdog0).
  *
  * What Zephyr does not offer is in src/port/<name>/port.h, selected by CONFIG_APP_PORT:
@@ -20,19 +20,14 @@
 
 #include <zephyr/devicetree.h>
 
+#include "agent_node.h"
 #include "port.h"
 
-/* The I2C bus for the LLM: see dts/bindings/agent-i2c.yaml */
-#if DT_NODE_EXISTS(DT_ALIAS(agent_i2c))
-#error "agent-i2c is no longer an alias, but a node: agent-i2c { compatible = \"agent-i2c\"; bus = <&i2c0>; };"
+#if defined(CONFIG_I2C) && DT_NODE_HAS_PROP(AGENT_NODE, i2c)
+#define BOARD_I2C DT_PHANDLE(AGENT_NODE, i2c)
+#if !DT_NODE_HAS_STATUS(BOARD_I2C, okay)
+#error "agent: i2c points to a disabled node"
 #endif
-#if defined(CONFIG_I2C) && DT_NODE_HAS_STATUS(DT_PATH(agent_i2c), okay)
-#if !DT_NODE_HAS_PROP(DT_PATH(agent_i2c), bus)
-#error "agent-i2c needs compatible = \"agent-i2c\" and bus = <&i2c0>"
-#elif !DT_NODE_HAS_STATUS(DT_PHANDLE(DT_PATH(agent_i2c), bus), okay)
-#error "agent-i2c: bus points to a disabled node"
-#endif
-#define BOARD_I2C DT_PHANDLE(DT_PATH(agent_i2c), bus)
 /* Its first label in the devicetree, for the commands of Zephyr: "i2c0" */
 #define BOARD_I2C_LABEL(label) STRINGIFY(label),
 #define BOARD_I2C_NAME GET_ARG_N(1, DT_FOREACH_NODELABEL(BOARD_I2C, BOARD_I2C_LABEL))
@@ -56,20 +51,19 @@ void board_simulate_input(uint8_t gpio, bool on);
 void board_simulate_temp(int32_t temp);
 #endif
 
-/* Analog inputs: the child nodes of agent-analog. See inputs.h for their names. */
-#if defined(CONFIG_ADC) && DT_NODE_EXISTS(DT_PATH(agent_analog))
-#if DT_CHILD_NUM_STATUS_OKAY(DT_PATH(agent_analog)) > 0
-#define BOARD_ANALOG DT_PATH(agent_analog)
+/* int board_read_<name>(int32_t *value) for each analog input and sensor of the node agent: 0
+ * or a negative error. See inputs.h for their names.
+ */
+#define BOARD_READ(node)    _CONCAT(board_read_, AGENT_TOKEN(node))
+#define BOARD_DECLARE(node) int BOARD_READ(node)(int32_t *value);
+AGENT_ANALOG(BOARD_DECLARE)
+AGENT_SENSORS(BOARD_DECLARE)
+
+#if AGENT_NUM_ANALOG > 0
+#ifndef CONFIG_ADC
+#error "agent: analog inputs need CONFIG_ADC"
 #endif
-#endif
-
-#ifdef BOARD_ANALOG
-
-/* int board_read_<name>(int32_t *mv): the average of several samples, 0 or a negative error */
-#define BOARD_READ_ANALOG(node)    _CONCAT(board_read_, DT_NODE_FULL_NAME_TOKEN(node))
-#define BOARD_DECLARE_ANALOG(node) int BOARD_READ_ANALOG(node)(int32_t *mv);
-DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, BOARD_DECLARE_ANALOG)
-
+#define BOARD_ANALOG
 /* A single sample of the analog input at this GPIO, in millivolts, or a negative error */
 int32_t board_sample_analog(uint8_t gpio);
 #ifdef CONFIG_ADC_EMUL
@@ -78,18 +72,11 @@ bool board_simulate_analog(const char *name, int32_t mv);
 #endif
 #endif
 
-/* Values of sensors with a Zephyr driver: the child nodes of agent-sensors */
-#if defined(CONFIG_SENSOR) && DT_NODE_EXISTS(DT_PATH(agent_sensors))
-#if DT_CHILD_NUM_STATUS_OKAY(DT_PATH(agent_sensors)) > 0
-#define BOARD_SENSORS DT_PATH(agent_sensors)
+#if AGENT_NUM_SENSORS > 0
+#ifndef CONFIG_SENSOR
+#error "agent: sensors need CONFIG_SENSOR"
 #endif
-#endif
-
-#ifdef BOARD_SENSORS
-/* int board_read_<name>(int32_t *value): 0 or a negative error */
-#define BOARD_READ_SENSOR(node)    _CONCAT(board_read_, DT_NODE_FULL_NAME_TOKEN(node))
-#define BOARD_DECLARE_SENSOR(node) int BOARD_READ_SENSOR(node)(int32_t *value);
-DT_FOREACH_CHILD_STATUS_OKAY(BOARD_SENSORS, BOARD_DECLARE_SENSOR)
+#define BOARD_SENSORS
 #ifdef CONFIG_SENSOR_GENERIC_EMUL
 /* False if there is no such value. Before scale, up to 4000. */
 bool board_simulate_sensor(const char *name, int32_t value);

@@ -16,27 +16,15 @@
 /* X(name, unit, description, read function). Whole numbers only: scale smaller units. */
 #define INPUTS(X)                                                                                 \
     X(temp, "C", "chip temperature", board_read_temp)                            \
-    INPUTS_ANALOG(X)                                                                              \
-    INPUTS_SENSORS(X)
+    DT_FOREACH_CHILD_STATUS_OKAY_VARGS(AGENT_NODE, INPUT_AGENT, X)
 
+/* The analog inputs and sensors of the node agent */
 #define INPUT_EXPAND(X, ...) X(__VA_ARGS__)
-
-#ifdef BOARD_ANALOG
-#define INPUTS_ANALOG(X) DT_FOREACH_CHILD_STATUS_OKAY_VARGS(BOARD_ANALOG, INPUT_ANALOG, X)
-#define INPUT_ANALOG(node, X)                                                                     \
-    INPUT_EXPAND(X, DT_NODE_FULL_NAME_TOKEN(node), "mV", DT_PROP(node, description), BOARD_READ_ANALOG(node))
-#else
-#define INPUTS_ANALOG(X)
-#endif
-
-#ifdef BOARD_SENSORS
-#define INPUTS_SENSORS(X) DT_FOREACH_CHILD_STATUS_OKAY_VARGS(BOARD_SENSORS, INPUT_SENSOR, X)
-#define INPUT_SENSOR(node, X)                                                                     \
-    INPUT_EXPAND(X, DT_NODE_FULL_NAME_TOKEN(node), DT_PROP(node, unit), DT_PROP(node, description), \
-        BOARD_READ_SENSOR(node))
-#else
-#define INPUTS_SENSORS(X)
-#endif
+#define INPUT_UNIT(node) COND_CODE_1(AGENT_IS_SENSOR(node), (DT_PROP_OR(node, unit, "")), ("mV"))
+#define INPUT_AGENT(node, X)                                                                      \
+    COND_CODE_1(UTIL_OR(AGENT_IS_SENSOR(node), AGENT_IS_ANALOG(node)),                            \
+        (INPUT_EXPAND(X, AGENT_TOKEN(node), INPUT_UNIT(node), DT_PROP(node, description),         \
+            BOARD_READ(node))), ())
 
 #define INPUT_INDEX(_name, _unit, _description, _read) INPUT_##_name,
 enum { INPUTS(INPUT_INDEX) NUM_INPUTS };

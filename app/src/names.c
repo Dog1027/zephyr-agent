@@ -8,41 +8,47 @@
 #include "board.h"
 #include "builtins.h"
 
-/* Node names may contain characters that are not allowed in assembly: water-pump
- * becomes water_pump
- */
-#define PIN_NAME(node) STRINGIFY(DT_NODE_FULL_NAME_TOKEN(node))
-
 #define PIN(node)                                                                                 \
     {                                                                                             \
-        .name = PIN_NAME(node),                                                                   \
+        .name = AGENT_NAME(node),                                                                   \
         .description = DT_PROP(node, description),                                                \
         .gpio = PIN_GPIO(node),                                                         \
         .confirm = DT_PROP(node, confirm),                                                        \
-        .input = DT_PROP(node, input),                                                            \
+        .input = AGENT_IS_INPUT_PIN(node),                                                        \
     },
 
-const struct fasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, PIN) };
+const struct fasm_pin pins[NUM_PINS] = { AGENT_PINS(PIN) };
+
+/* What the binding cannot check */
+#define CHECK_NODE(node)                                                                          \
+    BUILD_ASSERT(DT_NODE_HAS_STATUS(AGENT_DEVICE(node), okay),                                    \
+        "agent: device of " AGENT_NAME(node) " points to a disabled node");                       \
+    BUILD_ASSERT(AGENT_IS_PIN(node) + AGENT_IS_ANALOG(node) + AGENT_IS_SENSOR(node) == 1,         \
+        "agent: device of " AGENT_NAME(node) " must be a child of gpio-leds or gpio-keys, "       \
+        "a voltage-divider, or a sensor, which also needs channel and unit");                     \
+    BUILD_ASSERT(AGENT_IS_SENSOR(node) == DT_NODE_HAS_PROP(node, unit),                           \
+        "agent: " AGENT_NAME(node) ": a sensor needs channel and unit, others neither");          \
+    BUILD_ASSERT(!DT_PROP(node, confirm) || (AGENT_IS_PIN(node) && !AGENT_IS_INPUT_PIN(node)),    \
+        "agent: " AGENT_NAME(node) ": confirm is only for outputs");                              \
+    BUILD_ASSERT(sizeof(AGENT_NAME(node)) <= MAX_PIN_NAME + 1,                                    \
+        "agent: the name " AGENT_NAME(node) " is too long");
+DT_FOREACH_CHILD_STATUS_OKAY(AGENT_NODE, CHECK_NODE)
 
 #define CHECK_PIN(node)                                                                           \
-    BUILD_ASSERT(DT_NODE_HAS_PROP(node, device) + DT_NODE_HAS_PROP(node, gpios) == 1,             \
-        "agent-pins: each pin needs either device or gpios");                                     \
-    BUILD_ASSERT(DT_NODE_HAS_STATUS(PIN_NODE(node), okay),                                        \
-        "agent-pins: device points to a disabled node");                                          \
-    BUILD_ASSERT(PORT_GPIO_USABLE(PIN_GPIO(node)),                                      \
-        "agent-pins: this GPIO is not usable, see port.h of the board");                          \
-    BUILD_ASSERT(sizeof(PIN_NAME(node)) <= MAX_PIN_NAME + 1, "agent-pins: name is too long");
-DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, CHECK_PIN)
+    BUILD_ASSERT(PORT_GPIO_USABLE(PIN_GPIO(node)),                                                \
+        "agent: the GPIO of " AGENT_NAME(node) " is not usable, see port.h of the board");
+AGENT_PINS(CHECK_PIN)
 
 /* Pins are identified by the number alone. All are equal if OR and AND are the same. */
-#define PIN_PORT(node) DT_DEP_ORD(DT_GPIO_CTLR(PIN_NODE(node), gpios))
-BUILD_ASSERT((DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_PORT, (|)))
-    == (DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_PORT, (&))),
-    "agent-pins: all GPIOs must be of the same controller");
+#define PIN_PORT(node) DT_DEP_ORD(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios))
+#define OR_PORT(node)  | PIN_PORT(node)
+#define AND_PORT(node) & PIN_PORT(node)
+BUILD_ASSERT((0 AGENT_PINS(OR_PORT)) == (-1 AGENT_PINS(AND_PORT)),
+    "agent: all GPIOs must be of the same controller");
 
 /* The sum has the same value as the OR only if no bit occurs twice */
-BUILD_ASSERT((DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_BIT, (+))) == PINS_MASK,
-    "agent-pins: a GPIO number is used twice");
+#define PLUS_BIT(node) + PIN_BIT(node)
+BUILD_ASSERT((0 AGENT_PINS(PLUS_BIT)) == PINS_MASK, "agent: a GPIO number is used twice");
 
 #define FIELD(_name, _member, _perm)                                                              \
     {                                                                                             \
@@ -52,12 +58,12 @@ BUILD_ASSERT((DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_BIT, (+))) == PIN
 #define INPUT_FIELD(_name, _unit, _description, _read) FIELD(#_name, in[INPUT_##_name], FASM_R),
 
 /* pin[] has the same order as pins[] */
-#define PIN_FIELD(node) FIELD(PIN_NAME(node), pin[PIN_INDEX(node)], FASM_R),
+#define PIN_FIELD(node) FIELD(AGENT_NAME(node), pin[PIN_INDEX(node)], FASM_R),
 
 static const struct fasm_field fields[] = {
     FIELD("time_ms", time_ms, FASM_R),
     INPUTS(INPUT_FIELD)
-    DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, PIN_FIELD)
+    AGENT_PINS(PIN_FIELD)
     FIELD("s0", s[0], FASM_R | FASM_W),
     FIELD("s1", s[1], FASM_R | FASM_W),
     FIELD("s2", s[2], FASM_R | FASM_W),

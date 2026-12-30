@@ -12,41 +12,45 @@
         zephyr,shell-uart = &usb_serial;
     };
 
-    /* Pins that the LLM may use; see dts/bindings/agent-pins.yaml. To add one,
-     * add a node here. Not possible: GPIO12-17 (flash) and GPIO18-19 (USB).
-     * GPIO2, 8 and 9 select the boot mode: what is connected must not pull them low.
+    /* What is connected. Not possible: GPIO12-17 (flash) and GPIO18-19 (USB). GPIO2, 8 and 9
+     * select the boot mode: what is connected must not pull them low.
      */
-    agent-pins {
-        compatible = "agent-pins";
+    leds {
+        compatible = "gpio-leds";
 
         /* GPIO8 is the on-board LED on many C3 modules (active low). On the
          * ESP32-C3-DevKitC it drives an addressable RGB LED, which does not
          * react to plain on/off.
          */
-        led: led {
+        board_led: led_0 {
             gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+        };
+    };
+
+    /* A voltage: another one also needs a channel@N in &adc0 below. Never more than 3.3 V! */
+    analog0_adc: analog0-adc {
+        compatible = "voltage-divider";
+        io-channels = <&adc0 0>;
+        output-ohms = <1>; /* connected directly, without a divider */
+    };
+
+    /* What the LLM may use of it, see dts/bindings/agent.yaml */
+    agent {
+        compatible = "agent";
+        i2c = <&i2c0>;
+
+        led {
+            device = <&board_led>;
             description = "On-board LED";
         };
 
         button {
             device = <&user_button1>; /* from the board */
             description = "BOOT button, on while it is pressed";
-            input;
         };
-    };
-
-    /* I2C bus that the LLM may use, see dts/bindings/agent-i2c.yaml */
-    agent-i2c {
-        compatible = "agent-i2c";
-        bus = <&i2c0>;
-    };
-
-    /* Voltages that the LLM may use, see dts/bindings/agent-analog.yaml. Never more than 3.3 V! */
-    agent-analog {
-        compatible = "agent-analog";
 
         analog0 {
-            io-channels = <&adc0 0>;
+            device = <&analog0_adc>;
             description = "voltage at GPIO0, 0 to 3300, only useful if something is connected";
         };
     };

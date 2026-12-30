@@ -57,10 +57,30 @@
         board_led: led_0 {
             gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
         };
+
+        pump: pump {
+            gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+        };
     };
 
-    agent-pins {
-        compatible = "agent-pins";
+    buttons {
+        compatible = "gpio-keys";
+
+        push_button: button_0 {
+            gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+        };
+    };
+
+    analog0_adc: analog0-adc {
+        compatible = "voltage-divider";
+        io-channels = <&adc0 0>;
+        output-ohms = <1>;
+    };
+
+    /* What the LLM may use, see dts/bindings/agent.yaml */
+    agent {
+        compatible = "agent";
+        i2c = <&i2c0>;
 
         led {
             device = <&board_led>;
@@ -68,43 +88,26 @@
         };
 
         water-pump {
-            gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+            device = <&pump>;
             description = "Pump for the \"tank\"";
             confirm;
         };
 
         button {
-            gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+            device = <&push_button>;
             description = "Push button, on while it is pressed";
-            input;
         };
-    };
 
-    /* I2C bus that the LLM may use, see dts/bindings/agent-i2c.yaml */
-    agent-i2c {
-        compatible = "agent-i2c";
-        bus = <&i2c0>;
-    };
-
-    /* Sensors with a driver, see dts/bindings/agent-sensors.yaml */
-    agent-sensors {
-        compatible = "agent-sensors";
+        analog0 {
+            device = <&analog0_adc>;
+            description = "voltage at pin D0 (GPIO0), 0 to 3300, only useful if something is connected";
+        };
 
         co2 {
-            sensor = <&co2_sensor>;
+            device = <&co2_sensor>;
             channel = "co2";
             unit = "ppm";
             description = "CO2 in the air of the room, higher when the air is bad";
-        };
-    };
-
-    /* Voltages that the LLM may use, see dts/bindings/agent-analog.yaml. Never more than 3.3 V! */
-    agent-analog {
-        compatible = "agent-analog";
-
-        analog0 {
-            io-channels = <&adc0 0>;
-            description = "voltage at pin D0 (GPIO0), 0 to 3300, only useful if something is connected";
         };
     };
 };

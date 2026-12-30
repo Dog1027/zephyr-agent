@@ -186,11 +186,11 @@ time and says so.
 
 ### Long-term memory
 
-Keeps how to use a device, so that the LLM need not find out again. Enter it yourself or tell the LLM to
+Keeps how you want things done, so that you need not explain it again. Enter it yourself or tell the LLM to
 remember it; it does not do so unasked.
 
 ```
-! memory create sht31 at 44: i2c write i2c0 44 2400, sleep 0.02, i2c direct_read i2c0 44 6. temp = -45 + 175 * raw / 65535
+! memory create plants to water them, switch water_pump on for 5 seconds, only if door is closed
 ```
 
 Up to 8 entries of 200 bytes, stored in flash and part of every request. If it is full, the oldest entry is
@@ -199,23 +199,32 @@ forgotten and shown. Entries written by the LLM can be wrong: it really saved so
 
 ## Hardware
 
-**Pins** are defined only in the devicetree, in the overlay of the board in `app/boards/`. Add a node, then build
-and flash:
+What is connected is described only in the devicetree, in the overlay of the board in `app/boards/`: the hardware as in
+every Zephyr project, and in the node `agent` what the LLM may use of it. Then build and flash:
 
 ```dts
-agent-pins {
-    compatible = "agent-pins";
-
-    water-pump {                                /* water_pump in the chat */
-        gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
-        description = "Water pump";             /* for the LLM */
-        confirm;                                /* ask before switching it on */
+/ {
+    outputs {
+        compatible = "gpio-leds";               /* outputs */
+        pump: pump { gpios = <&gpio0 18 GPIO_ACTIVE_HIGH>; };
     };
 
-    door {
-        gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
-        description = "Door switch, on while the door is open";
-        input;                                  /* only read it */
+    switches {
+        compatible = "gpio-keys";               /* inputs */
+        door: door { gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>; };
+    };
+
+    agent {
+        water-pump {                            /* water_pump in the chat */
+            device = <&pump>;
+            description = "Water pump";         /* for the LLM */
+            confirm;                            /* ask before switching it on */
+        };
+
+        door {
+            device = <&door>;
+            description = "Door switch, on while the door is closed";
+        };
     };
 };
 ```
@@ -224,18 +233,8 @@ All outputs are off at boot. An input is 1 while it is on, otherwise 0, in condi
 check it every 10 ms. By default, only the LED and the button are available. The pins that cannot be used are for
 flash and USB.
 
-**Analog inputs** are in the same file, in millivolts from 0 to about 3300:
-
-```dts
-agent-analog {
-    compatible = "agent-analog";
-
-    light {
-        io-channels = <&adc0 1>;                /* also needs channel@1 in &adc0 */
-        description = "light sensor at pin D1 (GPIO1), higher when it is dark";
-    };
-};
-```
+**Analog inputs** are nodes with `compatible = "voltage-divider"`, in millivolts from 0 to about 3300. **Sensors** with a Zephyr
+driver only need a node in `agent`. See [From the devicetree to the LLM](docs/devicetree.md) for examples of both.
 
 On both chips, channel N is GPIO N. Possible are GPIO0–6 on the ESP32-C6 (D0–D2 are free on the XIAO, GPIO3 is for its antenna) and GPIO0–4 on the
 ESP32-C3, except the I2C pins. The value is the average of 16 samples; `function call adc_read` takes a single one in about 33 µs.
@@ -271,7 +270,7 @@ See [Assembly functions](docs/assembly.md) for the format, the checks and how fu
   chat or pretend to be the LLM. For cloud models, run a proxy such as LiteLLM, Caddy or nginx in the local
   network that adds HTTPS and the API key.
 * **After a restart, all rules of `rule create` are active again**, also those that switch pins with `confirm`. Rules go on while the LLM or Wi-Fi is down.
-* I2C and `agent-sensors` are tested with a simulated EEPROM and sensor, not yet with real ones.
+* I2C and sensors are tested with a simulated EEPROM and sensor, not yet with real ones.
 * Not done yet: notifications that start the LLM, streaming answers.
 
 ## More

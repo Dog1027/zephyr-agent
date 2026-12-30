@@ -16,7 +16,7 @@
 #include "runtime.h"
 
 #define STAGE_MAGIC 0x54455354U
-#define LED         PIN_GPIO(DT_CHILD(AGENT_PINS, led))
+#define LED         PIN_GPIO(DT_CHILD(AGENT_NODE, led))
 
 enum stage {
     STAGE_START,

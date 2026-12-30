@@ -1,38 +1,42 @@
 /* Devicetree overlay for xiao_esp32c6/esp32c6/hpcore. The console is the USB port. */
 
 / {
-    /* Pins that the LLM may use; see dts/bindings/agent-pins.yaml. To add one,
-     * add a node here. Not possible: GPIO12-13 (USB) and GPIO24-30 (flash). This board uses
+    /* What is connected. Not possible: GPIO12-13 (USB) and GPIO24-30 (flash). This board uses
      * GPIO3 and GPIO14 for the antenna. GPIO8, 9 and 15 are read at boot: what is connected
      * must not change their level then.
      */
-    agent-pins {
-        compatible = "agent-pins";
+    buttons {
+        compatible = "gpio-keys";
+
+        boot_button: button_0 {
+            gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+        };
+    };
+
+    /* A voltage: another one also needs a channel@N in &adc0 below. Never more than 3.3 V! */
+    analog0_adc: analog0-adc {
+        compatible = "voltage-divider";
+        io-channels = <&adc0 0>;
+        output-ohms = <1>; /* connected directly, without a divider */
+    };
+
+    /* What the LLM may use of it, see dts/bindings/agent.yaml */
+    agent {
+        compatible = "agent";
+        i2c = <&i2c0>;
 
         led {
             device = <&yellow_led>; /* from the board */
             description = "On-board LED";
         };
 
-        button: button {
-            gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+        button {
+            device = <&boot_button>;
             description = "BOOT button, on while it is pressed";
-            input;
         };
-    };
-
-    /* I2C bus that the LLM may use, see dts/bindings/agent-i2c.yaml */
-    agent-i2c {
-        compatible = "agent-i2c";
-        bus = <&i2c0>;
-    };
-
-    /* Voltages that the LLM may use, see dts/bindings/agent-analog.yaml. Never more than 3.3 V! */
-    agent-analog {
-        compatible = "agent-analog";
 
         analog0 {
-            io-channels = <&adc0 0>;
+            device = <&analog0_adc>;
             description = "voltage at pin D0 (GPIO0), 0 to 3300, only useful if something is connected";
         };
     };

@@ -17,14 +17,17 @@ pins[], inputs[]                tables in the firmware
         +--> LLM:        names and descriptions once, the current values with every message
 ```
 
-| Node | For | In the chat |
-| --- | --- | --- |
-| `agent-pins` | Digital outputs and inputs | `pin`, conditions with `on` and `off` |
-| `agent-analog` | Voltages from 0 to about 3300 mV | Conditions with numbers |
-| `agent-sensors` | Sensors with a Zephyr driver | Conditions with numbers |
-| `agent-i2c` | The bus for I2C devices without a node | `input`, and `i2c` for you |
+The hardware is described as in every Zephyr project. One more node, `agent`, lists what the LLM may use of it, and what
+Zephyr does not know: a description and whether to ask the user.
 
-The LLM can only use what is listed there. It has no access to other GPIOs.
+| `device` points to | What it is | In the chat |
+| --- | --- | --- |
+| A child of `gpio-leds` | An output, on or off. Also for pumps, relays and so on | `pin`, conditions with `on` and `off` |
+| A child of `gpio-keys` | An input, on or off. Also for switches and motion sensors | Conditions with `on` and `off` |
+| A `voltage-divider` | A voltage from 0 to about 3300 mV, or more with resistors | Conditions with numbers |
+| A sensor with a Zephyr driver | One of its values | Conditions with numbers |
+
+The LLM can only use what is listed in `agent`. Everything else stays hidden, for example the antenna switch of the XIAO.
 
 ## Example
 
@@ -32,23 +35,42 @@ A pump at GPIO18 (D10 on the XIAO ESP32C6), a door switch at GPIO2 (D2) and a li
 
 ```dts
 / {
-    agent-pins {
-        water-pump {
+    /* The hardware, as usual in Zephyr. The names of these nodes do not matter. */
+    outputs {
+        compatible = "gpio-leds";
+        pump: pump {
             gpios = <&gpio0 18 GPIO_ACTIVE_HIGH>;
+        };
+    };
+
+    switches {
+        compatible = "gpio-keys";
+        door: door {
+            gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+        };
+    };
+
+    light_adc: light-adc {
+        compatible = "voltage-divider";
+        io-channels = <&adc0 1>;
+        output-ohms = <1>;              /* connected directly */
+    };
+
+    /* What the LLM may use. These names are the ones in the chat. */
+    agent {
+        water-pump {
+            device = <&pump>;
             description = "Water pump for the plants";
             confirm;
         };
 
         door {
-            gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+            device = <&door>;
             description = "Door switch, on while the door is closed";
-            input;
         };
-    };
 
-    agent-analog {
         light {
-            io-channels = <&adc0 1>;
+            device = <&light_adc>;
             description = "light sensor at pin D1 (GPIO1), higher when it is dark";
         };
     };
@@ -76,58 +98,49 @@ Do not connect a pump or motor to a GPIO directly: it needs a transistor, driver
 
 ## Properties
 
-**`agent-pins`**, see [agent-pins.yaml](../app/dts/bindings/agent-pins.yaml):
+Of the child nodes of `agent`, see [agent.yaml](../app/dts/bindings/agent.yaml), which also has an example of each kind:
 
 | Property | Meaning |
 | --- | --- |
 | Node name | The name everywhere else. `-` becomes `_`: `water-pump` is `water_pump`. Up to 23 characters |
-| `gpios` | The pin: the GPIO, and the level that means on: `GPIO_ACTIVE_HIGH` or `GPIO_ACTIVE_LOW`. For inputs, also `GPIO_PULL_UP` or `GPIO_PULL_DOWN` if nothing outside sets the level |
-| `device` | Instead of `gpios`: a node that already describes the pin, see below |
+| `device` | The node that describes the hardware, see the table above |
 | `description` | For the LLM, see below |
-| `confirm` | The firmware asks the user each time the pin is to be switched on by `pin`, and when a rule or function that uses it is started |
-| `input` | The pin is only read. Without it, the pin is an output that is off at boot |
+| `confirm` | Only for outputs. The firmware asks the user each time it is to be switched on by `pin`, and when a rule or function that uses it is started |
+| `channel`, `unit`, `scale` | Only for sensors, see below |
 
-**What the board already describes** is only pointed to, so the GPIO and its polarity are written once. This is the LED of
-the XIAO ESP32C6, whose node `yellow_led` comes from Zephyr:
+If a node is wrong, the build stops and names it, for example `agent: button: confirm is only for outputs`.
 
-```dts
-led {
-    device = <&yellow_led>;
-    description = "On-board LED";
-};
-```
-
-This works for every node with the property `gpios`, such as the children of `gpio-leds` and `gpio-keys`. If it has several
-GPIOs, the first one is used. A pin needs either `device` or `gpios`, not both. Nodes of the board that `agent-pins` does not mention
-stay hidden from the LLM, for example the antenna switch of the XIAO.
-
-Overlays add to a node, they do not replace it. To use another pin for a node that has `device`, delete that first:
+**What the board already describes** needs no new node. This is the LED of the XIAO ESP32C6, whose node `yellow_led` comes
+from Zephyr:
 
 ```dts
-/ {
-    agent-pins {
-        led {
-            /delete-property/ device;
-            gpios = <&gpio0 18 GPIO_ACTIVE_HIGH>;
-            description = "LED strip";
-        };
+agent {
+    led {
+        device = <&yellow_led>;
+        description = "On-board LED";
     };
 };
 ```
 
-**`agent-analog`**, see [agent-analog.yaml](../app/dts/bindings/agent-analog.yaml):
+**Pins**: `gpios` has the GPIO and the level that means on, `GPIO_ACTIVE_HIGH` or `GPIO_ACTIVE_LOW`. For inputs, add
+`GPIO_PULL_UP` or `GPIO_PULL_DOWN` if nothing outside sets the level. Outputs are off at boot.
 
-| Property | Meaning |
-| --- | --- |
-| Node name | As above |
-| `io-channels` | The ADC and its channel. The channel also needs a `channel@N` node in `&adc0`, as in the example |
-| `description` | For the LLM |
+**Voltages**: the channel in `io-channels` also needs a `channel@N` node in `&adc0`, as in the example. On the ESP32-C3 and
+C6, ADC channel N is GPIO N: 0–4 on the C3, 0–6 on the C6. **Never connect more than 3.3 V to a GPIO.** For more, use two
+resistors, and the LLM gets the voltage before them. `output-ohms` is the one between the GPIO and GND, `full-ohms` is
+both together:
 
-On the ESP32-C3 and C6, ADC channel N is GPIO N: 0–4 on the C3, 0–6 on the C6. **Never connect more than 3.3 V.**
+```dts
+battery_adc: battery-adc {
+    compatible = "voltage-divider";
+    io-channels = <&adc0 1>;
+    output-ohms = <10000>;
+    full-ohms = <20000>;
+};
+```
 
-**`agent-sensors`**, see [agent-sensors.yaml](../app/dts/bindings/agent-sensors.yaml), is for sensors on I2C, SPI or any other
-bus. Zephyr's driver talks to the sensor, and the LLM only sees a name with a value, like `temp`. This is a
-humidity and temperature sensor SHT31:
+**Sensors** can be on I2C, SPI or any other bus. Zephyr's driver talks to the sensor, and the LLM only sees a name with a
+value, like `temp`. For several values of one sensor, add a node for each. This is a humidity and temperature sensor SHT31:
 
 ```dts
 &i2c0 {
@@ -138,18 +151,16 @@ humidity and temperature sensor SHT31:
 };
 
 / {
-    agent-sensors {
-        compatible = "agent-sensors";
-
+    agent {
         humidity {
-            sensor = <&sht31>;
+            device = <&sht31>;
             channel = "humidity";
             unit = "%";
             description = "humidity in the room";
         };
 
         room_temp {
-            sensor = <&sht31>;
+            device = <&sht31>;
             channel = "ambient_temp";
             scale = <10>;
             unit = "x 0.1 C";
@@ -161,47 +172,50 @@ humidity and temperature sensor SHT31:
 
 | Property | Meaning |
 | --- | --- |
-| Node name | As above |
-| `sensor` | The node of the sensor. Its `compatible` selects the driver, see [Zephyr's list](https://docs.zephyrproject.org/latest/build/dts/api/bindings.html) |
 | `channel` | What to read: a [sensor channel](https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html) in lower case, without `SENSOR_CHAN_` |
-| `scale` | Values are whole numbers. With 10, they are in tenths. 1 if it is missing |
 | `unit` | Of the result, for the LLM and `status` |
-| `description` | For the LLM. Explain the scale if there is one |
+| `scale` | Values are whole numbers. With 10, they are in tenths; explain that in the description. 1 if it is missing |
 
-Each value is read once per second. If that fails three times in a row, `status` shows `cannot be read`, and rules with this
-value in a condition wait with their pins off. Drivers that need long for a value delay the other inputs.
+The `compatible` of the sensor selects the driver, see
+[Zephyr's list](https://docs.zephyrproject.org/latest/build/dts/api/bindings.html). Each value is read once per second. If
+that fails three times in a row, `status` shows `cannot be read`, and rules with this value in a condition wait with their
+pins off. Drivers that need long for a value delay the other inputs.
 
-**`status = "disabled"`** hides a node completely, as usual in Zephyr, for example the button of the board in an overlay of
-your own:
+**In a file of your own**, you can also change what the board has. `status = "disabled"` hides a node, as usual in Zephyr,
+and a new `device` replaces the old one:
 
 ```dts
 / {
-    agent-pins {
+    agent {
         button {
             status = "disabled";
+        };
+
+        led {
+            device = <&strip>;
+            description = "LED strip";
         };
     };
 };
 ```
 
-**`agent-i2c`**, see [agent-i2c.yaml](../app/dts/bindings/agent-i2c.yaml), only has the bus:
+**I2C without a driver**: `agent` itself has the optional property `i2c` with the bus:
 
 ```dts
-agent-i2c {
-    compatible = "agent-i2c";
-    bus = <&i2c0>;
+agent {
+    compatible = "agent";
+    i2c = <&i2c0>;
 };
 ```
 
-Without this node, the firmware has no I2C commands. The pins and the speed belong to the node of the bus, here `&i2c0`.
 With it, you can use the `i2c` commands of Zephyr with `!`, for example to test a new device. The LLM is not told about them:
-small LLMs misread their output. For the LLM, a sensor belongs into `agent-sensors`. Without a driver, `input` provides its value: say that
-the device is on I2C, with its address and register.
+small LLMs misread their output. For the LLM, `input` provides a value of such a device: say that it is on I2C, with its
+address and register. Sensors with a driver do not need this property. The pins and the speed belong to the node of the
+bus, here `&i2c0`.
 
-Pins and analog inputs need different names. The build stops with a message if a GPIO is used twice, is used as a pin and
-as an analog input, or belongs to the flash or USB. All pins must be of the same GPIO controller, and all
-analog inputs of the same ADC. The build does not check the I2C pins and those that select the boot mode: see the
-comments in the overlays.
+The build also stops if a GPIO is used twice, is used as a pin and as an analog input, or belongs to the flash or USB. All
+pins must be of the same GPIO controller, and all analog inputs of the same ADC. The build does not check the I2C pins and
+those that select the boot mode: see the comments in the overlays.
 
 ## How to write a description
 
@@ -301,6 +315,7 @@ For signals that change during a run, `call pin_get` and `call adc_read` read th
 | Step | File |
 | --- | --- |
 | Properties and their types | `app/dts/bindings/` |
+| What kind a node is | `app/include/agent_node.h` |
 | Nodes become `pins[]`, and the checks of the build | `app/src/names.c`, `app/src/board.c` |
 | Analog and sensor nodes become lines of `INPUTS` | `app/include/inputs.h` |
 | Pins and ADC are set up at boot | `board_init()` in `app/src/board.c` |
