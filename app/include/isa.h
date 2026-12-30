@@ -51,10 +51,8 @@ extern const char isa_manual[];
 /* For the LLM: "Example ...:" and a function */
 extern const char isa_example[];
 
-/* Writes a function that calls one of builtins.h with numbers, and fails if it returns -1. With
- * out, it provides the result as this shared value.
- */
-void isa_write_call(char *buf, size_t cap, const char *name, const char *out, const char *function,
+/* Writes a function that calls one of builtins.h with numbers, and fails if it returns -1 */
+void isa_write_call(char *buf, size_t cap, const char *name, const char *function,
     const int32_t *args, size_t num_args);
 
 /* --- CPU: cpu.c, not in the host tests --- */

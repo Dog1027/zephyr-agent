@@ -10,8 +10,8 @@ serial terminal and an LLM server.
 
 ```
 > turn on the LED when it is above 40 degrees for 10 seconds, and off below 35
-  $ rule hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
-  ok: hot is active
+  $ rule create hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
+  ok: hot is active, also after a restart
 Done. The LED turns on after 10 seconds above 40 °C, and off below 35 °C.
 ```
 
@@ -85,7 +85,6 @@ board, with commands of Zephyr and some that only this firmware has.
 | `rule create NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below. Kept over a restart |
 | `rule test NAME ...` | The same, but only until the board restarts |
 | `rule rm NAME`, `rule list` | Delete a rule, list all of them |
-| `input NAME FUNCTION NUMBER...` | Provide a sensor value for conditions |
 | `function load <<EOF` … `EOF` | Load an assembly function. **Loading always asks the user first** |
 | `function call NAME [NUMBER...]` | Run a loaded function, or one of the firmware, once |
 | `function save NAME`, `function rm NAME` | Keep a loaded one over a restart, delete it. Rules keep what they call by themselves |
@@ -94,18 +93,20 @@ board, with commands of Zephyr and some that only this firmware has.
 | `memory create NAME TEXT`, `memory rm NAME`, `memory list` | Long-term memory |
 | `help`, `COMMAND -h` | All commands, and how to use one, as in every Zephyr shell. `rule manual` explains all of its language, `function manual` is the assembly manual |
 
-The `i2c` commands are those of Zephyr; `i2c0` is the bus. The LLM can find them with `help`, but is not told how to use them: small LLMs misread their output. A command that needs arguments shows how to use it if you enter it alone, for example `! rule`.
+A command that needs arguments shows how to use it if you enter it alone, for example `! rule`.
 
-These are for you. The LLM is not told about them, because with several commands for the same thing, it often takes
-the wrong one:
+The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 
 | Command | Purpose |
 | --- | --- |
-| `i2c scan i2c0`, `i2c read i2c0 ADDR REG [COUNT]` | List the connected devices, read up to 32 bytes |
-| `i2c write i2c0 ADDR REG [BYTE...]` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
+| `i2c scan i2c0` | List the addresses that answer |
+| `i2c read i2c0 ADDR REG [COUNT]`, `i2c read_byte i2c0 ADDR REG` | Read up to 32 bytes |
+| `i2c write i2c0 ADDR REG [BYTE...]`, `i2c write_byte i2c0 ADDR REG BYTE` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
 | `i2c direct_read i2c0 ADDR [COUNT]` | Read without sending a register first |
 
-* All numbers in `i2c` commands are hexadecimal. In `function call` and `input`, they are decimal, or hexadecimal with `0x`.
+* For the LLM, say that the device is on I2C, with its address and register. The firmware refuses wrong arguments, which
+  Zephyr would take as 0, and adds a line to the output with the addresses or decimal numbers.
+* All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. Each command
   brings its own help, which is also the description for the LLM.
 * Pins marked `confirm` in the devicetree need a yes from the user each time a command switches them on, and
@@ -140,7 +141,7 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
   time is known: the board gets it over Wi-Fi (`pool.ntp.org`), and you set the time zone once with `/timezone +8`. There
   is no daylight saving time. Times that pass while the board is off are skipped.
 * Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but `temp` and
-  analog inputs are only read every 100 ms, and the values of `input` once per second.
+  analog inputs are only read every 100 ms.
 * **Several rules may use the same pin: the last action counts.** `rule create` with the same name replaces a rule.
 * `rule rm` deletes a rule and switches its pins off. A rule with `after` or `once` ends by itself and is then deleted.
 
@@ -153,16 +154,8 @@ moisture sensor: `rule create dark when analog0 -gt 2000 do pin led on`. **Never
 `temp`, and neither you nor the LLM needs addresses or registers: see
 [From the devicetree to the LLM](docs/devicetree.md).
 
-Without a driver, `input` adds values of I2C devices. Say that the device is on I2C, with its address and register. The board
-then reads them every second:
-
-```
-! input humidity i2c_read 0x50 0x20 1
-! rule create fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off
-```
-
-`status` shows the value. If the sensor fails 3 times in a row or `read_humidity` is deleted, rules that use
-`humidity` wait with their pins off. Values that must be calculated need an [assembly function](docs/assembly.md).
+Without a driver, the `i2c` commands read and write such a device once. For a value in rules, it needs an
+[assembly function](docs/assembly.md#shared-values).
 
 ### Notifications
 

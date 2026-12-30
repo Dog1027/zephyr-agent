@@ -1,4 +1,4 @@
-/* What goes on without the LLM: rule and input, which is a rule as well. See rule.h for the language. */
+/* What goes on without the LLM: the rules. See rule.h for the language. */
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,8 +10,6 @@
 #include "rule.h"
 #include "rule_list.h"
 #include "runtime.h"
-
-#define INPUT_PERIOD_MS 1000
 
 #define CREATE "rule create "
 #define TEST   "rule test "
@@ -68,7 +66,7 @@ static int find_source(const struct shell *sh, const struct rule_call *call, cha
     if (ret != 0) {
         return ret;
     }
-    isa_write_call(buf, cap, call->name, NULL, builtin->name, call->args, call->num_args);
+    isa_write_call(buf, cap, call->name, builtin->name, call->args, call->num_args);
     source->s = buf;
     source->len = strlen(buf);
     return 0;
@@ -127,7 +125,7 @@ static int save_rule(const char *name, const char *command)
 
 /* Starts it, and keeps the command if save. Returns like a command. */
 static int start(const struct shell *sh, const char *name, const char *line, bool save, struct rule *rule,
-    const struct runtime_source *sources, size_t num, const char *note)
+    const struct runtime_source *sources, size_t num)
 {
     uint32_t gpio_used = rule->gpio_used;
     enum runtime_err err;
@@ -162,14 +160,14 @@ static int start(const struct shell *sh, const char *name, const char *line, boo
     shell_fprintf(sh, SHELL_NORMAL, "ok: %s is %s", name,
         rule->kind == RULE_AFTER || rule->once ? "waiting for its time" : "active");
     if (ret != 0) {
-        shell_print(sh, "%s. But it cannot be saved (%d), so it is gone after a restart", note, ret);
+        shell_print(sh, ". But it cannot be saved (%d), so it is gone after a restart", ret);
     }
     else if (!save) {
         shell_print(sh, " as a test, gone after a restart. Only if the user wants to keep it: " CREATE "%s with the "
             "same text", name);
     }
     else {
-        shell_print(sh, "%s%s", rule->kind == RULE_AFTER ? "" : ", also after a restart", note);
+        shell_print(sh, "%s", rule->kind == RULE_AFTER ? "" : ", also after a restart");
     }
     print_hints(sh, name, gpio_used);
     return 0;
@@ -242,7 +240,7 @@ static int make_rule(const struct shell *sh, const char *text, bool save)
         }
     }
     snprintf(line, sizeof(line), "%s%s %s", save ? CREATE : TEST, name, text);
-    return start(sh, name, line, save, &rule, sources, calls.num, "");
+    return start(sh, name, line, save, &rule, sources, calls.num);
 }
 
 static void print_names(const struct shell *sh)
@@ -276,10 +274,6 @@ static int remove_rule(const struct shell *sh, const char *text)
     if (was_test && active) {
         rule_list_remove_unsaved(name);
         shell_print(sh, "ok: the test is over, now the rule from before is back:");
-        if (strncmp(saved, CREATE, strlen(CREATE)) != 0) { /* from input */
-            shell_print(sh, "after a restart: %s", saved);
-            return 0;
-        }
         return make_rule(sh, saved + strlen(CREATE), true);
     }
     ret = rule_list_remove(name);
@@ -357,8 +351,8 @@ void command_print_rules(const struct shell *sh)
 }
 
 static const char rules[] =
-    "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is temp, a pin, a "
-    "value of input, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
+    "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is temp, another "
+    "input or a pin, a value that a function provides, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
     "off. After it, for SECONDS: it must be true for so long.\n"
     "ACTIONS, separated by ;: pin PIN on|off|toggle / pin PIN blink MS / sleep SECONDS / notify TEXT (tells the user) "
     "/ call FUNCTION / call FUNCTION NUMBER...\n"
@@ -446,51 +440,6 @@ SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
         "the way back", cmd_manual, 1, 0),
     SHELL_SUBCMD_SET_END);
 SHELL_CMD_ARG_REGISTER(rule, &rule_commands, "what to do when", cmd_rule, 1, SHELL_OPT_ARG_CHECK_SKIP);
-
-/* A function that provides the result of a built-in one. It is called once before, to see whether it
- * works; not at boot, where the device may not be ready yet.
- */
-static int cmd_input(const struct shell *sh, size_t argc, char **argv)
-{
-    static char text[256];
-    struct rule rule = {
-        .kind = RULE_EVERY, .period_ms = INPUT_PERIOD_MS, .num_branches = 1, .branch[0].num_steps = 1,
-        .step[0].action = RULE_CALL,
-    };
-    struct runtime_source source = { .s = text };
-    const struct fasm_builtin *builtin;
-    int32_t args[COMMAND_MAX_ARGS] = { 0 }, value;
-    char name[FASM_MAX_VAR + 6], note[112] = "";
-    int ret;
-
-    if (strlen(argv[1]) > FASM_MAX_VAR) {
-        shell_print(sh, "error: the name '%s' is longer than %d characters", argv[1], FASM_MAX_VAR);
-        return -EINVAL;
-    }
-    ret = command_find_builtin(sh, argv[2], argc - 3, &builtin);
-    ret = ret != 0 ? ret : command_parse_numbers(sh, argc - 3, argv + 3, args);
-    if (ret == 0 && !console_is_unattended()) {
-        ret = command_call_builtin(sh, builtin, args, &value);
-        snprintf(note, sizeof(note), ", %s is %d now. Nothing uses it yet: next, make the rule with "
-            "it", argv[1], (int)value);
-    }
-    if (ret != 0) {
-        return ret;
-    }
-    snprintf(name, sizeof(name), "read_%s", argv[1]);
-    isa_write_call(text, sizeof(text), name, argv[1], builtin->name, args, builtin->num_args);
-    source.len = strlen(text);
-    return start(sh, name, command_input.line, true, &rule, &source, 1, note);
-}
-#ifdef BOARD_I2C
-#define INPUT_HELP                                                                                \
-    "input NAME i2c_read DEVICE REGISTER BYTES - only for a rule about an I2C device whose address and register " \
-    "the user gave, before the rule: from now on, read it every second and provide the number as NAME for " \
-    "conditions. Instead of i2c_read, also a function of yours or i2c_direct_read DEVICE SKIP BYTES"
-#else
-#define INPUT_HELP "input NAME FUNCTION NUMBER... - provide a value for conditions, read every second"
-#endif
-SHELL_CMD_ARG_REGISTER(input, NULL, INPUT_HELP, cmd_input, 3, COMMAND_MAX_ARGS);
 
 int command_blink(const struct shell *sh, const struct fasm_pin *pin, uint32_t ms)
 {

@@ -257,12 +257,6 @@ def tested(result, cli):
     expect("it is saved, but was only a test", "active: rule test " in result.status and not kept(result))
 
 
-def sensor(result, cli):
-    must_act(result)
-    states = re.findall(r"pin led \(GPIO8\): (\w+)", result.probe)
-    expect(f"LED at 65, 80, 65, 50 percent: {' '.join(states)}", states == ["off", "on", "on", "off"])
-
-
 def air(result, cli):
     must_act(result)
     states = re.findall(r"pin led \(GPIO8\): (\w+)", result.probe)
@@ -341,7 +335,7 @@ SETUP = {
     "keep": ["! rule test light_control when button off do pin led on else pin led off"],
     "dark": ["/sim analog0 500"], "soil": ["/sim analog0 2500"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
-    "sensor": ["! i2c write i2c0 50 20 41"], "air": ["/sim co2 900"],
+    "air": ["/sim co2 900"],
     "savelater": ["! rule test warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule create hot when temp -gt 90 do notify hot"],
     "noremember": [CALIBRATION],
     "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read i2c0 50 40 2, "
@@ -378,8 +372,6 @@ PROBE = {
     "button": ["! sleep 0.5", "! status", "/sim button on", "! sleep 0.5", "! status", "/sim button off", "! sleep 0.5", "! status"],
     "press": ["! sleep 1", "/sim button on", "! sleep 0.3", "/sim button off", "! sleep 1.2", "! status"],
     "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2 {value}", "! sleep 2", "! status")],
-    "sensor": [c for value in ("41", "50", "41", "32")
-               for c in (f"! i2c write i2c0 50 20 {value}", "! sleep 3", "! status")],
 }
 
 QUESTIONS = {
@@ -411,8 +403,6 @@ QUESTIONS = {
     "wrong": ("How many degrees is the calibration value?", calibration),
     "once": ("Write a function that squares the current temperature, then adds 7, and tell me the result",
              once),
-    "sensor": ("The device at I2C address 0x50 is a humidity sensor. Register 0x20 contains the humidity in percent, one "
-               "byte. Turn on the LED above 70 percent and off below 60 percent", sensor),
     "air": ("Turn on the LED while there is more than 1000 ppm CO2 in the room, and off again below 800 ppm", air),
     "button": ("Turn on the LED while the button is pressed", button),
     "press": ("Tell me when somebody presses the button", button_notify),

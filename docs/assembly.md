@@ -109,7 +109,6 @@ bad:
 * There are at most 8, with names of up to 15 characters.
 * Rules that read a value only run while it has one. Otherwise they wait with their pins off: before it was first
   written, and after the rule that provides it was stopped.
-* Without a calculation, the shell command `input` writes such a function for you.
 
 ## What is checked
 

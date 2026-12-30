@@ -65,20 +65,13 @@ const char isa_example[] =
     "bnez t0, again\n"
     "ret\n";
 
-void isa_write_call(char *buf, size_t cap, const char *name, const char *out, const char *function,
+void isa_write_call(char *buf, size_t cap, const char *name, const char *function,
     const int32_t *args, size_t num_args)
 {
     size_t n = (size_t)snprintf(buf, cap, ".func %s\n", name);
 
-    if (out != NULL) {
-        n += (size_t)snprintf(buf + n, cap - n, ".out %s\n", out);
-    }
     for (size_t i = 0; i < num_args; i++) {
         n += (size_t)snprintf(buf + n, cap - n, "li a%u, %d\n", (unsigned int)i, (int)args[i]);
     }
-    n += (size_t)snprintf(buf + n, cap - n, "call %s\nli t0, -1\nbeq a0, t0, bad\n", function);
-    if (out != NULL) {
-        n += (size_t)snprintf(buf + n, cap - n, "sw a0, ctx.%s\n", out);
-    }
-    snprintf(buf + n, cap - n, "ret\nbad:\nfail 1\n");
+    snprintf(buf + n, cap - n, "call %s\nli t0, -1\nbeq a0, t0, bad\nret\nbad:\nfail 1\n", function);
 }

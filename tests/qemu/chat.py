@@ -72,7 +72,7 @@ def start(b):
 def notifications(b):
     start(b)
     # Notifications: shown at once, above the line that is being typed, and told to the LLM once
-    out, req = b.say("tell me", [call("rule create warm when temp -gt 20 do notify it is warm"), reply("fine")])
+    out, req = b.say("tell me", [call("rule create warm when temp -gt 20 for 1 do notify it is warm"), reply("fine")])
     assert outputs(req[1])[0].startswith("ok: warm is active, also after a restart"), req[1]
     b.send("turn on")
     b.wait(r"\[notify\] warm: it is warm\n> turn on")
@@ -234,7 +234,7 @@ def conversation(b):
         ("pin led toggle", "ok: led is o"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
         ("rm hot", "error: 'rm hot' is not an available command, see help"), ("call adc_read 0", "error: 'call adc_read 0' is not an available command, see help"),
         ("pin", "error: pin: wrong parameter count\npin - "), ("sleep  ", "error: sleep: wrong parameter count\nsleep - sleep SECONDS - "), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
-        ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: input: wrong parameter count\ninput - input NAME "), ("function call", "error: "),
+        ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: 'input' is not an available command, see help"), ("function call", "error: "),
         ("function", "function - assembly functions\nSubcommands:"),
         ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\npin_get - "),
         ("rule rm hot", "ok: rule hot is deleted, its pins are off"), ("rule create", "error: create: wrong parameter count\ncreate - rule create NAME"), ("rule rm", "error: rm: wrong parameter count\nrm - "), ("rule create -h", "create - rule create NAME"),
@@ -387,21 +387,31 @@ def conversation(b):
     out, req = b.say("search", [call("i2c scan i2c0"), call(
         "i2c write i2c0 50 4 92 34 56\nsleep 0.1\ni2c read i2c0 50 4 3", "i2c write i2c0 0x50 0x05\ni2c direct_read i2c0 50 2\ni2c read i2c0 50 6 1"),
         reply("fine")])
-    assert "\n50: 50 -- " in outputs(req[1])[0] and outputs(req[1])[0].endswith("\n1 devices found on i2c0"), req[1]
+    assert "\n50: 50 -- " in outputs(req[1])[0] and outputs(req[1])[0].endswith("\n1 devices found on i2c0\naddresses that answer: 0x50"), req[1]
     out = outputs(req[2])
-    assert re.fullmatch(r"ok\nok: waited 100 ms\n00000000: 92 34 56 .*", out[0]) and re.fullmatch(
-        r"ok\n00000000: 34 56 .*\n00000000: 56 .*", out[1]), out
+    assert re.fullmatch(r"ok\nok: waited 100 ms\n00000000: 92 34 56 .*\ndecimal: 146 52 86", out[0]) and re.fullmatch(
+        r"ok\n00000000: 34 56 .*\ndecimal: 13398 if .*\n00000000: 56 .*\ndecimal: 86", out[1]), out
     # It may not be ready yet, so the same command may be tried again
     absent = call("i2c read i2c0 51 0 1")
     out, req = b.say("read", [absent, absent, absent, reply("fine"), reply("fine")])
     assert all(outputs(x)[0] == "error: Failed to read from device: 51" for x in req[1:4]), req[-1]
-    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "device driver 50 not found.",
-                 "i2c read i2c0 50 0 -1": "error: the numbers for i2c cannot be negative",
-                 "i2c speed i2c0 1": "not an available", "i2c recover i2c0": "not an available"}.items():
+    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "error: '50' is not the bus. Its name comes first: i2c0", "i2c scan": "\nExample: i2c read i2c0",
+                 "i2c read i2c0 a0 0 1": "error: 'a0' is not a 7-bit address", "i2c write i2c0 50 4 zz": "error: 'zz' is not one byte", "i2c write i2c0 50 4 100": "error: '100' is not one",
+                 "i2c read i2c0 50 0 0": "error: '0' is not a number of bytes", "i2c read i2c0 50 0 21": "error: '21' is not", "i2c read i2c0 50 xy 1": "error: 'xy' is not a register",
+                 "i2c direct_read i2c0 50 -1": "error: '-1' is not", "i2c read i2c0 50 0 \"-1\"": "error: write i2c read without quotes",
+                 "i2c read i2c0 50 0 -1": "error: '-1' is not a number of bytes",
+                 "i2c speed i2c0 x y": "wrong parameter count", "i2c -h": "\nExample: i2c read i2c0 50 40 2 reads", "i2c read -h": "\nExample: i2c read", "i2c write_byte i2c0 50 4 zz": "error: 'zz' is not one byte"}.items():
         out = b.say(f"! {c}")[0]
         assert e.lower() in out.lower(), (c, out)
-    # More than fits is cut off
-    assert b.say("! i2c read i2c0 50 0 ffffffff")[0].count("\n000000") == 2
+    b.say("! i2c write i2c0 50 40 01 2c ff fe 85")
+    for args, expected in {
+            "40 2": "decimal: 300 if the high byte is first, 11265 if the low byte is first",
+            "42 2": "decimal: 65534 (signed -2) if the high byte is first, 65279 (signed -257) if the low byte is first",
+            "44 1": "decimal: 133 (signed -123)", "40 3": "decimal: 1 44 255"}.items():
+        assert b.say(f"! i2c read i2c0 50 {args}")[0].endswith("|\n" + expected), (args, expected)
+    b.say("! i2c write_byte i2c0 50 48 85")
+    assert b.say("! i2c read_byte i2c0 50 48")[0].endswith("\ndecimal: 133 (signed -123)")
+    assert "decimal" not in b.say("! i2c read i2c0 50 40 9")[0] + b.say("! i2c read i2c0 50 40")[0]
     many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
     assert many in b.say(f"! i2c write i2c0 50 40 {many}")[0] + b.say("! i2c read i2c0 50 40 8")[0]
     b.say("! i2c write i2c0 50 4 " + "0 " * 32)  # the longest one
@@ -430,7 +440,7 @@ def conversation(b):
     b.say("! i2c write i2c0 50 20 41")
     out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}\nsleep 0.5\nstatus"),
                              reply("fine")], ["y"])
-    assert "no input 'humidity', only temp analog0 co2 clock led water_pump button. Others are provided with the command input" in outputs(req[2])[0], req[2]
+    assert "no input 'humidity', only temp analog0 co2 clock led water_pump button" in outputs(req[2])[0], req[2]
     out = outputs(req[3])[0]
     assert "ok: sensor returned s0=0 humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write i2c0 50 20 50")
@@ -448,22 +458,8 @@ def conversation(b):
     b.say("! function rm x")
     b.say("! function rm sensor")
     assert "humidity" not in b.say("/status")[0]
-    # The same without writing a function
-    b.say("! i2c write i2c0 50 20 41")
-    assert "ok: read_humidity is active, also after a restart, humidity is 65 now" in b.say("! input humidity i2c_read 0x50 0x20 1")[0]
-    b.say("! " + fan)
-    b.say("! i2c write i2c0 50 20 50")
-    b.say("! sleep 1.3")
-    out = b.say("/status")[0]
-    assert "humidity: 80 (from read_humidity)" in out and "led (GPIO8): on" in out, out
-    for c, e in {"input x i2c_read 0x51 0x20 1": "error: i2c_read returned -1", "input x nope 1": "error: there is no 'nope' to call",
-                 "input temp i2c_read 0x50 0x20 1": "DIRECTIVE: temp has a fixed meaning", "input a-b i2c_read 0x50 0 1": "error: line 1",
-                 "input " + "x" * 16 + " i2c_read 0x50 0 1": "is longer than 15", "input x pin_set led 1": "there is no 'pin_set' to call"}.items():
-        assert e in b.say("! " + c)[0], (c, b.log[-400:])
-    b.say("! rule rm read_humidity")
-    b.say("! rule rm fan")
     b.say("! pin led off")
-    yield "shared values, input"
+    yield "shared values"
 
     start = time.time()
     assert "ok: waited 1500 ms" in b.say("! sleep 1.5")[0] and 1.4 < time.time() - start < 3

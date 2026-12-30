@@ -8,8 +8,8 @@
 
 ```
 > 超過 40 度持續 10 秒就開燈，低於 35 度關燈
-  $ rule hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
-  ok: hot is active
+  $ rule create hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
+  ok: hot is active, also after a restart
 設定好了，超過 40 度滿 10 秒會開燈，低於 35 度關燈。
 ```
 
@@ -78,7 +78,6 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | `rule create NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方。重開機後仍然有效 |
 | `rule test NAME ...` | 同上，但只到重開機為止 |
 | `rule rm NAME`、`rule list` | 刪除規則、列出全部規則 |
-| `input NAME FUNCTION NUMBER...` | 把感測器的數值變成條件能用的輸入 |
 | `function load <<EOF` … `EOF` | 載入組語函式。**載入一定會先問使用者** |
 | `function call NAME [NUMBER...]` | 執行一次載入的函式，或韌體函式 |
 | `function save NAME`、`function rm NAME` | 重開機後保留載入的函式、刪除它。規則會自動保留它呼叫的函式 |
@@ -87,17 +86,20 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | `memory create NAME TEXT`、`memory rm NAME`、`memory list` | 長期記憶 |
 | `help`、`COMMAND -h` | 所有指令，以及某個指令的用法，和一般 Zephyr shell 相同。`rule manual` 說明規則的完整寫法，`function manual` 是組語手冊 |
 
-`i2c` 是 Zephyr 內建的指令，`i2c0` 是匯流排名稱；LLM 可以用 `help` 找到，但不會主動告訴它用法，因為小模型容易看錯它的輸出。需要參數的指令，單獨輸入時會顯示用法，例如 `! rule`。
+需要參數的指令，單獨輸入時會顯示用法，例如 `! rule`。
 
-以下是給你用的。LLM 不會被告知有這些指令，因為同一件事有好幾種指令時，它常常選錯：
+`i2c` 是 Zephyr 內建的指令，你和 LLM 都能用。`i2c0` 是匯流排名稱：
 
 | 指令 | 用途 |
 | --- | --- |
-| `i2c scan i2c0`、`i2c read i2c0 ADDR REG [COUNT]` | 列出連接的裝置、最多讀 32 個位元組 |
-| `i2c write i2c0 ADDR REG [BYTE...]` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
+| `i2c scan i2c0` | 列出有回應的位址 |
+| `i2c read i2c0 ADDR REG [COUNT]`、`i2c read_byte i2c0 ADDR REG` | 最多讀 32 個位元組 |
+| `i2c write i2c0 ADDR REG [BYTE...]`、`i2c write_byte i2c0 ADDR REG BYTE` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
 | `i2c direct_read i2c0 ADDR [COUNT]` | 不送暫存器，直接讀 |
 
-* `i2c` 指令的數字都是十六進位。`function call` 與 `input` 是十進位，十六進位要加 `0x`。
+* 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。Zephyr 會把錯誤的參數當成 0，所以韌體會先拒絕；
+  輸出後面也會補一行位址或十進位數值。
+* `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
 * 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。每個指令自己帶著說明，也就是給 LLM 的說明。
 * devicetree 中標示 `confirm` 的腳位，每次用指令開啟，或建立會用到它的規則時，都要使用者同意；關閉則不用。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
@@ -126,7 +128,7 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 * **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
   板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
 * 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但 `temp` 與類比輸入每 100 ms
-  才讀取一次，`input` 的數值則是每秒一次。
+  才讀取一次。
 * **好幾條規則可以使用同一支腳，以最後的動作為準。** 用相同的名稱 `rule create` 就取代舊規則。
 * `rule rm` 會刪除規則並關閉它的腳位。`after` 與 `once` 的規則做完就自動結束並刪除。
 
@@ -138,15 +140,7 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 **I2C 或 SPI 的感測器**，只要 Zephyr 有驅動，最好寫在 devicetree。它會和 `temp` 一樣有名稱與單位，你和 LLM 都不需要知道
 位址或暫存器：見[從 devicetree 到 LLM](docs/devicetree.md)（英文）。
 
-沒有驅動時，用 `input` 加入 I2C 裝置的數值。請說明它接在 I2C，以及位址和暫存器。之後板子每秒讀取一次：
-
-```
-! input humidity i2c_read 0x50 0x20 1
-! rule create fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off
-```
-
-`status` 會顯示數值。感測器連續失敗 3 次，或 `read_humidity` 被刪除時，使用 `humidity` 的規則都會暫停並關閉腳位。
-需要計算的數值要用[組語函式](docs/assembly.md)。
+沒有驅動時，可以用 `i2c` 指令讀寫一次。要在規則中使用它的數值，需要[組語函式](docs/assembly.md#shared-values)（英文）。
 
 ### 通知
 

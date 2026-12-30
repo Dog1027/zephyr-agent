@@ -14,6 +14,8 @@
 #include "rule_list.h"
 #include "runtime.h"
 
+#define MAX_ARGS 7 /* of a function of the firmware */
+
 struct fasm command_fasm;
 
 /* "error: line 5 "li a7, 3": ". LLMs are bad at counting lines, so quote it. */
@@ -217,7 +219,7 @@ static bool parse_value(const char *s, int32_t *out)
     return end != s && *end == '\0' && value >= INT32_MIN && value <= UINT32_MAX;
 }
 
-int command_parse_numbers(const struct shell *sh, size_t argc, char **argv, int32_t *out)
+static int parse_numbers(const struct shell *sh, size_t argc, char **argv, int32_t *out)
 {
     for (size_t i = 0; i < argc; i++) {
         if (!parse_value(argv[i], &out[i])) {
@@ -241,7 +243,7 @@ int command_find_builtin(const struct shell *sh, const char *name, size_t num_ar
     return 0;
 }
 
-int command_call_builtin(const struct shell *sh, const struct fasm_builtin *builtin, const int32_t *a, int32_t *result)
+static int call_builtin(const struct shell *sh, const struct fasm_builtin *builtin, const int32_t *a, int32_t *result)
 {
     builtins_begin();
     *result = builtins_dispatch(a[0], a[1], a[2], a[3], a[4], a[5], a[6], (uint32_t)(builtin - builtins));
@@ -288,7 +290,7 @@ static int call_function(const struct shell *sh, const char *name, const char *s
     int32_t args[FN_NUM_STATE] = { 0 };
     struct runtime_info result;
     enum runtime_err err = runtime_check_function(source, len, &command_fasm);
-    int ret = command_parse_numbers(sh, num_args, argv, args);
+    int ret = parse_numbers(sh, num_args, argv, args);
 
     if (ret != 0) {
         return ret;
@@ -307,22 +309,22 @@ static int cmd_call(const struct shell *sh, size_t argc, char **argv)
     size_t len;
     const char *source = function_list_source(argv[1], &len);
     const struct fasm_builtin *builtin;
-    int32_t a[COMMAND_MAX_ARGS] = { 0 }, result;
+    int32_t a[MAX_ARGS] = { 0 }, result;
     int ret;
 
     if (source != NULL) {
         return call_function(sh, argv[1], source, len, argc - 2, argv + 2);
     }
     ret = command_find_builtin(sh, argv[1], argc - 2, &builtin);
-    ret = ret != 0 ? ret : command_parse_numbers(sh, argc - 2, argv + 2, a);
-    ret = ret != 0 ? ret : command_call_builtin(sh, builtin, a, &result);
+    ret = ret != 0 ? ret : parse_numbers(sh, argc - 2, argv + 2, a);
+    ret = ret != 0 ? ret : call_builtin(sh, builtin, a, &result);
     if (ret == 0) {
         shell_print(sh, "ok: %s returned %d (0x%x)", builtin->name, (int)result, (unsigned int)result);
     }
     return ret;
 }
 SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a loaded function or one of the firmware once. "
-    "Numbers are decimal, or hexadecimal with 0x. Of the firmware: see function manual", cmd_call, 2, COMMAND_MAX_ARGS);
+    "Numbers are decimal, or hexadecimal with 0x. Of the firmware: see function manual", cmd_call, 2, MAX_ARGS);
 
 /* --- save, rm, list --- */
 

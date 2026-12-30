@@ -8,7 +8,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from board import Board, reply
+from board import Board, call, reply
 
 def at(text):
     """Sets the simulated clock to this time in the zone +8"""
@@ -16,6 +16,9 @@ def at(text):
 
 
 ZONE = "/timezone +8"
+# A function that provides the shared value level, and the rule that calls it
+LEVEL = "function load <<EOF\n.func get_level\n.out level\nli a0, button\ncall pin_get\nsw a0, ctx.level\nret\nEOF"
+READ_LEVEL = "! rule create read_level every 1 do call get_level"
 # A command, and then steps: a line for the firmware, or seconds to wait, or the expected state of
 # the LED. The temperature is only read once per second.
 HOT, COLD = "/sim temp 45", "/sim temp 25"
@@ -44,7 +47,7 @@ SCENARIOS = {
                           "notify: all is done"],
     "stop in between": ["rule create x after 0.2 do pin led on; sleep 30; pin led off", 0.5, "on", "! rule rm x", 0.1, "off", "idle"],
     "a value that gets lost": ["rule create x when level -lt 100 do pin led on else pin led off", 0.3, "on", "! rule rm read_level", 0.2, "off",
-                               "! input level pin_get button", 0.3, "on"],
+                               READ_LEVEL, 0.3, "on"],
     "at": ["rule create x at 07:00 do pin led on; sleep 1; pin led off", "waits", ZONE, "waits", at("2026-12-30 06:59:58"), 0.2, "off", 2, "on", 1.2, "off",
            at("2026-12-31 06:59:59"), 1.3, "on"],
     "at, days": ["rule create x at 7:00, 19:30 mon-wed,sat do pin led toggle", ZONE, at("2026-12-30 19:29:59"), 1.3, "on",  # a Wednesday
@@ -66,7 +69,6 @@ SCENARIOS = {
     "call": ["rule create x when button do function call i2c_write 0x50 0x30 7 1; pin led on; call i2c_read 0x51 0 1; pin led off", "! i2c write i2c0 50 30 0",
              "/sim button on", 0.2, "on", "! i2c read i2c0 50 30 1", "log: 00000000: 07 "],
 }
-SETUP = {"a value that gets lost": ["! input level pin_get button"]}
 
 ERRORS = {
     "rule create x when": "there is no input ''", "rule create x when temp": "after temp, '' must be -gt", "rule create x when temp do pin led on": "after temp, 'do' must be -gt", "rule create x when temp -gt": "'' must be a whole number",
@@ -101,6 +103,11 @@ def start():
     return board
 
 
+def load_level(board):
+    out = board.say("load it", [call("function manual"), call(LEVEL), reply("fine")], ["y"])[0]
+    assert "ok: " in out, out
+
+
 def led(board):
     while True:
         m = re.search(r"pin led \(GPIO8\): (\w+)", board.say("! status")[0])
@@ -112,8 +119,9 @@ def scenario(name):
     board = start()
     try:
         command, *steps = SCENARIOS[name]
-        for line in SETUP.get(name, []):
-            board.say(line)
+        if "level" in command:
+            load_level(board)
+            board.say(READ_LEVEL)
         out = board.say("! " + command)[0]
         assert re.search(r"ok: [xy] is ", out), out
         for i, step in enumerate(steps):
@@ -216,7 +224,8 @@ def errors():
         board.say(at("2026-12-30 07:05:59"))
         board.say("! sleep 1.5")
         assert "07:06" not in board.say("! rule list")[0] + "\n"
-        assert "ok: read_level is active, also after a restart, level is 0 now" in board.say("! input level pin_get button")[0]
+        load_level(board)
+        assert "ok: read_level is active, also after a restart" in board.say(READ_LEVEL)[0]
         # Tests, also of what is there already. The rule from before comes back.
         first, second = "rule create low when level -lt 100 do pin led on", "rule test low when level -lt 50 do pin led off"
         assert "ok: low is active, also after a restart" in board.say("! " + first)[0]

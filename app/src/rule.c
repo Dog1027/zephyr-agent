@@ -167,7 +167,7 @@ static bool term(struct parser *ps, bool or_before)
         char names[160];
 
         runtime_input_names(names, sizeof(names));
-        return fail(ps, "there is no input '%s', only%s. Others are provided with the command input", ps->word, names);
+        return fail(ps, "there is no input '%s', only%s", ps->word, names);
     }
     *t = (struct rule_term){ .input = (uint8_t)input, .or_before = or_before };
     rule->vars_in |= runtime_input_vars(input);

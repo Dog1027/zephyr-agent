@@ -13,11 +13,17 @@
 #include "rule_list.h"
 
 /* The only check, and the same for all commands: what does not start with one of these is not run.
+ * The first line that fits counts. A command of Zephyr is allowed with all its subcommands, so that
+ * its help is right.
  * What a command does and how it is written is told by itself, see COMMAND -h.
  */
 static const struct allowed {
     const char *cmd; /* first word or words */
     bool changes; /* the board, if it succeeds */
+    /* Only for commands of Zephyr, see struct command_hook */
+    int (*before)(struct command_hook *hook);
+    void (*after)(struct command_hook *hook, const char *output);
+    const char *note; /* what its help does not say, for all its subcommands */
 } allowed[] = {
     { "help" },
     { "status" },
@@ -25,7 +31,6 @@ static const struct allowed {
     { "rule list" },
     { "rule manual" },
     { "rule", true },
-    { "input", true },
     { "sleep" },
     { "function list" },
     { "function manual" },
@@ -33,15 +38,20 @@ static const struct allowed {
     { "memory list" },
     { "memory", true },
 #ifdef BOARD_I2C
-    { "i2c scan" },
-    { "i2c read" },
-    { "i2c write", true },
-    { "i2c direct_read" },
+    { "i2c scan", false, command_before_i2c, command_after_i2c_scan },
+    { "i2c read", false, command_before_i2c, command_after_i2c_read },
+    { "i2c read_byte", false, command_before_i2c, command_after_i2c_read },
+    { "i2c direct_read", false, command_before_i2c, command_after_i2c_read },
+    { "i2c", true, command_before_i2c, NULL, command_note_i2c },
 #endif
 };
 
-/* Whose help the LLM is told at once. It finds the others, which are Zephyr's, with help. */
-static const char *const described[] = { "status", "pin", "rule", "input", "sleep", "function", "memory" };
+/* Whose help the LLM is told at once. It finds the others with help. */
+static const char *const described[] = { "status", "pin", "rule", "sleep", "function", "memory",
+#ifdef BOARD_I2C
+    "i2c",
+#endif
+};
 
 /* --- Finding commands --- */
 
@@ -115,6 +125,16 @@ static const struct allowed *find_allowed(const char *line)
     return NULL;
 }
 
+static const char *find_note(const char *line)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
+        if (allowed[i].note != NULL && matches(line, allowed[i].cmd)) {
+            return allowed[i].note;
+        }
+    }
+    return NULL;
+}
+
 /* i2c, i2c -h or i2c read -h: these only print something */
 static bool asks_for_help(const char *line)
 {
@@ -146,7 +166,7 @@ bool shell_is_command(const char *s)
 }
 
 /* What the shell printed, without \r and empty lines around it */
-static const char *output(const struct shell *sh, bool failed)
+static char *output(const struct shell *sh, bool failed)
 {
     static const size_t cap = CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE;
     static const char prefix[] = "error: ";
@@ -168,7 +188,10 @@ static const char *output(const struct shell *sh, bool failed)
         memcpy(s, prefix, sizeof(prefix) - 1);
         s[n + sizeof(prefix) - 1] = '\0';
     }
-    return s[0] != '\0' ? s : "ok";
+    if (s[0] == '\0') {
+        strcpy(s, "ok");
+    }
+    return s;
 }
 
 void shell_describe(struct mj_out *out)
@@ -182,9 +205,33 @@ void shell_describe(struct mj_out *out)
         shell_execute_cmd(sh, line);
         mj_text(out, output(sh, false));
         mj_text(out, "\n");
+        if (find_note(line) != NULL) {
+            mj_text(out, find_note(line));
+            mj_text(out, "\n");
+        }
     }
     mj_text(out, "help - lists all commands, also those of Zephyr that are not described here. For how to use one: "
         "COMMAND -h\n");
+}
+
+/* Splits words, which is changed. Quotes would make it differ from what Zephyr does, and the commands
+ * with hooks do not need any.
+ */
+static int call_before(const struct allowed *entry, struct command_hook *hook, char *words)
+{
+    *hook = (struct command_hook){ 0 };
+    if (strpbrk(words, "\"'\\") != NULL) {
+        snprintf(hook->text, sizeof(hook->text), "error: write %s without quotes", entry->cmd);
+        return -EINVAL;
+    }
+    for (char *s = strtok_r(words, " \t", &words); s != NULL; s = strtok_r(NULL, " \t", &words)) {
+        if (hook->argc == ARRAY_SIZE(hook->argv)) {
+            snprintf(hook->text, sizeof(hook->text), "error: too many arguments");
+            return -EINVAL;
+        }
+        hook->argv[hook->argc++] = s;
+    }
+    return entry->before != NULL ? entry->before(hook) : 0;
 }
 
 struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
@@ -195,7 +242,11 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     char line[CONFIG_SHELL_CMD_BUFF_SIZE];
     struct shell_result result = { 0 };
     const struct allowed *entry;
-    char *comment;
+    static struct command_hook hook;
+    static char words[sizeof(line)];
+    bool hooks;
+    const char *more;
+    char *comment, *out;
     int ret;
 
     if (n >= sizeof(line)) {
@@ -218,11 +269,16 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
         result.failed = true;
         return result;
     }
-    /* Zephyr does not check for a negative COUNT, and would write behind its buffer */
-    if (matches(line, "i2c") && strpbrk(line, "-") != NULL && !asks_for_help(line)) {
-        result.output = "error: the numbers for i2c cannot be negative";
-        result.failed = true;
-        return result;
+    hooks = entry != NULL && (entry->before != NULL || entry->after != NULL) && !asks_for_help(line);
+    if (hooks) {
+        strcpy(words, line);
+        ret = call_before(entry, &hook, words);
+        if (ret != 0) {
+            result.output = hook.text;
+            result.refused = ret == -ECANCELED;
+            result.failed = !result.refused;
+            return result;
+        }
     }
     command_input = (struct command_input){
         .line = line,
@@ -237,6 +293,19 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     result.failed = ret < 0 && !result.refused;
     result.temporary = ret == -EIO;
     result.changed = ret == 0 && entry != NULL && entry->changes;
-    result.output = output(sh, result.failed);
+    out = output(sh, result.failed);
+    result.output = out;
+    more = NULL;
+    if (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL) { /* wrong number of arguments */
+        more = find_note(line);
+    }
+    else if (hooks && ret == 0 && entry->after != NULL) {
+        entry->after(&hook, out);
+        more = hook.text[0] != '\0' ? hook.text : NULL;
+    }
+    if (more != NULL) {
+        n = strlen(out);
+        snprintf(out + n, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE - n, "\n%s", more);
+    }
     return result;
 }

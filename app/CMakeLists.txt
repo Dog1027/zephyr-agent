@@ -58,6 +58,7 @@ target_sources(app PRIVATE
 target_sources(app PRIVATE
   src/commands/pin.c
   src/commands/function.c
+  src/commands/i2c.c
   src/commands/memory.c
   src/commands/rule.c
   src/commands/sleep.c
