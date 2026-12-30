@@ -18,7 +18,7 @@
 
 The code is the same for all boards, and Zephyr selects the board: `west build -b <board>`, or `chip` in `justfile`.
 
-1. An overlay in `app/boards/` with `agent-pins` and the alias `agent-i2c`. The file name is that of the board, for
+1. An overlay in `app/boards/` with `agent-pins` and, if wanted, `agent-analog` and `agent-i2c`. The file name is that of the board, for
    chips with several clusters with the cluster, such as `xiao_esp32c6_hpcore.overlay`.
 2. A line in `justfile`.
 3. For a new chip, `app/src/port/<chip>/port.h` (see `board.h`) and a default for `APP_PORT` in `app/Kconfig`.

@@ -14,7 +14,6 @@
 
     aliases {
         led0 = &led; /* hardware test */
-        agent-i2c = &i2c0; /* for the LLM. Without this line there is no I2C */
     };
 
     /* Pins that the LLM may use; see dts/bindings/agent-pins.yaml. To add one,
@@ -38,6 +37,12 @@
             description = "BOOT button, on while it is pressed";
             input;
         };
+    };
+
+    /* I2C bus that the LLM may use, see dts/bindings/agent-i2c.yaml */
+    agent-i2c {
+        compatible = "agent-i2c";
+        bus = <&i2c0>;
     };
 
     /* Voltages that the LLM may use, see dts/bindings/agent-analog.yaml. Never more than 3.3 V! */

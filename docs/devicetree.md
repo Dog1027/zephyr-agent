@@ -21,7 +21,7 @@ pins[], inputs[]                tables in the firmware
 | --- | --- | --- |
 | `agent-pins` | Digital outputs and inputs | `pin`, conditions with `on` and `off` |
 | `agent-analog` | Voltages from 0 to about 3300 mV | Conditions with numbers |
-| Alias `agent-i2c` | The bus for I2C devices | `input`, `call i2c_read` |
+| `agent-i2c` | The bus for I2C devices | `input`, `call i2c_read` |
 
 The LLM can only use what is listed there. It has no access to other GPIOs.
 
@@ -97,8 +97,22 @@ led {
 ```
 
 This works for every node with the property `gpios`, such as the children of `gpio-leds` and `gpio-keys`. If it has several
-GPIOs, the first one is used. A pin needs either `device` or `gpios`. Nodes of the board that `agent-pins` does not mention
+GPIOs, the first one is used. A pin needs either `device` or `gpios`, not both. Nodes of the board that `agent-pins` does not mention
 stay hidden from the LLM, for example the antenna switch of the XIAO.
+
+Overlays add to a node, they do not replace it. To use another pin for a node that has `device`, delete that first:
+
+```dts
+/ {
+    agent-pins {
+        led {
+            /delete-property/ device;
+            gpios = <&gpio0 18 GPIO_ACTIVE_HIGH>;
+            description = "LED strip";
+        };
+    };
+};
+```
 
 **`agent-analog`**, see [agent-analog.yaml](../app/dts/bindings/agent-analog.yaml):
 
@@ -123,7 +137,16 @@ your own:
 };
 ```
 
-**I2C** has no node for each device. The alias `agent-i2c` selects the bus; without it, the firmware has no I2C commands.
+**`agent-i2c`**, see [agent-i2c.yaml](../app/dts/bindings/agent-i2c.yaml), only has the bus:
+
+```dts
+agent-i2c {
+    compatible = "agent-i2c";
+    bus = <&i2c0>;
+};
+```
+
+Without this node, the firmware has no I2C commands. The pins and the speed belong to the node of the bus, here `&i2c0`.
 Devices are not listed because the user can connect them at any time: the user names the address and register in the
 chat, and the LLM runs `input`. It can keep them with `remember`.
 

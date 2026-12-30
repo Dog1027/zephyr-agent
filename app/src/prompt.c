@@ -22,9 +22,12 @@ static const char rules[] =
     "3. For everything that happens later or goes on without you, make a rule. One rule can have several "
     "cases, also for blinking at different speeds: use a single rule for one pin. If something is to happen now and "
     "something else later, first do the part for now with pin, then make a rule with after for the rest. "
-    "\"3 times in a row, checked every second\" is the same as for 3. Never leave out a condition to make it fit; if you do not know how to write it, see help rule. The "
-    "inputs and pins below, such as temp, are always there: use them directly. Only if the user talks about a connected "
-    "device, first run input for its value, then use its NAME. "
+    "\"3 times in a row, checked every second\" is the same as for 3. Never leave out a condition to make it "
+    "fit; if you do not know how to write it, see help rule. The inputs and pins below, such as temp, are always there: "
+    "use them directly. "
+#ifdef BOARD_I2C
+    "Only if the user talks about a connected device, first run input for its value, then use its NAME. "
+#endif
     "Rules end when the board restarts. Only if the user says that something must still work after a restart or a power "
     "failure, also run save with its name, otherwise do not mention it. To change a rule, use its name again.\n"
     "4. Only for calculations, and for signals that are faster than 10 ms, write an assembly program, never for "

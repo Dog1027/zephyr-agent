@@ -22,9 +22,17 @@
 
 #include "port.h"
 
-/* The I2C bus for the LLM has the alias agent-i2c in the overlay of the board */
-#if defined(CONFIG_I2C) && DT_NODE_HAS_STATUS(DT_ALIAS(agent_i2c), okay)
-#define BOARD_I2C DT_ALIAS(agent_i2c)
+/* The I2C bus for the LLM: see dts/bindings/agent-i2c.yaml */
+#if DT_NODE_EXISTS(DT_ALIAS(agent_i2c))
+#error "agent-i2c is no longer an alias, but a node: agent-i2c { compatible = \"agent-i2c\"; bus = <&i2c0>; };"
+#endif
+#if defined(CONFIG_I2C) && DT_NODE_HAS_STATUS(DT_PATH(agent_i2c), okay)
+#if !DT_NODE_HAS_PROP(DT_PATH(agent_i2c), bus)
+#error "agent-i2c needs compatible = \"agent-i2c\" and bus = <&i2c0>"
+#elif !DT_NODE_HAS_STATUS(DT_PHANDLE(DT_PATH(agent_i2c), bus), okay)
+#error "agent-i2c: bus points to a disabled node"
+#endif
+#define BOARD_I2C DT_PHANDLE(DT_PATH(agent_i2c), bus)
 #endif
 
 /* Configures all agent pins and switches the outputs off */

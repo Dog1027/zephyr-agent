@@ -11,6 +11,14 @@
 #include "board.h"
 #include "commands/commands.h"
 
+#ifdef BOARD_I2C
+#define HELP_CALL_I2C ", for example call i2c_read 0x50 0x40 2"
+#define HELP_I2C "i2c_read DEVICE REGISTER BYTES, i2c_direct_read DEVICE SKIP BYTES, others "
+#else
+#define HELP_CALL_I2C ""
+#define HELP_I2C ""
+#endif
+
 /* The only check, and the same for all commands: what is not listed here is not run. See
  * commands/commands.h for how to add a command.
  */
@@ -44,11 +52,14 @@ static const struct allowed {
         "minutes: rule bye after 10m do pin led off. What is to happen now is not part of the rule: do it with a command first", true },
     { "help rule", "", "all ACTIONS and more about rules: several cases, another limit for the way back" },
     { "rm", "NAME", "end and delete a rule, its pins are switched off. Also deletes programs", true },
+#ifdef BOARD_I2C
     { "input", "NAME FUNCTION NUMBER...", "only for connected devices: provide a value for conditions, read every second, for "
         "example: input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in call", true },
-    { "call", "NAME [NUMBER...]", "run a program or a function of the firmware once, for example call i2c_read 0x50 0x40 "
-        "2. Numbers are decimal, or hexadecimal with 0x. Functions: i2c_read DEVICE REGISTER BYTES, i2c_direct_read "
-        "DEVICE SKIP BYTES, others see man asm", true },
+#else
+    { "input", "NAME FUNCTION NUMBER...", "provide a value for conditions, read every second", true, true },
+#endif
+    { "call", "NAME [NUMBER...]", "run a program or a function of the firmware once" HELP_CALL_I2C ". Numbers are decimal, or "
+        "hexadecimal with 0x. Functions: " HELP_I2C "see man asm", true },
     { "sleep", "SECONDS", "wait, up to 60 seconds" },
     { "load", "<<EOF", "only for calculations and very fast signals: load the assembly program in the next lines, up to "
         "EOF. It only runs with call, here or in a rule", true },
@@ -58,6 +69,7 @@ static const struct allowed {
     { "forget", "NAME", "the opposite of remember", true },
     { "man asm", "", "the assembly manual, read it before load" },
     { "help", "", "this list" },
+#ifdef BOARD_I2C
     { "i2c scan", "", "list the addresses of the connected I2C devices", false, true },
     { "i2c read", "ADDR REG [COUNT]", "read COUNT bytes from register REG on. In all i2c commands, all numbers are "
         "hexadecimal, with or without 0x", false, true },
@@ -65,6 +77,7 @@ static const struct allowed {
         "commands, REG is the command, for example 2400", true, true },
     { "i2c direct_read", "ADDR [COUNT]", "read without sending a register first, for example the answer to a command",
         false, true },
+#endif
 };
 
 /* --- Finding commands --- */

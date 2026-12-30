@@ -3,10 +3,6 @@
 #include <zephyr/dt-bindings/gpio/gpio.h>
 
 / {
-    aliases {
-        agent-i2c = &i2c0;
-    };
-
     /* With one device: an EEPROM */
     i2c0: i2c@100 {
         compatible = "zephyr,i2c-emul-controller";
@@ -78,6 +74,12 @@
             description = "Push button, on while it is pressed";
             input;
         };
+    };
+
+    /* I2C bus that the LLM may use, see dts/bindings/agent-i2c.yaml */
+    agent-i2c {
+        compatible = "agent-i2c";
+        bus = <&i2c0>;
     };
 
     /* Voltages that the LLM may use, see dts/bindings/agent-analog.yaml. Never more than 3.3 V! */
