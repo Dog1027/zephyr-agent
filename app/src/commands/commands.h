@@ -45,7 +45,9 @@ void command_print_rules(const struct shell *sh);
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);
 
-/* Asks the user if one of the pins in mask requires it. False if refused: rule.c */
+/* Asks the user if one of the pins in mask requires it. False if refused, the second one prints it as well: rule.c */
+#define COMMAND_REFUSED "The user refused."
+bool command_ask_pins(uint32_t mask);
 bool command_confirm_pins(const struct shell *sh, uint32_t mask);
 
 /* Whether a new rule or function can have this name. Prints an error and returns it otherwise: rule.c */

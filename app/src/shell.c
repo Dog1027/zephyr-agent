@@ -10,6 +10,7 @@
 
 #include "board.h"
 #include "commands/commands.h"
+#include "devices.h"
 #include "rule_list.h"
 
 /* The only check, and the same for all commands: what does not start with one of these is not run.
@@ -21,12 +22,14 @@ static const struct allowed {
     const char *cmd; /* first word or words */
     bool changes; /* the board, if it succeeds */
     const char *zephyr; /* a command of Zephyr: what its help does not say, for the LLM */
+    uint32_t (*pins)(const char *line); /* that it switches on: the user is asked if one of them needs it */
 } allowed[] = {
     { "help" },
     { "status" },
-    { "led", true, "Switches an output right now. DEVICE and LED of each output are in the list of what is connected. "
+    { "led", true, "Switches an output right now. DEVICE and LED are not its name but a device and a number: copy the command "
+        "from the list of what is connected, for example led on leds 0. "
         "They can only be on or off. To blink, or for anything that goes on: a rule, for example rule create blink "
-        "after 0 do pin led blink 500. In rules, outputs have names instead of numbers" },
+        "after 0 do pin led blink 500. In rules, outputs have names instead of numbers", devices_led_pins },
     { "rule list" },
     { "rule manual" },
     { "rule", true },
@@ -262,6 +265,11 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     if (note != NULL && has_negative_number(line)) {
         result.output = "error: negative numbers are not possible here";
         result.failed = true;
+        return result;
+    }
+    if (entry != NULL && entry->pins != NULL && !asks_for_help(line) && !command_ask_pins(entry->pins(line))) {
+        result.output = COMMAND_REFUSED;
+        result.refused = true;
         return result;
     }
     command_input = (struct command_input){

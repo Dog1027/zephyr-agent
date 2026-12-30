@@ -167,9 +167,9 @@ def conversation(b):
     assert body["messages"][1]["content"].endswith("off\nno rules are active]\n\nhello")
     assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
-    for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8. The command for now is led on|off leds 0\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
-                 '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. The command for now is led on|off leds 1. '
-                 "The firmware asks the user before a rule uses it\n"):
+    for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
+                 '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. Commands: led on leds 1, led off leds 1. '
+                 "The firmware asks the user before switching it on\n"):
         assert line in body["messages"][0]["content"], line
     # The manual is only sent on request
     system = body["messages"][0]["content"]
@@ -219,6 +219,15 @@ def conversation(b):
     assert "water_pump (GPIO5): on" in out and "led (GPIO8): off" in out, out
     b.say("stop", [call("led off leds 1"), reply("fine")])
     assert "water_pump (GPIO5): off" in b.say("/status")[0]
+    # The same for the command led, however it is written, but not for off
+    b.say("! rule rm pump")
+    for c in ("led on leds 1", "led  on  leds  0x1", "led on leds 01 # x", 'led on "leds" 1', "led on le\\ds 1", "led set_brightness leds 1 100"):
+        out, _ = b.say(f"! {c}", user=["n"])
+        assert "About to use water_pump (GPIO5)" in out and "The user refused" in out and "water_pump (GPIO5): off" in b.say("/status")[0], (c, out)
+    out, req = b.say("pump water", [call("led on leds 1"), reply("fine")], ["y"])
+    assert outputs(req[1]) == ["leds: turning on LED 1"] and "water_pump (GPIO5): on" in b.say("/status")[0], out
+    b.say("! led off leds 1")
+    assert "Usage: on" in b.say("! led on -h")[0] and "wrong parameter count" in b.say("! led on leds")[0]
     yield "pin that needs confirmation"
 
     cases = [
@@ -226,7 +235,7 @@ def conversation(b):
         ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help led", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("led --help", "led - LED commands"), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
         ("status", "temp.die_temp: 25 degrees C"), ("status  # look", "temp.die_temp: 25 degrees C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: sensors"),
         ("led on leds", "error: on: wrong parameter count\non - "), ("led on nope 0", "error: LED device nope not found"),
-        ("led on leds led", "error: Invalid LED number parameter led"), ('led off "leds" 0', "leds: turning off LED 0"),
+        ("led on leds led", "error: Invalid LED number parameter led"), ('led off leds 0', "leds: turning off LED 0"),
         ("rule create hot when temp.die_temp -gt 45 do pin led on until temp.die_temp -lt 42 do pin led off", "ok: hot is active"),
         ("rule led on temp.die_temp -gt 45 off temp.die_temp -lt 42", "error: NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not 'on'"),
         ("led on leds 7", "error: leds: turning on LED 7\nError: -22\nSwitches an output"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),

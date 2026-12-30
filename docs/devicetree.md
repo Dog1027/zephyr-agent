@@ -106,7 +106,7 @@ Of the child nodes of `agent`, see [agent.yaml](../app/dts/bindings/agent.yaml),
 | Node name | The name everywhere else. `-` becomes `_`: `water-pump` is `water_pump`. Up to 23 characters |
 | `device` | The node that describes the hardware, see the table above |
 | `description` | For the LLM, see below |
-| `confirm` | Only for outputs. The firmware asks the user when a rule or function that uses it is started. The command `led` of Zephyr does not ask |
+| `confirm` | Only for outputs. The firmware asks the user each time it is to be switched on by `led`, and when a rule or function that uses it is started |
 
 If a node is wrong, the build stops and names it, for example `agent: button: confirm is only for outputs`.
 
@@ -217,7 +217,7 @@ words are enough, whatever language the user speaks.
   automatically.
 * **The label on the board**, if users will say "the sensor at D1". The GPIO number is added for pins, but not for
   analog inputs.
-* No instructions. For dangerous outputs, use `confirm`: the firmware enforces it in rules and functions, but not for the command `led`.
+* No instructions. For dangerous outputs, use `confirm`: the firmware enforces it, a description does not.
 
 ## What the LLM gets
 
@@ -227,8 +227,8 @@ The system prompt has one line for each name, whatever it is and however it is c
 What is connected, with the names for commands and conditions. Use what fits the user's words best; if nothing does, tell the
 user that it is not set up:
 - clock: time of the day. Only for conditions, for example 18:30
-- led: On-board LED. For conditions and actions, on or off, GPIO8. The command for now is led on|off leds 0
-- water_pump: Water pump for the plants. For conditions and actions, on or off, GPIO18. The command for now is led on|off outputs 0. The firmware asks the user before a rule uses it
+- led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0
+- water_pump: Water pump for the plants. For conditions and actions, on or off, GPIO18. Commands: led on outputs 0, led off outputs 0. The firmware asks the user before switching it on
 - button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9
 - door: Door switch, on while the door is closed. Only for conditions, on or off, GPIO2
 - temp: chip temperature. Only for conditions, a number: temp.die_temp in degrees C

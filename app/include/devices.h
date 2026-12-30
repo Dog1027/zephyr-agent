@@ -34,6 +34,10 @@ const char *devices_name(size_t i);
 const char *devices_description(size_t i);
 /* For the LLM: where it is possible in a rule, and with what */
 void devices_describe(size_t i, char *buf, size_t cap);
+/* GPIOs that a line with Zephyr's command led may switch on, bits are numbers. All that need a yes of the user if
+ * that is not clear.
+ */
+uint32_t devices_led_pins(const char *line);
 /* Index, or -1 */
 int devices_find(const char *name);
 

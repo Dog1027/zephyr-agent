@@ -47,7 +47,7 @@ int command_check_name(const struct shell *sh, const char *name)
     return 0;
 }
 
-bool command_confirm_pins(const struct shell *sh, uint32_t mask)
+bool command_ask_pins(uint32_t mask)
 {
     for (size_t i = 0; i < NUM_PINS; i++) {
         if ((mask & BIT(pins[i].gpio)) == 0 || !pins[i].confirm) {
@@ -55,11 +55,20 @@ bool command_confirm_pins(const struct shell *sh, uint32_t mask)
         }
         printk("About to use %s (GPIO%u). ", pins[i].name, pins[i].gpio);
         if (!console_confirm("Continue?")) {
-            shell_print(sh, "The user refused.");
             return false;
         }
     }
     return true;
+}
+
+bool command_confirm_pins(const struct shell *sh, uint32_t mask)
+{
+    bool ok = command_ask_pins(mask);
+
+    if (!ok) {
+        shell_print(sh, COMMAND_REFUSED);
+    }
+    return ok;
 }
 
 /* The source of what a call action names: a loaded function, or one that calls a built-in one with its numbers */

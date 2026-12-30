@@ -108,8 +108,8 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. Each command
   brings its own help, which is also the description for the LLM.
-* Pins marked `confirm` in the devicetree need a yes from the user when a rule or function that uses them starts. **The
-  command `led` is from Zephyr and does not ask.**
+* Pins marked `confirm` in the devicetree need a yes from the user each time `led` switches them on, and
+  when a rule or function that uses them starts. Switching off needs none.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
 
@@ -215,7 +215,7 @@ every Zephyr project, and in the node `agent` what the LLM may use of it. Then b
         water-pump {                            /* water_pump in the chat */
             device = <&pump>;
             description = "Water pump";         /* for the LLM */
-            confirm;                            /* ask before a rule uses it */
+            confirm;                            /* ask before switching it on */
         };
 
         door {

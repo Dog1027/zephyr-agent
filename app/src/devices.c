@@ -8,6 +8,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/kernel.h>
+#include <zephyr/shell/shell.h>
 
 #include "board.h"
 
@@ -105,11 +106,47 @@ struct sensor {
         .dev = DEVICE_DT_GET(AGENT_DEVICE(node)), .fails = MAX_FAILS },
 static struct sensor sensors[MAX(NUM_SENSORS, 1)] = { AGENT_SENSORS(SENSOR) };
 
-/* DEVICE and LED for the command led of Zephyr, whose driver counts all child nodes. In the order of pins[]. */
-#define LED_ARGS(node)                                                                            \
-    COND_CODE_1(AGENT_IS_INPUT_PIN(node), (""), (DEVICE_DT_NAME(DT_PARENT(AGENT_DEVICE(node)))                     \
-        " " STRINGIFY(DT_NODE_CHILD_IDX(AGENT_DEVICE(node))))),
-static const char *const led_args[NUM_PINS] = { AGENT_PINS(LED_ARGS) };
+/* --- Outputs, for the command led of Zephyr. Its driver counts all child nodes. --- */
+
+/* In the order of pins[] */
+#define LED(node)                                                                                 \
+    COND_CODE_1(AGENT_IS_INPUT_PIN(node), ({ 0 }),                                                \
+        ({ DEVICE_DT_GET(DT_PARENT(AGENT_DEVICE(node))), DT_NODE_CHILD_IDX(AGENT_DEVICE(node)) })),
+static const struct {
+    const struct device *dev;
+    uint32_t number;
+} leds[NUM_PINS] = { AGENT_PINS(LED) };
+
+/* led SUBCOMMAND DEVICE LED ... */
+uint32_t devices_led_pins(const char *line)
+{
+    char words[4][DEVICES_MAX_VALUE_NAME + 1] = { 0 };
+    bool clear = strpbrk(line, "\"'\\") == NULL; /* the shell would remove them */
+    const struct device *dev;
+    uint32_t mask = 0, number;
+
+    for (size_t i = 0; i < ARRAY_SIZE(words); i++) {
+        size_t len;
+
+        line += strspn(line, " \t");
+        len = strcspn(line, " \t");
+        clear = clear && len < sizeof(words[i]);
+        snprintf(words[i], sizeof(words[i]), "%.*s", (int)len, line);
+        line += len;
+    }
+    if (clear && (strcmp(words[1], "off") == 0 || strcmp(words[1], "get_info") == 0)) {
+        return 0;
+    }
+    /* As the command does it, so that other names of the device and 0x1 are the same */
+    dev = shell_device_get_binding(words[2]);
+    number = strtoul(words[3], NULL, 0);
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        if (leds[i].dev != NULL && (!clear || (leds[i].dev == dev && leds[i].number == number))) {
+            mask |= BIT(pins[i].gpio);
+        }
+    }
+    return mask;
+}
 
 /* --- Sensors --- */
 
@@ -217,8 +254,9 @@ void devices_describe(size_t i, char *buf, size_t cap)
             snprintf(buf, cap, "Only for conditions, on or off, GPIO%u", pins[i].gpio);
         }
         else {
-            snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. The command for now is led on|off %s%s", pins[i].gpio,
-                led_args[i], pins[i].confirm ? ". The firmware asks the user before a rule uses it" : "");
+            snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. Commands: led on %s %u, led off %s %u%s",
+                pins[i].gpio, leds[i].dev->name, (unsigned int)leds[i].number, leds[i].dev->name,
+                (unsigned int)leds[i].number, pins[i].confirm ? ". The firmware asks the user before switching it on" : "");
         }
         return;
     }

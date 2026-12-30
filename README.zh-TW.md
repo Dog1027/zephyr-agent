@@ -99,7 +99,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 * 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
 * 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。每個指令自己帶著說明，也就是給 LLM 的說明。
-* devicetree 中標示 `confirm` 的腳位，建立會用到它的規則或執行函式時，要使用者同意。**`led` 是 Zephyr 的指令，不會詢問。**
+* devicetree 中標示 `confirm` 的腳位，每次用 `led` 開啟，或建立會用到它的規則、執行函式時，都要使用者同意；關閉則不用。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
 
 ### 規則
@@ -193,7 +193,7 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
         water-pump {                            /* 聊天中的名稱是 water_pump */
             device = <&pump>;
             description = "Water pump";         /* 給 LLM 看的說明 */
-            confirm;                            /* 規則使用前先詢問 */
+            confirm;                            /* 開啟前先詢問 */
         };
 
         door {

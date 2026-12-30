@@ -41,8 +41,8 @@ child-binding:
     confirm:
       type: boolean
       description: |
-        Only for outputs: ask the user before a rule or function uses it, e.g. for motors
-        and heaters. The command led does not ask.
+        Only for outputs: always ask the user before it is switched on, e.g. for motors
+        and heaters
 
 examples:
   - |
