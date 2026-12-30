@@ -18,7 +18,7 @@ HEAD = ".func f\n\n"  # the code under test starts at line 3
 REGS = [f"a{i}" for i in range(7)] + [f"t{i}" for i in range(7)]
 FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
 PINS = {"fan": 10, "led": 8}
-BUILTINS = ["pin_set", "pin_get", "four"]
+BUILTINS = ["set_pin", "read_pin", "four"]
 R_OPS = "add sub and or xor sll srl sra slt sltu mul div divu rem remu".split()
 I_OPS = "addi andi ori xori slti sltiu".split()
 S_OPS = "slli srli srai".split()
@@ -45,23 +45,13 @@ REJECT = [
     ("li t0, 1\nsw t0, ctx.temp\nret", 4, "PERM"),
     ("li t0, 1 ; one\nret", 3, "SYNTAX"),
     ("li t0, 1 // one\nret", 3, "SYNTAX"),
-    ("li a0, button\nli a1, 1\ncall pin_set\nret", 5, "PIN"),  # an input
-    # shared values
-    ("lw t0, ctx.humidity\nsw t0, ctx.humidity\nret", 4, "NAME"),
+    ("li a0, button\nli a1, 1\ncall set_pin\nret", 5, "PIN"),  # an input
     ("li t0, 1\nsw t0, ctx.new\nret", 4, "NAME"),
-    (".out new\nli t0, 1\nsw t0, ctx.light\nret", 5, "NAME"),
-    (".out temp\nret", 3, "DIRECTIVE"),
-    (".out s0\nret", 3, "DIRECTIVE"),
-    (".out\nret", 3, "DIRECTIVE"),
-    (".out a.b\nret", 3, "DIRECTIVE"),
-    (".out " + "x" * 16 + "\nret", 3, "DIRECTIVE"),
-    (".out a b\nret", 3, "SYNTAX"),
-    ("li t0, 1\n.out new\nret", 4, "DIRECTIVE"),
-    ("".join(f".out v{i}\n" for i in range(7)) + "ret", 9, "TOO_LARGE"),
+    (".out new\nret", 3, "DIRECTIVE"),
     # jumps
     ("li t0, 1\nbeqz t0, b\nli t1, 1\nret\na:\nmv t2, t1\nret\nb:\nj a", 11, "UNINIT"),  # t1 is not written at b
     ("j b\na:\nmv t2, t1\nb:\nli t1, 1\nbnez t1, a\nret", 5, "UNINIT"),
-    ("li a0, led\nli a1, 1\na:\ncall pin_set\nj a", 6, "PIN"),  # not known in the second round
+    ("li a0, led\nli a1, 1\na:\ncall set_pin\nj a", 6, "PIN"),  # not known in the second round
     ("j nowhere", 3, "LABEL"),
     ("j x\nx:\nx:\nret", 5, "LABEL"),
     ("j 8\nret", 3, "SYNTAX"),
@@ -105,15 +95,15 @@ REJECT = [
     ("call nope\nret", 3, "NAME"),
     ("call\nret", 3, "NAME"),
     ("call 8\nret", 3, "NAME"),
-    ("call pin_set\nret", 3, "UNINIT"),
-    ("li a0, led\ncall pin_set\nret", 4, "UNINIT"),
+    ("call set_pin\nret", 3, "UNINIT"),
+    ("li a0, led\ncall set_pin\nret", 4, "UNINIT"),
     ("li a0, 1\nli a1, 1\nli a2, 1\ncall four\nret", 6, "UNINIT"),
-    ("li a1, 1\nlw a0, ctx.temp\ncall pin_set\nret", 5, "PIN"),
-    ("li a1, 1\nli a0, 9\ncall pin_set\nret", 5, "PIN"),
-    ("li a1, 1\nli a0, -248\ncall pin_set\nret", 5, "PIN"),
-    ("li a0, led\ncall pin_get\nli a1, 1\ncall pin_set\nret", 6, "PIN"),
-    ("li a0, led\nli a1, 1\nbeqz a1, x\nli a0, fan\nx:\ncall pin_set\nret", 8, "PIN"),
-    # used by another function
+    ("li a1, 1\nlw a0, ctx.temp\ncall set_pin\nret", 5, "PIN"),
+    ("li a1, 1\nli a0, 9\ncall set_pin\nret", 5, "PIN"),
+    ("li a1, 1\nli a0, -248\ncall set_pin\nret", 5, "PIN"),
+    ("li a0, led\ncall read_pin\nli a1, 1\ncall set_pin\nret", 6, "PIN"),
+    ("li a0, led\nli a1, 1\nbeqz a1, x\nli a0, fan\nx:\ncall set_pin\nret", 8, "PIN"),
+    ("li a0, led\nli a1, 1\ncall set_pin\ncall set_pin\nret", 6, "PIN"),  # a0 is the result now
     # size: 127 instructions + ret (2 words) = 129
     ("li t0, 1\n" * 127 + "ret", 130, "TOO_LARGE"),
     # unsupported instructions
@@ -141,7 +131,6 @@ REJECT = [
 REJECT_WHOLE = [
     ("", 0, "DIRECTIVE"),
     ("ret", 1, "DIRECTIVE"),
-    (".out x\n.func f\nret", 1, "DIRECTIVE"),
     (".func 1f\nret", 1, "DIRECTIVE"),
     (".func a.b\nret", 1, "DIRECTIVE"),
     (".func " + "x" * 32 + "\nret", 1, "DIRECTIVE"),
@@ -159,12 +148,12 @@ THRESHOLD = """\
 on:
         li   a0, fan
         li   a1, 1
-        call pin_set
+        call set_pin
         ret
 off:
         li   a0, fan
         li   a1, 0
-        call pin_set
+        call set_pin
         ret
 """
 
@@ -186,9 +175,9 @@ def to_gnu(line):
     """Translate one line of our dialect to standard assembly"""
     op, _, rest = line.partition(" ")
     if op == "ret":
-        return "li a0, 0\njr s3"
+        return "li a7, 0\njr s3"
     if op == "fail":
-        return f"li a0, {rest}\njr s3"
+        return f"li a7, {rest}\njr s3"
     if op == "call":
         return f"li a7, {BUILTINS.index(rest)}\njalr ra, 0(s4)"
     if op in ("lw", "sw"):
@@ -242,7 +231,7 @@ def random_function(rng, tag):
         elif kind == 7:
             body.append(f"mv {reg()}, {src()}")
         elif kind == 8:
-            body += rng.choice([["call pin_get"], ["call four"], [f"li a0, {rng.choice(list(PINS))}", "call pin_set"]])
+            body += rng.choice([["call read_pin"], ["call four"], [f"li a0, {rng.choice(list(PINS))}", "call set_pin"]])
         else:
             used.add(labels)
             body.append(rng.choice([f"j {tag}_{labels}", f"fail {rng.randint(1, 255)}", "ret"]))
@@ -318,7 +307,7 @@ def test_accept(cli):
         THRESHOLD,
         THRESHOLD.replace("\n", "\r\n"),
         HEAD + "li t0, 1\n" * 126 + "ret",
-        HEAD + "li a0, led\nli a1, 1\ncall pin_set\ncall pin_set\nli a0, 10\ncall pin_set\nret",
+        HEAD + "li a0, led\nli a1, 1\ncall set_pin\nli a0, 10\ncall set_pin\nret",
     ])
     assert fan.startswith("OK fan 0x400 "), fan
     assert crlf == fan, crlf
@@ -338,7 +327,7 @@ def test_accept(cli):
 
 # (code, steps, expected result after each step: fail number, led, fan, s0, s1)
 COUNT = "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
-LED_ON, LED_OFF = ("li a0, led\nli a1, %d\ncall pin_set\n" % on for on in (1, 0))
+LED_ON, LED_OFF = ("li a0, led\nli a1, %d\ncall set_pin\n" % on for on in (1, 0))
 SIMULATE = [
     # state, inputs and pins are kept from step to step
     (COUNT + "ret", ["x3", "x20"], ["0 off off 3 0", "0 off off 23 0"]),
@@ -349,17 +338,17 @@ SIMULATE = [
     # every write counts, in order
     (LED_ON + LED_OFF + "ret", ["x1"], ["0 off off 0 0"]),
     (LED_OFF + LED_ON + "ret", ["x1"], ["0 on off 0 0"]),
-    (LED_ON + "li a0, fan\ncall pin_set\nli a1, 0\ncall pin_set\nret", ["x1"], ["0 on off 0 0"]),
+    (LED_ON + "li a0, fan\ncall set_pin\nli a0, fan\nli a1, 0\ncall set_pin\nret", ["x1"], ["0 on off 0 0"]),
     # time advances by 10 ms per call, and can be set
     ("lw t0, ctx.time_ms\nsw t0, ctx.s0\nret", ["x1", "x5", "time_ms=1000 x2"],
      ["0 off off 0 0", "0 off off 50 0", "0 off off 1010 0"]),
     # outputs are read back
-    (LED_ON + "call pin_get\nsw a0, ctx.s0\nli a0, fan\ncall pin_get\nsw a0, ctx.s1\nret", ["x1"], ["0 on off 1 0"]),
-    # shared values: humidity is written by another function, new and v5 by this one
-    (".out new\n.out new\nlw t0, ctx.humidity\nsw t0, ctx.new\nlw t1, ctx.new\nsw t1, ctx.s0\nret",
-     ["humidity=65", "humidity=-1"], ["0 off off 65 0", "0 off off -1 0"]),
-    ("".join(f".out v{i}\n" for i in range(6)) + "li t0, 5\nsw t0, ctx.v5\nsw t0, ctx.v0\nlw t1, ctx.light\n"
-     "sw t1, ctx.s0\nlw t1, ctx.v5\nsw t1, ctx.s1\nret", ["light=3"], ["0 off off 3 5"]),
+    (LED_ON + "li a0, led\ncall read_pin\nsw a0, ctx.s0\nli a0, fan\ncall read_pin\nsw a0, ctx.s1\nret", ["x1"], ["0 on off 1 0"]),
+    # the result is in a0, 0 if there is none; a call returns 0 if there is nothing else
+    ("lw t0, ctx.temp\nmul a0, t0, t0\nret", ["temp=-9 result"], ["0 off off 0 0 81"]),
+    ("li t0, 5\nret", ["result"], ["0 off off 0 0 0"]),
+    (LED_ON + "ret", ["result"], ["0 on off 0 0 0"]),
+    ("li a0, 5\nfail 3", ["result"], ["3 off off 0 0 5"]),
     # loops: backwards, nested, entered in the middle, and endless ones
     ("li t0, 5\nli t1, 0\na:\nadd t1, t1, t0\naddi t0, t0, -1\nbnez t0, a\nsw t1, ctx.s0\nret", ["x1"], ["0 off off 15 0"]),
     ("li t0, 0\nj test\na:\naddi t0, t0, 1\ntest:\nlw t1, ctx.temp\nblt t0, t1, a\nsw t0, ctx.s0\nret",
@@ -369,10 +358,10 @@ SIMULATE = [
     ("lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\na: j a", ["x1", "s0=5 x3"], ["256 off off 1 0", "256 off off 6 0"]),
     # the longest one: the offset has all bits
     ("li t0, 3\na:\n" + "addi t1, t0, 1\n" * 118 + "addi t0, t0, -1\nbnez t0, a\nret", ["x1"], ["0 off off 0 0"]),
-    ("li t0, 2\na:\ncall time_us\nmv t1, a0\nli a0, 30\ncall delay_us\ncall time_us\nsub t1, a0, t1\nsw t1, ctx.s0\n"
+    ("li t0, 2\na:\ncall read_time_us\nmv t1, a0\nli a0, 30\ncall wait_us\ncall read_time_us\nsub t1, a0, t1\nsw t1, ctx.s0\n"
      "addi t0, t0, -1\nbnez t0, a\nret", ["x1"], ["0 off off 30 0"]),
-    ("li t0, 20\na:\nli a0, led\nli a1, 1\ncall pin_set\nli a0, 500\ncall delay_us\nli a0, led\nli a1, 0\ncall pin_set\nli a0, 500\n"
-     "call delay_us\naddi t0, t0, -1\nbnez t0, a\nret", ["count"], ["0 off off 0 0 40 20000"]),
+    ("li t0, 20\na:\nli a0, led\nli a1, 1\ncall set_pin\nli a0, 500\ncall wait_us\nli a0, led\nli a1, 0\ncall set_pin\nli a0, 500\n"
+     "call wait_us\naddi t0, t0, -1\nbnez t0, a\nret", ["count"], ["0 off off 0 0 40 20000"]),
     # a failure ends the step
     (COUNT + "li t1, 3\nblt t0, t1, ok\nfail 42\nok: ret", ["x2", "x5"],
      ["0 off off 2 0", "42 off off 3 0"]),

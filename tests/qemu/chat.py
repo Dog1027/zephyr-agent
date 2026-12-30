@@ -28,39 +28,42 @@ def load(function):
 
 COUNTER = ".func count\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret"
 BAD = ".func count\nlw t0, ctx.nope\nret"
-# Uses the functions i2c_read and i2c_write
-EEPROM = """.func eeprom
+# Uses the functions read_i2c and write_i2c
+EEPROM = """.func write_eeprom
 # write 3 bytes from register 4 on
 li a0, 0x50
 li a1, 4
 li a2, 0x923456
 li a3, 3
-call i2c_write
-sw a0, ctx.s0
+call write_i2c
+bnez a0, bad
 # read them again
 li a0, 0x50
 li a2, 3
-call i2c_read
-sw a0, ctx.s1
+call read_i2c
+li t0, 0x923456
+bne a0, t0, bad
+# nobody has this address
+li t1, -1
+li a0, 0x51
+call read_i2c
+bne a0, t1, bad
+li a0, 0x51
+call write_i2c
+bne a0, t1, bad
+# too many bytes
+li a0, 0x50
+li a2, 4
+call read_i2c
+bne a0, t1, bad
 # only the last two
 li a0, 0x50
 li a1, 5
 li a2, 2
-call i2c_read
-sw a0, ctx.s2
-# nobody has this address
-li a0, 0x51
-call i2c_read
-sw a0, ctx.s3
-li a0, 0x51
-call i2c_write
-sw a0, ctx.s4
-# too many bytes
-li a0, 0x50
-li a2, 4
-call i2c_read
-sw a0, ctx.s5
-ret"""
+call read_i2c
+ret
+bad:
+fail 1"""
 
 
 def start(b):
@@ -85,7 +88,7 @@ def notifications(b):
     b.say("/clear")
     b.say("! function manual")
     before = b.log.count("[notify]")
-    b.say("keep talking", [call(load(".func noisy\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify\nret") + "\nrule create noisy every 10ms do call noisy"),
+    b.say("keep talking", [call(load(".func noisy\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify_user\nret") + "\nrule create noisy every 10ms do call noisy"),
                     call(load(".func broken\nfail 7") + "\nrule create broken every 100ms do call broken"), reply("fine")], ["y", "y"])
     b.wait(r"\[notify\] broken kept failing and was stopped \(error code 7\)\n> ")
     time.sleep(1)
@@ -257,16 +260,16 @@ def conversation(b):
         ("status", "temp.die_temp: 25 degrees C"), ("status  # look", "temp.die_temp: 25 degrees C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: sensors"),
         ("led on leds", "error: on: wrong parameter count\non - "), ("led on nope 0", "error: led nope 0 is not available, only leds 0, leds 1"),
         ("led on leds led", "error: led leds led is not available"), ('led off leds 0', "leds: turning off LED 0"),
-        ("rule create hot when temp.die_temp -gt 45 do pin led on until temp.die_temp -lt 42 do pin led off", "ok: hot is active"),
+        ("rule create hot when temp.die_temp -gt 45 do pin led on else when temp.die_temp -lt 42 do pin led off", "ok: hot is active"),
         ("rule led on temp.die_temp -gt 45 off temp.die_temp -lt 42", "error: NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not 'on'"),
         ("led on leds 7", "error: led leds 7 is not available"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),
         ("led blink leds 0 200", "error: leds: blinking LED 0"), ("led on leds -1", "error: negative numbers"),
         ("sleep 1", "error: 'sleep 1' is not an available command"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
-        ("rm hot", "error: 'rm hot' is not an available command, see help"), ("call adc_read 0", "error: 'call adc_read 0' is not an available command, see help"),
+        ("rm hot", "error: 'rm hot' is not an available command, see help"), ("call read_analog_mv 0", "error: 'call read_analog_mv 0' is not an available command, see help"),
         ("led", r"led - LED commands\nSubcommands:[\s\S]*\nSwitches an output right now"), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
         ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: 'input' is not an available command, see help"), ("function call", "error: "),
         ("function", "function - assembly functions\nSubcommands:"),
-        ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\npin_get - "),
+        ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\nread_pin - "),
         ("rule rm hot", "ok: rule hot is deleted, its pins are off"), ("rule create", "error: create: wrong parameter count\ncreate - rule create NAME"), ("rule rm", "error: rm: wrong parameter count\nrm - "), ("rule create -h", "create - rule create NAME"),
         ("rule rm -h", "rm - rule rm NAME"), ("memory create", "error: create: wrong parameter count\ncreate - memory create"), ("memory create --help", "create - memory create"),
         ("rule rm hot", "error: there is no rule 'hot', only"), ("rule create x when", "error: "), ("rule test x at", "error: "),
@@ -309,19 +312,19 @@ def conversation(b):
     b.say("/sim analog0.voltage 1.234")
     time.sleep(0.3)
     mv = 1000 * float(re.search(r"analog0.voltage: ([\d.]+) V", b.say("/status")[0])[1])
-    now = int(re.search(r"adc_read returned (\d+)", b.say("! function call adc_read 0")[0])[1])
+    now = int(re.search(r"read_analog_mv returned (\d+)", b.say("! function call read_analog_mv 0")[0])[1])
     assert abs(mv - 1234) < 5 and abs(now - 1234) < 5, (mv, now)
-    assert "adc_read returned -1" in b.say("! function call adc_read 1")[0]
+    assert "read_analog_mv returned -1" in b.say("! function call read_analog_mv 1")[0]
     # Input pins: read by rules and functions, but never switched. More about rules in rules.py
     assert "pin button (GPIO9): off" in b.say("/status")[0]
     assert "button is an input and cannot be switched" in b.say("! rule create x every 1 do pin button on")[0]
-    assert "ok: pin_get returned 0" in b.say("! function call pin_get button")[0]
+    assert "ok: read_pin returned 0" in b.say("! function call read_pin button")[0]
     assert "error: measure_pulse_us returned -1" in b.say("! function call measure_pulse_us button 1 20000")[0]
     out = b.say("x", [call("function manual"), call("function load <<EOF\n.func f\nli a0, led\nli a1, 1\nli a2, 9\ncall measure_pulse_us\nret\nEOF"),
                       reply("no"), reply("no")])[0]
-    assert "led is an output, this only measures. To send a pulse: pin_set, delay_us, pin_set" in out, out
+    assert "led is an output, this only measures. To send a pulse: set_pin, wait_us, set_pin" in out, out
     b.say("/clear")
-    for c in ("every 1 do call pin_get led when temp.die_temp -gt 20 do pin led on", "every 1 do call pin_get led; when temp.die_temp -gt 20 do pin led on"):
+    for c in ("every 1 do call read_pin led when temp.die_temp -gt 20 do pin led on", "every 1 do call read_pin led; when temp.die_temp -gt 20 do pin led on"):
         assert "Make two rules" in (out := b.say(f"! rule create x {c}")[0]) and out.endswith("rule create NAME2 when temp.die_temp -gt 20 do pin led on"), out
     assert "button is a pin, it is only on or off" in b.say("! rule create x when button -lt 20 do pin led on")[0]
     b.say("! rule create blink after 0 do pin led blink 20")
@@ -338,26 +341,26 @@ def conversation(b):
     b.say("/clear")
     out, req = b.say("count", [call(load(COUNTER), load("mov r1")), reply("fine"), reply("fine")])
     assert "Not loaded yet" in outputs(req[1])[0] and outputs(req[1])[1].startswith("Not run"), req[1]
-    assert "held5" not in out and "did not change the board" in out, out
+    assert "send_pulses" not in out and "did not change the board" in out, out
     b.say("/clear")
     out, req = b.say("explain", [call("function manual"), reply("It is loaded"), reply("fine")])
     assert "No function was loaded" in req[2]["messages"][-1]["content"] and "loaded no function" in out, out
     manual = outputs(req[1])[0]
-    assert "\ncall pin_set - a0 = pin" in manual and "\ncall i2c_read - a0 = device address" in manual, manual
+    assert "\ncall set_pin - a0 = pin" in manual and "\ncall read_i2c - a0 = device address" in manual, manual
     assert "ASSEMBLY MANUAL" in manual and "did not change the board" in out, req[1]
     yield "assembly manual"
 
     # The error goes back to the LLM without asking the user. Loading alone runs nothing.
     out, req = b.say("count", [call(load(BAD)), call(load(COUNTER)), call("rule create count every 10ms do call count"), reply("It is finished")], ["y"])
     assert 'line 2 "lw t0, ctx.nope": NAME: unknown name \'ctx.nope\'' in outputs(req[1])[0], req[1]
-    assert outputs(req[2])[0].startswith("ok: function count is loaded, but not running. Run it with function call count, or in a rule: rule create count every"), req[2]
+    assert outputs(req[2])[0].startswith("ok: function count is loaded, but not running. To run it once: function call count. To use its result in a condition: rule create NAME when count -lt"), req[2]
     assert outputs(req[3])[0].startswith("ok: count is active, also after a restart"), req[3]
     assert "--- function count ---\nControls: no pins\n" + COUNTER in out, out
     out = b.say("/status")[0]
     assert "active: rule create count every 10ms do call count\n" in out and "function count: saved" in out, out
     # A rule and a function with the same name are deleted one by one
     out = b.say("! function rm count")[0]
-    assert "ok: function count is deleted\nRule count calls it, so it only goes on until the board restarts" in out, out
+    assert "ok: function count is deleted\nRule count uses it, so it only goes on until the board restarts" in out, out
     assert "ok: rule count is deleted, its pins are off" in b.say("! rule rm count")[0]
     assert "there is no function 'count'" in b.say("! function rm count")[0]
     assert "there is no 'count' to call" in b.say("! rule create count every 1 do call count")[0]
@@ -372,15 +375,15 @@ def conversation(b):
     yield "load, rm: correction, permission, refusal"
 
     # The example of the manual must be valid. Unusual forms of the command
-    example = manual.split("otherwise off:\n")[1].split("\n\n")[0].strip()
+    example = manual.split("on a pin called led:\n")[1].split("\n\n")[0].strip()
     assert "nothing is loaded yet" in manual.split(example)[1], manual
-    assert example.startswith(".func held5") and example.endswith("ret"), example
-    ok = "ok: function held5 is loaded"
+    assert example.startswith(".func send_pulses") and example.endswith("ret"), example
+    ok = "ok: function send_pulses is loaded"
     for text in (load(example), f"function load <<'END'\n{example}\n  END\n", f"function load <<EOF\n{example}",
                  f"function load <<EOF\n\n# hot\n{example}\nEOF\nstatus"):
         out, req = b.say("in a row", [call(text), reply("fine")], ["y"])
         assert ok in outputs(req[1])[0] and "Controls: led (GPIO8)" in out, (text, req[1])
-    out, req = b.say("replace", [call(f"function rm held5\n{load(COUNTER)}\nrule create c every 1 do call count\nrule rm c\nfunction rm count"), reply("fine")], ["y"])
+    out, req = b.say("replace", [call(f"function rm send_pulses\n{load(COUNTER)}\nrule create c every 1 do call count\nrule rm c\nfunction rm count"), reply("fine")], ["y"])
     assert [o[:12] for o in outputs(req[1])[0].split("\n")] == ["ok: function", "ok: function", "ok: c is act", "ok: rule c i", "ok: function"], req[1]
     out, req = b.say("empty", [call("function load <<EOF\nEOF"), call("function load"), reply("fine"), reply("fine")])
     assert all("error: no function" in outputs(r)[0] for r in req[1:3]), req
@@ -388,32 +391,31 @@ def conversation(b):
 
     # call: runs once and returns a result
     b.say("/clear")
-    once = "function load <<EOF\n.func read\nlw t1, ctx.s0\nli t0, 25\nadd t0, t0, t1\nsw t0, ctx.s1\nli a0, led\nli a1, 1\ncall pin_set\nret\nEOF"
+    once = "function load <<EOF\n.func read\nlw t1, ctx.s0\nli t0, 25\nadd t0, t0, t1\nli a0, led\nli a1, 1\ncall set_pin\nmv a0, t0\nret\nEOF"
     out, req = b.say("read", [call("function manual"), call(once + "\nfunction call read"), reply("25")], ["y"])
-    assert outputs(req[2])[0].endswith("\nok: read returned s0=0 s1=25"), req[2]
+    assert outputs(req[2])[0].endswith("\nok: read returned 25"), req[2]
     out = b.say("/status")[0]
     assert "led (GPIO8): on" in out and "no rules are active" in out and "function read: not saved" in out, out
-    assert "ok: read returned s0=5 s1=30" in b.say("! function call read 5")[0]
-    assert "ok: read returned s0=8 s1=33" in b.say("! function call read led")[0] and "'x' is not a number" in b.say("! function call read x")[0]
+    assert "ok: read returned 30" in b.say("! function call read 5")[0] and "ok: read returned 50" in b.say("! function call read temp.die_temp")[0]
+    assert "ok: read returned 33" in b.say("! function call read led")[0] and "'x' is not a number" in b.say("! function call read x")[0]
     out, req = b.say("broken", [call("function load <<EOF\n.func x\nfail 7\nEOF\nfunction call x"), reply("fine"), reply("fine")], ["y"])
     assert outputs(req[1])[0].endswith("\nerror: x stopped with fail 7"), req[1]
-    out, req = b.say("name", [call("function load <<EOF\n.func i2c_read\nret\nEOF"), call("function load <<EOF\n.func y\n.period 100\nret\nEOF"),
+    out, req = b.say("name", [call("function load <<EOF\n.func read_i2c\nret\nEOF"), call("function load <<EOF\n.func y\n.period 100\nret\nEOF"),
                               reply("fine"), reply("fine")])
-    assert "i2c_read is a function of the firmware" in outputs(req[1])[0], req[1]
+    assert "read_i2c is a function of the firmware" in outputs(req[1])[0], req[1]
     assert "a function has no period, that is given in a rule: rule create y every 1 do call y" in outputs(req[2])[0], req[2]
     # Loops, and one without an end
-    pulses = manual.split("20 short pulses on this pin:\n")[1].split("\n\n")[0].strip()
     b.say("/clear")
-    out, req = b.say("pulses", [call("function manual"), call(load(pulses) + "\nfunction call pulses\nfunction rm pulses"),
+    out, req = b.say("pulses", [call("function manual"), call(load(example) + "\nfunction call send_pulses 20\nfunction rm send_pulses"),
                                 call(load(".func forever\na: j a") + "\nfunction call forever"), call("rule create forever every 10ms do call forever"), reply("fine")], ["y", "y"])
-    assert "\nok: pulses returned s0=0\n" in outputs(req[2])[0], req[2]
+    assert "\nok: send_pulses returned 0\n" in outputs(req[2])[0], req[2]
     assert "forever was stopped because it ran longer than about 100 ms. Is there an endless loop?" in outputs(req[3])[0], req[3]
     b.wait(r"\[notify\] forever kept failing and was stopped \(it ran too long\)\n> ")
     assert "forever was stopped because it ran too long" in b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"]
     b.say("! rule rm forever")
     b.say("! function rm forever")
     # A pin with confirm: every time
-    out, req = b.say("pump", [call("function load <<EOF\n.func pump\nli a0, water_pump\nli a1, 1\ncall pin_set\nret\nEOF\nfunction call pump"), reply("fine")], ["y", "y"])
+    out, req = b.say("pump", [call("function load <<EOF\n.func pump\nli a0, water_pump\nli a1, 1\ncall set_pin\nret\nEOF\nfunction call pump"), reply("fine")], ["y", "y"])
     assert "About to use water_pump" in out and "water_pump (GPIO5): on" in b.say("/status")[0], out
     b.say("! function call pump", user=["n"])
     b.say("! rule create p every 1 do call pump", user=["n"])
@@ -445,52 +447,42 @@ def conversation(b):
     many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
     assert many in b.say(f"! i2c write i2c0 50 40 {many}")[0] + b.say("! i2c read i2c0 50 40 8")[0]
     b.say("! i2c write i2c0 50 4 " + "0 " * 32)  # the longest one
-    out, req = b.say("write", [call("function manual"), call(load(EEPROM) + "\nfunction call eeprom\nfunction rm eeprom"), reply("fine")], ["y"])
-    assert f"\nok: eeprom returned s0=0 s1={0x923456} s2={0x3456} s3=-1 s4=-1 s5=-1\n" in outputs(req[2])[0], req[2]
+    out, req = b.say("write", [call("function manual"), call(load(EEPROM) + "\nfunction call write_eeprom\nfunction rm write_eeprom"), reply("fine")], ["y"])
+    assert f"\nok: write_eeprom returned {0x3456}\n" in outputs(req[2])[0], req[2]
     yield "I2C"
 
     # The same functions as in assembly
     b.say("/clear")
     b.say("! i2c write i2c0 50 40 01 2c")
-    for c, e in {"i2c_read 0x50 0x40 2": "ok: i2c_read returned 300 (0x12c)", "i2c_read 80 64 1": "ok: i2c_read returned 1 (0x1)",
-                 "i2c_write 0x50 0x40 -2 2": "ok: i2c_write returned 0 (0x0)", "pin_get led": "ok: pin_get returned 0 (0x0)",
-                 "i2c_read 0x51 0 1": "error: i2c_read returned -1. a0 = device address",
-                 "i2c_read 0x50 0x40": "error: i2c_read needs 3 numbers", "i2c_read 0x50 40h 1": "error: '40h' is not a number",
-                 "pin_set led 1": "error: there is no 'pin_set' to call, only and:\npin_get - ", "notify 1": "error: there is no",
+    for c, e in {"read_i2c 0x50 0x40 2": "ok: read_i2c returned 300 (0x12c)", "read_i2c 80 64 1": "ok: read_i2c returned 1 (0x1)",
+                 "write_i2c 0x50 0x40 -2 2": "ok: write_i2c returned 0 (0x0)", "read_pin led": "ok: read_pin returned 0 (0x0)",
+                 "read_i2c 0x51 0 1": "error: read_i2c returned -1. a0 = device address",
+                 "read_i2c 0x50 0x40": "error: read_i2c needs 3 numbers", "read_i2c 0x50 40h 1": "error: '40h' is not a number",
+                 "set_pin led 1": "error: there is no 'set_pin' to call, only and:\nread_pin - ", "notify 1": "error: there is no",
                  }.items():
         assert e in b.say(f"! function call {c}")[0], (c, e)
     assert "ff fe" in b.say("! i2c read i2c0 50 40 2")[0]
     assert "led (GPIO8): off" in b.say("/status")[0]
     yield "call: functions"
 
-    # A shared value: a function reads the "sensor", a rule uses it
-    sensor = (".func sensor\n.out humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall i2c_read\nbltz a0, bad\n"
-              "sw a0, ctx.humidity\nret\nbad:\nfail 1")
-    fan = "rule create fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off"
+    # A function reads the "sensor", a rule uses its result
+    sensor = (".func read_humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall read_i2c\nbltz a0, bad\nret\nbad:\nfail 1")
+    fan = "rule create fan when read_humidity -gt 70 do pin led on else when read_humidity -lt 60 do pin led off"
     b.say("! i2c write i2c0 50 20 41")
-    out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}"),
-                             reply("fine")], ["y"])
-    assert "no input 'humidity', only clock led water_pump button temp.die_temp analog0.voltage" in outputs(req[2])[0], req[2]
+    out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call read_humidity\n{fan}"), reply("fine")], ["y"])
+    assert "no input 'read_humidity', only clock led water_pump button temp.die_temp analog0.voltage" in outputs(req[2])[0], req[2]
     time.sleep(0.5)
     out = outputs(req[3])[0] + b.say("/status")[0]
-    assert "ok: sensor returned humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
+    assert "ok: read_humidity returned 65\n" in out and f"\nactive: {fan}. Now read_humidity is 65\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write i2c0 50 20 50")
-    time.sleep(0.5)
+    time.sleep(1.5)
     out = b.say("/status")[0]
-    assert "humidity: 80 (from read)" in out and "led (GPIO8): on" in out, out
-    # Without the sensor, the LED must not stay on
-    b.say("! rule rm read")
-    time.sleep(0.3)
-    out = b.say("/status")[0]
-    assert "led (GPIO8): off" in out and "humidity: no value, nothing provides it now" in out and "It waits for a value or the time, its pins are off" in out, out
-    assert "has no value yet" in b.say("once", [call("function manual"), call("function load <<EOF\n.func x\nlw t0, ctx.humidity\nsw t0, ctx.s0\nret\nEOF\nfunction call x"),
-                                                reply("no"), reply("no")], ["y"])[0]
+    assert "read_humidity is 80" in out and "led (GPIO8): on" in out, out
     b.say("! rule rm fan")
-    b.say("! function rm x")
-    b.say("! function rm sensor")
-    assert "humidity" not in b.say("/status")[0]
-    b.say("! led off leds 0")
-    yield "shared values"
+    b.say("! function rm read_humidity")
+    out = b.say("x", [call("function manual"), call(load(".func x\nli t0, 1\nsw t0, ctx.cm\nret")), reply("no"), reply("no")])[0]
+    assert "unknown name 'ctx.cm'. The result is what is in a0 at ret" in out, out
+    yield "functions as values"
 
     # The same mistake again: not tried, then stopped, but remembered for a hint of the user
     b.say("/clear")

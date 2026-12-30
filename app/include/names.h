@@ -31,20 +31,17 @@ enum { AGENT_PINS(PIN_INDEX_ITEM) };
 extern const struct fasm_pin pins[NUM_PINS];
 
 #define FN_NUM_STATE 8
-#define FN_NO_VALUE  INT32_MIN /* of a shared value in ctx before the first one */
 
 /* Passed to every function; each function has its own copy */
 struct fn_ctx {
     int32_t time_ms;
-    int32_t s[FN_NUM_STATE]; /* kept between calls, cleared on load */
-    int32_t var[FASM_MAX_VARS]; /* shared values */
+    int32_t s[FN_NUM_STATE]; /* the arguments at first; kept between calls, cleared on load */
     int32_t pin[NUM_PINS]; /* 1 if on. ctx.led and so on */
 };
 
 /* By name, "GPIO8" or "8". NULL if there is none. */
 const struct fasm_pin *names_find_pin(const char *name);
 
-/* The runtime fills in the shared values */
 extern const struct fasm_env names_env;
 
 #endif

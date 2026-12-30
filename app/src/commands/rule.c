@@ -71,26 +71,23 @@ bool command_confirm_pins(const struct shell *sh, uint32_t mask)
     return ok;
 }
 
-/* The source of what a call action names: a loaded function, or one that calls a built-in one with its numbers */
+/* The source of a function that the rule uses: a loaded one, or one that calls one of the firmware */
 static int find_source(const struct shell *sh, const struct rule_call *call, char *buf, size_t cap,
     struct runtime_source *source)
 {
     const struct fasm_builtin *builtin;
     int ret;
 
+    source->call = call;
     source->s = function_list_source(call->name, &source->len);
     if (source->s != NULL) {
-        if (call->num_args > 0) {
-            shell_print(sh, "error: in a rule, a function is called without numbers");
-            return -EINVAL;
-        }
         return 0;
     }
     ret = command_find_builtin(sh, call->name, call->num_args, &builtin);
     if (ret != 0) {
         return ret;
     }
-    isa_write_call(buf, cap, call->name, builtin->name, call->args, call->num_args);
+    isa_write_call(buf, cap, call->name, call->num_args);
     source->s = buf;
     source->len = strlen(buf);
     return 0;
@@ -116,32 +113,17 @@ static void print_hints(const struct shell *sh, const char *name, uint32_t gpio_
 
 /* --- Saving --- */
 
-/* With everything that a running rule needs: the functions that it calls, and the rules that provide its values. Does
- * not write what is already saved.
- */
+/* With the functions that it uses. Does not write what is already saved. */
 static int save_rule(const char *name, const char *command)
 {
-    char line[RULE_LIST_MAX_COMMAND + 2];
-    struct runtime_info info = { 0 }, provider;
-    struct runtime_var var;
+    struct runtime_info info = { 0 };
     int ret;
 
     runtime_find_rule(name, &info);
-    if (strncmp(command, TEST, strlen(TEST)) == 0) { /* one that a saved rule needs */
-        snprintf(line, sizeof(line), CREATE "%s", command + strlen(TEST));
-        command = line;
-    }
     ret = rule_list_add(name, command, true, info.once);
     for (size_t i = 0; ret == 0 && function_list_name(i) != NULL; i++) {
-        if (rule_list_has_call(command, function_list_name(i)) && function_list_state(function_list_name(i)) != FUNCTION_SAVED) {
+        if (rule_list_uses(command, function_list_name(i)) && function_list_state(function_list_name(i)) != FUNCTION_SAVED) {
             ret = function_list_save(function_list_name(i));
-        }
-    }
-    for (size_t i = 0; ret == 0 && i < FASM_MAX_VARS; i++) {
-        if ((info.vars_in & BIT(i)) != 0 && runtime_get_var(i, &var) && runtime_find_rule(var.writer, &provider)
-            && rule_list_command(var.writer) != NULL && rule_list_command(var.writer) != rule_list_saved_command(var.writer)) {
-            snprintf(line, sizeof(line), "%s", rule_list_command(var.writer));
-            ret = save_rule(var.writer, line);
         }
     }
     return ret;
@@ -338,6 +320,14 @@ static void print_rule(const struct shell *sh, const struct runtime_info *info)
         shell_fprintf(sh, SHELL_NORMAL, saved != NULL ? " (after a restart again: %s)" : " (gone after a "
             "restart)", saved);
     }
+    for (size_t i = 0; i < ARRAY_SIZE(info->value); i++) {
+        if (info->value[i].name[0] != '\0' && info->value[i].valid) {
+            shell_fprintf(sh, SHELL_NORMAL, ". Now %s is %d", info->value[i].name, (int)info->value[i].value);
+        }
+        else if (info->value[i].name[0] != '\0' && info->fails > 0) {
+            shell_fprintf(sh, SHELL_NORMAL, ". %s gives no value, last fail %d", info->value[i].name, (int)info->last_fail);
+        }
+    }
     if (info->disabled) {
         shell_fprintf(sh, SHELL_NORMAL, ". It was stopped after failures, last code %d", (int)info->last_fail);
     }
@@ -376,17 +366,18 @@ void command_print_rules(const struct shell *sh)
 
 static const char rules[] =
     "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is a sensor with "
-    "its value, such as temp.die_temp, a pin, a value that a function provides, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
+    "its value, such as temp.die_temp, a pin, a loaded function, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
     "off. After it, for SECONDS: it must be true for so long. NUMBER can be 24.5. "
-    "Sensors are read once per second, pins every 10 ms.\n"
+    "Sensors are read and functions run once per second, pins every 10 ms: rule create near when measure_distance_cm "
+    "-lt 20 do pin led on else pin led off\n"
     "ACTIONS, separated by ;: pin PIN on|off|toggle / pin PIN blink MS / sleep SECONDS / notify TEXT (tells the user) "
-    "/ call FUNCTION / call FUNCTION NUMBER...\n"
+    "/ call FUNCTION [NUMBER...]\n"
     "SECONDS can also be 500ms, 10m or 2h. At fixed times: rule create bell at 08:00,12:30 mon-fri do ACTIONS\n"
     "They run once each time CONDITION gets true, not again and again while it is. Without else, they are finished "
     "even if it is no longer true, and start again when it gets true again.\n"
     "Several cases, the first true one counts: rule create heat when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 "
     "do pin led blink 200 else pin led off\n"
-    "Another limit for the way back: rule create cool when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 for 5 "
+    "Another limit for the way back: rule create cool when temp.die_temp -gt 40 for 10 do pin led on else when temp.die_temp -lt 35 for 5 "
     "do pin led off\n"
     "On and off with a button: rule create lamp when button on do pin led toggle\n"
     "Several rules may use the same pin: the last action counts. rule create with the same NAME replaces a rule.";

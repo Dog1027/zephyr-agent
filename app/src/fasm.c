@@ -368,56 +368,16 @@ void fasm_terminate(struct fasm *as)
 
 /* --- Named memory --- */
 
-/* FASM_MAX_VARS if there is none. An empty name finds an unused place. */
-static size_t find_var(struct fasm *as, struct fasm_token t)
-{
-    size_t i = 0;
-
-    while (i < FASM_MAX_VARS && !fasm_token_is(t, as->vars[i])) {
-        i++;
-    }
-    return i;
-}
-
-static bool declare_output(struct fasm *as, struct fasm_token t)
-{
-    size_t i = find_var(as, t);
-
-    if (t.len == 0 || t.len > FASM_MAX_VAR || memchr(t.s, '.', t.len) != NULL) {
-        return FASM_FAIL(as, FASM_E_DIRECTIVE, "name must be 1-%d letters, digits or underscores", FASM_MAX_VAR);
-    }
-    for (size_t k = 0; k < as->env->num_fields; k++) {
-        if (fasm_token_is(t, as->env->fields[k].name)) {
-            return FASM_FAIL(as, FASM_E_DIRECTIVE, "%s has a fixed meaning, use another name",
-                as->env->fields[k].name);
-        }
-    }
-    if (as->env->vars == NULL) {
-        return FASM_FAIL(as, FASM_E_DIRECTIVE, ".out is not possible here");
-    }
-    if (i == FASM_MAX_VARS) {
-        i = find_var(as, (struct fasm_token){ "", 0 });
-    }
-    if (i == FASM_MAX_VARS) {
-        return FASM_FAIL(as, FASM_E_TOO_LARGE, "more than %d shared values", FASM_MAX_VARS);
-    }
-    memcpy(as->vars[i], t.s, t.len);
-    as->vars[i][t.len] = '\0';
-    as->vars_out |= BIT32(i);
-    return true;
-}
-
 bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
 {
     struct fasm_token t = fasm_ident(as);
-    size_t i;
 
     if (t.len <= 4 || memcmp(t.s, "ctx.", 4) != 0) {
         return FASM_FAIL(as, FASM_E_SYNTAX, "only ctx.<field> can be loaded and stored; for hardware use call");
     }
     t.s += 4;
     t.len -= 4;
-    for (i = 0; i < as->env->num_fields; i++) {
+    for (size_t i = 0; i < as->env->num_fields; i++) {
         const struct fasm_field *f = &as->env->fields[i];
 
         if (!fasm_token_is(t, f->name)) {
@@ -429,19 +389,8 @@ bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
         *offset = f->offset;
         return true;
     }
-    i = find_var(as, t);
-    if (store && (i == FASM_MAX_VARS || (as->vars_out & BIT32(i)) == 0)) {
-        return FASM_FAIL(as, FASM_E_NAME, "ctx." FASM_TOKEN_FMT ": to write a shared value, declare it with .out "
-            FASM_TOKEN_FMT, FASM_TOKEN_ARG(t), FASM_TOKEN_ARG(t));
-    }
-    if (i == FASM_MAX_VARS) {
-        return FASM_FAIL(as, FASM_E_NAME, "unknown name 'ctx." FASM_TOKEN_FMT "'", FASM_TOKEN_ARG(t));
-    }
-    if ((as->vars_out & BIT32(i)) == 0) {
-        as->vars_in |= BIT32(i);
-    }
-    *offset = as->env->vars_offset + (int32_t)i * 4;
-    return true;
+    return FASM_FAIL(as, FASM_E_NAME, store ? "unknown name 'ctx." FASM_TOKEN_FMT "'. The result is what is in a0 at ret"
+        : "unknown name 'ctx." FASM_TOKEN_FMT "'", FASM_TOKEN_ARG(t));
 }
 
 /* --- Calls of the firmware: the only way to the hardware --- */
@@ -477,8 +426,8 @@ static bool is_no_output(struct fasm *as, uint8_t r)
 
     for (size_t i = 0; (as->known & BIT32(r)) != 0 && i < env->num_pins; i++) {
         if (as->value[r] == env->pins[i].gpio && !env->pins[i].input) {
-            return FASM_FAIL(as, FASM_E_PIN, "%s is an output, this only measures. To send a pulse: pin_set, "
-                "delay_us, pin_set", env->pins[i].name);
+            return FASM_FAIL(as, FASM_E_PIN, "%s is an output, this only measures. To send a pulse: set_pin, "
+                "wait_us, set_pin", env->pins[i].name);
         }
     }
     return true;
@@ -506,9 +455,7 @@ bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index)
         if ((call->flags & FASM_BUILTIN_MEASURES) != 0 && !is_no_output(as, first_arg)) {
             return false;
         }
-        if ((call->flags & FASM_BUILTIN_NO_RESULT) == 0) {
-            fasm_set_unknown(as, first_arg);
-        }
+        fasm_set_unknown(as, first_arg);
         *index = (uint32_t)i;
         return true;
     }
@@ -551,13 +498,6 @@ static bool directive(struct fasm *as, struct fasm_token t)
         return FASM_FAIL(as, FASM_E_DIRECTIVE, "a function has no period, that is given in a rule: rule create %s "
             "every 1 do call %s",
             as->name, as->name);
-    }
-
-    if (fasm_token_is(t, ".out")) {
-        if (as->num_words > 0 || as->num_labels > 0) {
-            return FASM_FAIL(as, FASM_E_DIRECTIVE, ".out must come before the first instruction");
-        }
-        return declare_output(as, fasm_ident(as));
     }
 
     return FASM_FAIL(as, FASM_E_DIRECTIVE, "unknown directive '" FASM_TOKEN_FMT "'", FASM_TOKEN_ARG(t));
@@ -627,9 +567,6 @@ enum fasm_err fasm_assemble(struct fasm *as, const struct fasm_env *env, const c
     as->env = env;
     as->init = isa_zero_regs;
     as->known = isa_zero_regs;
-    if (env->vars != NULL) {
-        memcpy(as->vars, *env->vars, sizeof(as->vars));
-    }
 
     while (src < src_end) {
         const char *eol = memchr(src, '\n', (size_t)(src_end - src));

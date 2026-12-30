@@ -11,24 +11,28 @@
  *   s5  budget for loops, negative when it is used up
  *   s6  where to go then
  */
-int32_t isa_call(uintptr_t code, void *ctx)
+int32_t isa_call(uintptr_t code, void *ctx, int32_t *result)
 {
-    register int32_t result __asm__("a0");
+    register int32_t a0 __asm__("a0");
+    register int32_t status __asm__("a7");
 
     __asm__ volatile("mv s2, %[ctx]\n"
+                     "mv t0, %[code]\n"
                      "la s3, 1f\n"
                      "la s4, isa_service\n"
                      "li s5, " STRINGIFY(ISA_BUDGET) "\n"
                      "la s6, 2f\n"
-                     "jr %[code]\n"
+                     "li a0, 0\n"
+                     "jr t0\n"
                      "2:\n"
-                     "li a0, " STRINGIFY(ISA_TIMEOUT) "\n"
+                     "li a7, " STRINGIFY(ISA_TIMEOUT) "\n"
                      "1:\n"
-                     : "=r"(result)
+                     : "=r"(a0), "=r"(status)
                      : [code] "r"(code), [ctx] "r"(ctx)
                      : "ra", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "a1", "a2", "a3", "a4", "a5",
-                     "a6", "a7", "s2", "s3", "s4", "s5", "s6", "memory");
-    return result;
+                     "a6", "s2", "s3", "s4", "s5", "s6", "memory");
+    *result = a0;
+    return status;
 }
 
 /* The result, and in the upper half whether the function must end */

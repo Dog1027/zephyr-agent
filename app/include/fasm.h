@@ -14,8 +14,6 @@
 #define FASM_MAX_WORDS   128 /* 512 bytes, one RAM slot */
 #define FASM_MAX_LABELS  32
 #define FASM_MAX_NAME    31
-#define FASM_MAX_VARS    8
-#define FASM_MAX_VAR     15 /* length of the name */
 
 #define FASM_R 0x1U
 #define FASM_W 0x2U
@@ -27,7 +25,9 @@ struct fasm_field {
     uint8_t perm;
 };
 
-/* Built-in function of the firmware: call <name>, with the arguments in the first argument registers */
+/* Built-in function of the firmware: call <name>, with the arguments in the first argument registers. The result
+ * replaces the first one.
+ */
 struct fasm_builtin {
     const char *name;
     const char *help;
@@ -35,8 +35,7 @@ struct fasm_builtin {
     uint8_t flags;
 };
 #define FASM_BUILTIN_USES_PIN  0x1U /* drives the pin in the first argument, a constant */
-#define FASM_BUILTIN_NO_RESULT 0x2U /* changes no register */
-#define FASM_BUILTIN_MEASURES  0x8U /* in a function, the first argument is not an output pin */
+#define FASM_BUILTIN_MEASURES  0x2U /* in a function, the first argument is not an output pin */
 #define FASM_BUILTIN_NOT_IN_SHELL 0x4U /* makes no sense in the shell */
 
 /* Its name can be used as a number: li a0, led */
@@ -48,11 +47,6 @@ struct fasm_pin {
     bool input; /* cannot be switched */
 };
 
-/* Values shared by all functions: they write ctx.<name> after .out <name>, others read it. An
- * empty name is not used.
- */
-typedef char fasm_vars[FASM_MAX_VARS][FASM_MAX_VAR + 1];
-
 /* The name tables are the whitelist: nothing else can be addressed. */
 struct fasm_env {
     const struct fasm_field *fields;
@@ -61,8 +55,6 @@ struct fasm_env {
     size_t num_builtins;
     const struct fasm_pin *pins;
     size_t num_pins;
-    const fasm_vars *vars; /* optional */
-    uint16_t vars_offset; /* in ctx, one field per variable */
 };
 
 enum fasm_err {
@@ -86,9 +78,6 @@ struct fasm {
     /* Valid when fasm_assemble() returns FASM_OK */
     char name[FASM_MAX_NAME + 1];
     uint32_t gpio_used;
-    fasm_vars vars; /* those of the environment and the new ones */
-    uint32_t vars_in; /* read, bits are indexes */
-    uint32_t vars_out; /* written */
     uint32_t code[FASM_MAX_WORDS];
     size_t num_words;
 

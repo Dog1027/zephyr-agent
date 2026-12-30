@@ -5,13 +5,14 @@
 #include "fasm.h"
 
 #define CTX_IN_SIZE 12 /* read-only part of ctx */
-#define CTX_SIZE    44 /* without the shared values */
+#define CTX_SIZE    44
 
 static const struct fasm_field test_fields[] = {
     { "time_ms", 0, FASM_R },
     { "temp", 4, FASM_R },
     { "gpio", 8, FASM_R },
     { "door", 8, FASM_R }, /* for the example in docs/devicetree.md */
+    { "button", 8, FASM_R }, /* for docs/assembly.md */
     { "s0", 12, FASM_R | FASM_W },
     { "s1", 16, FASM_R | FASM_W },
     { "s2", 20, FASM_R | FASM_W },
@@ -23,12 +24,13 @@ static const struct fasm_field test_fields[] = {
 };
 
 static const struct fasm_builtin test_builtins[] = {
-    { "pin_set", "", 2, FASM_BUILTIN_USES_PIN | FASM_BUILTIN_NO_RESULT },
-    { "pin_get", "", 1, 0 },
+    { "set_pin", "", 2, FASM_BUILTIN_USES_PIN },
+    { "read_pin", "", 1, 0 },
     { "four", "", 4, 0 },
-    { "i2c_read", "", 3, 0 },
-    { "delay_us", "", 1, FASM_BUILTIN_NO_RESULT },
-    { "time_us", "", 0, 0 },
+    { "read_i2c", "", 3, 0 },
+    { "measure_pulse_us", "", 3, FASM_BUILTIN_MEASURES },
+    { "wait_us", "", 1, 0 },
+    { "read_time_us", "", 0, 0 },
 };
 
 static const struct fasm_pin test_pins[] = {
@@ -36,9 +38,9 @@ static const struct fasm_pin test_pins[] = {
     { "led", "LED", 8, false, false },
     { "water_pump", "Pump", 5, false, false },
     { "button", "Button", 9, false, true },
+    { "d2", "TRIG", 2, false, false }, /* these for the README */
+    { "d3", "ECHO", 3, false, true },
 };
-
-static const fasm_vars test_vars = { "humidity", "", "light" };
 
 static const struct fasm_env test_env = {
     .fields = test_fields,
@@ -47,8 +49,6 @@ static const struct fasm_env test_env = {
     .num_builtins = sizeof(test_builtins) / sizeof(test_builtins[0]),
     .pins = test_pins,
     .num_pins = sizeof(test_pins) / sizeof(test_pins[0]),
-    .vars = &test_vars,
-    .vars_offset = CTX_SIZE,
 };
 
 #endif

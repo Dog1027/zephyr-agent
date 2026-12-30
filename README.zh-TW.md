@@ -8,7 +8,7 @@
 
 ```
 > 超過 40 度持續 10 秒就開燈，低於 35 度關燈
-  $ rule create hot when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 do pin led off
+  $ rule create hot when temp.die_temp -gt 40 for 10 do pin led on else when temp.die_temp -lt 35 do pin led off
   ok: hot is active, also after a restart
 設定好了，超過 40 度滿 10 秒會開燈，低於 35 度關燈。
 ```
@@ -107,7 +107,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 
 ```
 rule create night when temp.die_temp -gt 40 and button off do pin led on else pin led off
-rule create cool  when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 for 5 do pin led off
+rule create cool  when temp.die_temp -gt 40 for 10 do pin led on else when temp.die_temp -lt 35 for 5 do pin led off
 rule create heat  when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 do pin led blink 200 else pin led off
 rule create door  when button on do pin led on; sleep 30; pin led off
 rule create lamp  when button on do pin led toggle
@@ -119,11 +119,11 @@ rule create lunch at 12:00 once do notify time for lunch
 rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off
 ```
 
-* **條件**以 `-gt -ge -lt -le -eq -ne` 比較輸入，用 `and`、`or` 連接。腳位用 `on` 或 `off`，感測器用數字，例如 `24.5`。`for` 表示條件必須已經持續多久。
+* **條件**以 `-gt -ge -lt -le -eq -ne` 比較輸入，用 `and`、`or` 連接。腳位用 `on` 或 `off`，感測器用數字，例如 `24.5`，載入的函式則用名稱代表它的結果。`for` 表示條件必須已經持續多久。
 * **動作**以 `;` 分隔，有 `pin`、`sleep`、`notify 文字`，以及呼叫函式的 `call`。每次條件成立時執行一次。
 * **`else`** 是條件不成立時的動作。有好幾種情況時，以第一個成立的為準。沒有 `else` 時，進行中的動作會做完；
   條件再次成立則重新開始。
-* **`until`** 是返回時使用的另一個條件。
+* 返回時要用另一個界限，就寫成 `else when`，例如上面的 `cool`。
 * **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
   板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
 * 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但感測器每秒最多讀取一次。
@@ -142,16 +142,16 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 
 背景不會自動讀取：只有規則用到時，以及你送出訊息或指令需要時才讀。感測器連續三次沒有回應時，用到它的規則會關閉腳位並等待。
 
-沒有驅動時，可以用 `i2c` 指令讀寫一次。要在規則中使用它的數值，需要[組語函式](docs/assembly.md#shared-values)（英文）。
+沒有驅動時，可以用 `i2c` 指令讀寫一次。要在規則中使用它的數值，需要[組語函式](docs/assembly.md#values-for-rules)（英文）。
 
 ### 通知
 
-規則中的 `notify`、組語的 `call notify`，以及因錯誤而停用的規則都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
+規則中的 `notify`、組語的 `call notify_user`，以及因錯誤而停用的規則都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
 通知**不會**自動觸發 LLM。
 
 ### 重開機之後
 
-`rule create` 的規則每次開機都會自動生效，連同它需要的東西：呼叫的函式與讀取的輸入。會消失的有：
+`rule create` 的規則每次開機都會自動生效，連同它用到的函式。會消失的有：
 
 * `after` 的規則，因為板子不知道還剩多久
 * `rule test` 的規則。想試試看時，告訴 LLM 這是測試。如果原本就有同名的規則，重開機或 `rule rm` 之後會恢復原本的。
@@ -212,26 +212,36 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 加一個節點。兩者的範例見 [From the devicetree to the LLM](docs/devicetree.md)。
 
 兩種晶片的通道 N 都是 GPIO N。ESP32-C6 可用 GPIO0–6（XIAO 上空著的是 D0–D2，GPIO3 給天線使用），ESP32-C3 可用 GPIO0–4，
-但不能和 I2C 的腳位重複。需要快速取樣時，`function call adc_read` 約 33 µs 取樣一次，單位是 mV。
+但不能和 I2C 的腳位重複。需要快速取樣時，`function call read_analog_mv` 約 33 µs 取樣一次，單位是 mV。
 
 **I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
 
 ## 組語函式
 
-指令不夠用時，LLM 會寫這樣的函式。板子會先顯示內容並詢問，同意後才載入。之後 `function call count` 執行一次，
-`rule create c every 1 do call count` 則重複執行。
+指令不夠用時，LLM 會寫這樣的函式：輸入數字，回傳一個數字。板子會先顯示內容並詢問，同意後才載入。之後 `function call measure_distance_cm`
+執行一次並顯示結果。在規則的條件中，它的名稱就像感測器，規則每秒執行它一次：
+`rule create near when measure_distance_cm -lt 20 do pin led on else pin led off`。
 
 ```asm
-.func   count                   # 按鈕累計 5 次執行時都開著，就開燈
-        lw   t0, ctx.button
-        lw   t1, ctx.s0
-        add  t1, t1, t0
-        sw   t1, ctx.s0         # 下次執行時還在
-        li   t2, 4
-        li   a0, led
-        slt  a1, t2, t1
-        call pin_set
+.func   measure_distance_cm     # 超音波感測器 HC-SR04，TRIG 接 d2，ECHO 接 d3
+        li   a0, d2             # 觸發：10 us 的脈波
+        li   a1, 1
+        call set_pin
+        li   a0, 10
+        call wait_us
+        li   a0, d2
+        li   a1, 0
+        call set_pin
+        li   a0, d3
+        li   a1, 1
+        li   a2, 30000          # 等待回波，最多 30 ms
+        call measure_pulse_us
+        bltz a0, bad
+        li   t0, 58             # 聲音來回 1 公分需要 58 us
+        div  a0, a0, t0         # a0 就是結果
         ret
+bad:
+        fail 1                  # 沒有回波：沒有結果
 ```
 
 板子只接受不會越界的函式：只能用已知的名稱、最多 128 條指令，一次執行約 100 ms 內一定結束，

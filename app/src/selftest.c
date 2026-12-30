@@ -45,7 +45,7 @@ static struct runtime_info info;
     "andi t0, t0, 1\n"                                                                            \
     "li a0, led\n"                                                                                \
     "mv a1, t0\n"                                                                                 \
-    "call pin_set\n"                                                                              \
+    "call set_pin\n"                                                                              \
     "ret\n"
 
 #define COUNTER(name) HEAD(name) "lw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret\n"
@@ -101,7 +101,7 @@ static bool led_is_on(void)
 static void test_once(void)
 {
     static const char src[] = ".func once\nlw t0, ctx.s0\naddi t0, t0, 5\nsw t0, ctx.s0\nli a0, led\n"
-                              "li a1, 1\ncall pin_set\nret\n";
+                              "li a1, 1\ncall set_pin\nret\n";
     static const int32_t args[FN_NUM_STATE] = { 7 };
     enum runtime_err err = runtime_call_function(src, strlen(src), args, &as, &info);
 
@@ -148,43 +148,32 @@ static void test_calls(void)
         n += snprintf(src + n, sizeof(src) - n, "li %s, %d\n", regs[i], 1 << i);
     }
     n += snprintf(src + n, sizeof(src) - n,
-        "li a0, led\ncall pin_get\nsw a0, ctx.s1\nli a0, led\ncall pin_set\nsw a0, ctx.s3\n"
-        "call pin_get\nsw a0, ctx.s2\nli a0, 0\n");
+        "li a0, led\ncall read_pin\nsw a0, ctx.s1\nli a0, led\ncall set_pin\nsw a0, ctx.s3\nli a0, led\n"
+        "call read_pin\nsw a0, ctx.s2\nli a0, 0\n");
     for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
         n += snprintf(src + n, sizeof(src) - n, "add a0, a0, %s\n", regs[i]);
     }
     snprintf(src + n, sizeof(src) - n, "sw a0, ctx.s0\nret\n");
     err = runtime_call_function(src, strlen(src), no_args, &as, &info);
     check("calls keep all registers but a0", err == RUNTIME_OK && info.s[0] == (1 << ARRAY_SIZE(regs)) - 1);
-    check("calls return results", info.s[1] == 0 && info.s[2] == 1 && info.s[3] == LED);
+    check("calls return results", info.s[1] == 0 && info.s[2] == 1 && info.s[3] == 0);
     board_pin_set(LED, false);
 }
 
-static void test_shared_values(void)
+static bool returns(const char *src, int32_t status, int32_t result)
 {
-    static const char reader[] = HEAD("reader") "lw t0, ctx.level\nsw t0, ctx.s0\nli a0, led\nli a1, 1\n"
-                                 "call pin_set\nret\n";
-    static const char writer[] = HEAD("writer") ".out level\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\n"
-                                 "li t1, 3\nblt t0, t1, wait\nsw t0, ctx.level\nwait:\nli t1, 30\n"
-                                 "blt t0, t1, ok\nfail 1\nok:\nret\n";
-    struct runtime_var var;
+    static const int32_t args[FN_NUM_STATE] = { 3, 4 };
 
-    check("a shared value needs a function that writes it", load(reader) == RUNTIME_E_ASM);
-    load(writer);
-    check("reading and writing functions", load(reader) == RUNTIME_OK);
-    k_msleep(150);
-    check("the value arrives", runtime_find_rule("reader", &info) && !info.waiting && info.s[0] >= 3 && led_is_on());
-    k_msleep(400); /* the writer fails and is stopped */
-    check("without a value, the reader waits with its pins off",
-        runtime_find_rule("reader", &info) && info.waiting && info.s[0] < 30 && !led_is_on()
-            && runtime_get_var(0, &var) && !var.valid && var.writer[0] == '\0');
-    load(HEAD("writer2") ".out level\nli t0, 77\nsw t0, ctx.level\nret\n");
-    k_msleep(100);
-    check("another function can take over", runtime_find_rule("reader", &info) && !info.waiting && info.s[0] == 77);
-    runtime_stop_rule("writer");
-    runtime_stop_rule("writer2");
-    runtime_stop_rule("reader");
-    check("unused names are free again", !runtime_get_var(0, &var));
+    return runtime_call_function(src, strlen(src), args, &as, &info) == RUNTIME_OK && info.last_fail == status
+        && info.result == result;
+}
+
+static void test_results(void)
+{
+    check("the result is in a0", returns(HEAD("mul") "lw t0, ctx.s0\nlw t1, ctx.s1\nmul a0, t0, t1\nret\n", 0, 12));
+    check("a negative result", returns(HEAD("negative") "li a0, -1\nret\n", 0, -1));
+    check("without one, it is 0", returns(HEAD("none") "li t0, 7\nret\n", 0, 0));
+    check("fail", returns(HEAD("failing") "li a0, 7\nfail 200\n", 200, 7));
 }
 
 static int32_t run(const char *src)
@@ -220,28 +209,28 @@ static void test_loops(void)
     check("nested loops, and one that is entered in the middle",
         run(HEAD("nest") "li t0, 0\nli t1, 0\nouter:\nli t2, 0\nj test\ninner:\naddi t0, t0, 1\naddi t2, t2, 1\n"
                          "test:\nblt t2, t1, inner\naddi t1, t1, 1\nli t3, 10\nble t1, t3, outer\nsw t0, ctx.s0\nret\n") == 55);
-    us = run(HEAD("delay") "li t0, 100\ncall time_us\nmv t1, a0\nagain:\nli a0, 200\ncall delay_us\naddi t0, t0, -1\n"
-                           "bnez t0, again\ncall time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
-    printk("  100 times delay_us 200: %d us\n", us);
-    check("delay_us and time_us", us >= 20000 && us < 25000);
+    us = run(HEAD("delay") "li t0, 100\ncall read_time_us\nmv t1, a0\nagain:\nli a0, 200\ncall wait_us\naddi t0, t0, -1\n"
+                           "bnez t0, again\ncall read_time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
+    printk("  100 times wait_us 200: %d us\n", us);
+    check("wait_us and read_time_us", us >= 20000 && us < 25000);
     /* s0: average of a delay of 10 us in 0.01 us, s1: the longest one in us */
-    us = run(HEAD("short") "li t0, 1000\nli t2, 0\ncall time_us\nmv t1, a0\nmv t3, a0\nagain:\nli a0, 10\ncall delay_us\n"
-                           "call time_us\nsub t4, a0, t3\nmv t3, a0\nble t4, t2, less\nmv t2, t4\nless:\naddi t0, t0, -1\n"
+    us = run(HEAD("short") "li t0, 1000\nli t2, 0\ncall read_time_us\nmv t1, a0\nmv t3, a0\nagain:\nli a0, 10\ncall wait_us\n"
+                           "call read_time_us\nsub t4, a0, t3\nmv t3, a0\nble t4, t2, less\nmv t2, t4\nless:\naddi t0, t0, -1\n"
                            "bnez t0, again\nsub t1, a0, t1\nli t0, 10\ndiv t1, t1, t0\nsw t1, ctx.s0\nsw t2, ctx.s1\nret\n");
-    printk("  delay_us 10 with time_us: average %d.%02d us, longest %d us\n", us / 100, us % 100, info.s[1]);
-    check("delay_us 10", us >= 1000 && us < 3000);
-    us = run(HEAD("fast") "li t0, 1000\ncall time_us\nmv t1, a0\nli a0, led\nagain:\nli a0, led\nandi a1, t0, 1\n"
-                          "call pin_set\naddi t0, t0, -1\nbnez t0, again\ncall time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
-    printk("  1000 times pin_set: %d us\n", us);
-    check("1000 times pin_set", us > 0 && us < 50000);
+    printk("  wait_us 10 with read_time_us: average %d.%02d us, longest %d us\n", us / 100, us % 100, info.s[1]);
+    check("wait_us 10", us >= 1000 && us < 3000);
+    us = run(HEAD("fast") "li t0, 1000\ncall read_time_us\nmv t1, a0\nli a0, led\nagain:\nli a0, led\nandi a1, t0, 1\n"
+                          "call set_pin\naddi t0, t0, -1\nbnez t0, again\ncall read_time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
+    printk("  1000 times set_pin: %d us\n", us);
+    check("1000 times set_pin", us > 0 && us < 50000);
     board_pin_set(LED, false);
     check("endless loop", is_timeout(HEAD("endless") "again:\nj again\n", 200));
     check("endless loop with divisions", is_timeout(HEAD("divide") "li t0, -7\nli t1, 3\nagain:\ndiv t2, t0, t1\n"
         "div t2, t0, t1\ndiv t2, t0, t1\ndiv t2, t0, t1\nj again\n", 400));
     check("endless loop with loads", is_timeout(HEAD("loads") "again:\nlw t0, ctx.s0\nmul t0, t0, t0\nsw t0, ctx.s0\n"
         "j again\n", 200));
-    check("endless loop with calls", is_timeout(HEAD("wait") "again:\nli a0, 7000\ncall delay_us\nj again\n", 120));
-    check("a long delay", is_timeout(HEAD("long") "again:\nli a0, 0x7FFFFFFF\ncall delay_us\nj again\n", 120));
+    check("endless loop with calls", is_timeout(HEAD("wait") "again:\nli a0, 7000\ncall wait_us\nj again\n", 120));
+    check("a long delay", is_timeout(HEAD("long") "again:\nli a0, 0x7FFFFFFF\ncall wait_us\nj again\n", 120));
     /* It must leave time for others, until it is stopped after 3 failures */
     load(HEAD("busy") "again:\nj again\n");
     k_msleep(50);
@@ -275,11 +264,11 @@ static void test_analog(void)
     check("analog input at GPIO0 (nothing may be connected)", low >= 0 && low < 300 && high > 2500 && high < 3600);
     gpio_pin_configure(DEVICE_DT_GET(DT_NODELABEL(gpio0)), 0, GPIO_DISCONNECTED);
     /* s1: the highest of 1000 samples */
-    us = run(HEAD("samples") "li t0, 1000\nli t2, 0\ncall time_us\nmv t1, a0\nagain:\nli a0, 0\ncall adc_read\n"
-                             "ble a0, t2, less\nmv t2, a0\nless:\naddi t0, t0, -1\nbnez t0, again\ncall time_us\n"
+    us = run(HEAD("samples") "li t0, 1000\nli t2, 0\ncall read_time_us\nmv t1, a0\nagain:\nli a0, 0\ncall read_analog_mv\n"
+                             "ble a0, t2, less\nmv t2, a0\nless:\naddi t0, t0, -1\nbnez t0, again\ncall read_time_us\n"
                              "sub t1, a0, t1\nsw t1, ctx.s0\nsw t2, ctx.s1\nret\n");
-    printk("  1000 times adc_read: %d us\n", us);
-    check("1000 times adc_read", us > 0 && us < 100000);
+    printk("  1000 times read_analog_mv: %d us\n", us);
+    check("1000 times read_analog_mv", us > 0 && us < 100000);
 }
 #else
 static void test_analog(void)
@@ -294,7 +283,7 @@ static void test_reject(void)
     runtime_find_rule("toggle", &info);
     runs = info.runs;
     check("other pins are rejected",
-        rejected(HEAD("other") "li a0, 10\nli a1, 1\ncall pin_set\nret\n", FASM_E_PIN,
+        rejected(HEAD("other") "li a0, 10\nli a1, 1\ncall set_pin\nret\n", FASM_E_PIN,
             5));
     check("a bad new version is rejected",
         rejected(HEAD("toggle") "li t0, 1\nnope t0\n", FASM_E_INSN, 4));
@@ -402,7 +391,7 @@ static void test_fail(void)
     runtime_stop_rule("toggle");
     check("remove switches the pin off", !led_is_on());
     load(COUNTER("counter"));
-    check("load failing function", start(HEAD("bad") "li a0, led\nli a1, 1\ncall pin_set\n"
+    check("load failing function", start(HEAD("bad") "li a0, led\nli a1, 1\ncall set_pin\n"
                                                         "fail 42\n", 20) == RUNTIME_OK);
     k_msleep(15);
     check("failing function switched the LED on", led_is_on());
@@ -472,7 +461,7 @@ void selftest_run(const struct crash_info *crash)
         printk("\n===== Runtime self-test =====\n");
         test_once();
         test_calls();
-        test_shared_values();
+        test_results();
         test_loops();
     test_analog();
         test_run();

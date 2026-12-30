@@ -36,22 +36,6 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
     for (size_t i = NUM_PINS; i < NUM_DEVICES; i++) {
         print_sensor(sh, i);
     }
-    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
-        struct runtime_var var;
-
-        if (!runtime_get_var(i, &var)) {
-            continue;
-        }
-        if (var.valid) {
-            shell_print(sh, "%s: %d (from %s)", var.name, (int)var.value, var.writer);
-        }
-        else if (var.writer[0] != '\0') {
-            shell_print(sh, "%s: no value yet (from %s)", var.name, var.writer);
-        }
-        else {
-            shell_print(sh, "%s: no value, nothing provides it now", var.name);
-        }
-    }
     shell_print(sh, "uptime: %u s", (unsigned int)(k_uptime_get() / 1000));
     clock_format(time, sizeof(time));
     shell_print(sh, "time: %s", time);

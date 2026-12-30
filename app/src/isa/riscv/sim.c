@@ -73,7 +73,8 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
         int32_t jump = 4;
 
         if (w == INSN_RET) {
-            return (int32_t)x[10];
+            sim->result = (int32_t)x[10];
+            return (int32_t)x[17];
         }
         if (w == INSN_TIMEOUT) {
             return ISA_TIMEOUT;

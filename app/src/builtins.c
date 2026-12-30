@@ -18,25 +18,25 @@ bool builtins_time_is_up(void)
 }
 
 /* The assembler has checked the pin */
-static int32_t builtin_pin_set(const int32_t *a)
+static int32_t builtin_set_pin(const int32_t *a)
 {
     board_pin_set((uint8_t)a[0], a[1] != 0);
     return 0;
 }
 
-static int32_t builtin_pin_get(const int32_t *a)
+static int32_t builtin_read_pin(const int32_t *a)
 {
     return board_pin_is_on((uint8_t)a[0]);
 }
 
-static int32_t builtin_notify(const int32_t *a)
+static int32_t builtin_notify_user(const int32_t *a)
 {
     events_add(EVENT_NOTIFY, runtime_running(), a[0]);
     return 0;
 }
 
 /* Not k_busy_wait(), so that the time from here on is exact */
-static int32_t builtin_delay_us(const int32_t *a)
+static int32_t builtin_wait_us(const int32_t *a)
 {
     uint32_t start = k_cycle_get_32();
     uint32_t end = MIN((uint32_t)MAX(a[0], 0), BUILTINS_MAX_MS * USEC_PER_MSEC);
@@ -48,7 +48,7 @@ static int32_t builtin_delay_us(const int32_t *a)
 }
 
 #if AGENT_NUM_ANALOG > 0
-static int32_t builtin_adc_read(const int32_t *a)
+static int32_t builtin_read_analog_mv(const int32_t *a)
 {
     int32_t mv = a[0] >= 0 && a[0] < 32 ? board_sample_analog((uint8_t)a[0]) : -1;
 
@@ -56,7 +56,7 @@ static int32_t builtin_adc_read(const int32_t *a)
 }
 #endif
 
-static int32_t builtin_time_us(const int32_t *a)
+static int32_t builtin_read_time_us(const int32_t *a)
 {
     ARG_UNUSED(a);
     return (int32_t)(k_cyc_to_us_floor64(k_cycle_get_64()) & INT32_MAX);
@@ -115,7 +115,7 @@ static int32_t number(const uint8_t *data, int32_t n)
     return value;
 }
 
-static int32_t builtin_i2c_read(const int32_t *a)
+static int32_t builtin_read_i2c(const int32_t *a)
 {
     uint8_t reg = (uint8_t)a[1], data[3];
 
@@ -126,7 +126,7 @@ static int32_t builtin_i2c_read(const int32_t *a)
     return number(data, a[2]);
 }
 
-static int32_t builtin_i2c_direct_read(const int32_t *a)
+static int32_t builtin_read_i2c_direct(const int32_t *a)
 {
     uint8_t data[32];
 
@@ -137,7 +137,7 @@ static int32_t builtin_i2c_direct_read(const int32_t *a)
     return number(data + a[1], a[2]);
 }
 
-static int32_t builtin_i2c_write(const int32_t *a)
+static int32_t builtin_write_i2c(const int32_t *a)
 {
     uint8_t data[4] = { (uint8_t)a[1] };
 
@@ -163,7 +163,6 @@ int32_t builtins_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_
     int32_t a6, uint32_t index)
 {
     const int32_t a[] = { a0, a1, a2, a3, a4, a5, a6 };
-    int32_t result = implementations[index](a);
 
-    return (builtins[index].flags & FASM_BUILTIN_NO_RESULT) != 0 ? a0 : result;
+    return implementations[index](a);
 }

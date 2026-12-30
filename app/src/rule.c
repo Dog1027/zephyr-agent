@@ -12,6 +12,7 @@
 #include "clock.h"
 #include "devices.h"
 #include "events.h"
+#include "function_list.h"
 #include "names.h"
 #include "runtime.h"
 
@@ -174,6 +175,62 @@ static bool ends_term(const struct parser *ps)
     return false;
 }
 
+bool rule_parse_arg(const char *word, struct rule_arg *arg)
+{
+    const struct fasm_pin *pin = names_find_pin(word);
+    int input = pin == NULL ? runtime_find_input(word) : -1;
+    char *end;
+    long long value = strtoll(word, &end, strncasecmp(word, "0x", 2) == 0 ? 16 : 10);
+
+    arg->is_input = input >= 0;
+    arg->value = input >= 0 ? input : pin != NULL ? pin->gpio : (int32_t)value;
+    return pin != NULL || input >= 0 || (end != word && *end == '\0' && value >= INT32_MIN && value <= UINT32_MAX);
+}
+
+static bool too_many_calls(struct parser *ps)
+{
+    return fail(ps, "more than %d functions in a rule", RULE_MAX_CALLS);
+}
+
+/* The function with this name for conditions, -1 if there is none. All conditions of the rule share it. */
+static int find_value(struct parser *ps)
+{
+    struct rule_calls *calls = ps->calls;
+    size_t len;
+
+    if (function_list_source(ps->word, &len) == NULL) {
+        return -1;
+    }
+    for (size_t i = 0; i < calls->num; i++) {
+        if (calls->call[i].is_value && strcmp(calls->call[i].name, ps->word) == 0) {
+            return (int)i;
+        }
+    }
+    if (calls->num < RULE_MAX_CALLS) {
+        strcpy(calls->call[calls->num].name, ps->word);
+        calls->call[calls->num].is_value = true;
+    }
+    return (int)calls->num++;
+}
+
+static bool no_input(struct parser *ps)
+{
+    char names[256];
+    int device = devices_find(ps->word);
+    size_t n;
+
+    if (device >= 0) { /* a sensor, which needs one of its values after the name */
+        devices_describe((size_t)device, names, sizeof(names));
+        return fail(ps, "'%s' alone is no input, it needs one of its values. %s", ps->word, names);
+    }
+    runtime_input_names(names, sizeof(names));
+    n = strlen(names);
+    for (size_t i = 0; function_list_name(i) != NULL && n < sizeof(names); i++) {
+        n += (size_t)snprintf(names + n, sizeof(names) - n, " %s", function_list_name(i));
+    }
+    return fail(ps, "there is no input '%s', only%s", ps->word, names);
+}
+
 static bool term(struct parser *ps, bool or_before)
 {
     struct rule *rule = ps->rule;
@@ -184,19 +241,17 @@ static bool term(struct parser *ps, bool or_before)
     if (ps->num_terms == RULE_MAX_TERMS) {
         return fail(ps, "more than %d comparisons", RULE_MAX_TERMS);
     }
+    *t = (struct rule_term){ .is_call = input < 0, .or_before = or_before };
     if (input < 0) {
-        char names[256];
-        int device = devices_find(ps->word);
-
-        runtime_input_names(names, sizeof(names));
-        if (device >= 0) { /* a sensor, which needs one of its values after the name */
-            devices_describe((size_t)device, names, sizeof(names));
-            return fail(ps, "'%s' alone is no input, it needs one of its values. %s", ps->word, names);
+        input = find_value(ps);
+        if (input < 0) {
+            return no_input(ps);
         }
-        return fail(ps, "there is no input '%s', only%s", ps->word, names);
+        if (input >= RULE_MAX_CALLS) {
+            return too_many_calls(ps);
+        }
     }
-    *t = (struct rule_term){ .input = (uint16_t)input, .or_before = or_before };
-    rule->vars_in |= runtime_input_vars(input);
+    t->input = (uint16_t)input;
     rule->needs_clock |= strcmp(ps->word, "clock") == 0;
     strcpy(name, ps->word);
     next(ps);
@@ -260,7 +315,7 @@ static bool condition(struct parser *ps, size_t branch)
 /* What separates actions, or comes after them */
 static bool is_end(const struct parser *ps)
 {
-    return ps->word[0] == '\0' || is(ps, ";") || is(ps, "else") || is(ps, "until");
+    return ps->word[0] == '\0' || is(ps, ";") || is(ps, "else");
 }
 
 /* The text as it was written, without quotes around it */
@@ -320,7 +375,6 @@ static bool pin_action(struct parser *ps, struct rule_step *step)
     return true;
 }
 
-/* A loaded function, or a built-in one with numbers. Whether it exists is checked later. */
 /* At the word when, after do. With what is there, the LLM only has to copy it. */
 static bool needs_two_rules(struct parser *ps)
 {
@@ -328,12 +382,13 @@ static bool needs_two_rules(struct parser *ps)
         "and rule create NAME2 %s", ps->start);
 }
 
+/* A loaded function, or one of the firmware. Whether it exists is checked later. */
 static bool call_action(struct parser *ps, struct rule_step *step)
 {
     struct rule_call *call = &ps->calls->call[ps->calls->num];
 
     if (ps->calls->num == RULE_MAX_CALLS) {
-        return fail(ps, "more than %d call", RULE_MAX_CALLS);
+        return too_many_calls(ps);
     }
     if (is_end(ps) || strlen(ps->word) >= sizeof(call->name)) {
         return fail(ps, "call needs the name of a function here, not '%s'", ps->word);
@@ -341,20 +396,14 @@ static bool call_action(struct parser *ps, struct rule_step *step)
     strcpy(call->name, ps->word);
     next(ps);
     while (!is_end(ps) && !is(ps, "&&")) {
-        char *end;
-
-        if (call->num_args == ARRAY_SIZE(call->args)) {
+        if (call->num_args == ARRAY_SIZE(call->arg)) {
             return fail(ps, "too many numbers for call %s", call->name);
         }
-        call->args[call->num_args] = (int32_t)strtoll(ps->word, &end, strncmp(ps->word, "0x", 2) == 0 ? 16 : 10);
-        if (names_find_pin(ps->word) != NULL) {
-            call->args[call->num_args] = names_find_pin(ps->word)->gpio;
-        }
-        else if (is(ps, "when")) {
+        if (is(ps, "when")) {
             return needs_two_rules(ps);
         }
-        else if (end == ps->word || *end != '\0') {
-            return fail(ps, "'%s' is not a number: decimal, or hexadecimal with 0x", ps->word);
+        if (!rule_parse_arg(ps->word, &call->arg[call->num_args])) {
+            return fail(ps, "'%s' is not a number: decimal, hexadecimal with 0x, or a value such as temp.die_temp", ps->word);
         }
         call->num_args++;
         next(ps);
@@ -391,7 +440,7 @@ static bool actions(struct parser *ps, size_t branch)
             }
             if (step->arg < RUNTIME_ROUND_MS) {
                 return fail(ps, "rules are not that fast, sleep needs at least %dms. For shorter signals, write a "
-                    "function with delay_us, see function manual", RUNTIME_ROUND_MS);
+                    "function with wait_us, see function manual", RUNTIME_ROUND_MS);
             }
         }
         else if (accept(ps, "notify")) {
@@ -440,14 +489,6 @@ static bool parse_when(struct parser *ps)
             return false;
         }
         n++;
-        if (n == 1 && accept(ps, "until")) {
-            rule->kind = RULE_UNTIL;
-            if (!condition(ps, 1) || !expect_do(ps) || !actions(ps, 1)) {
-                return false;
-            }
-            n = 2;
-            break;
-        }
         if (!accept(ps, "else")) {
             break;
         }
@@ -573,7 +614,7 @@ bool rule_parse(struct rule *rule, struct rule_calls *calls, const char *text, c
         return fail(&ps, "NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after "
             "SECONDS, not '%s'", ps.word);
     }
-    if (ok && rule->kind != RULE_WHEN && rule->kind != RULE_UNTIL && (is(&ps, "else") || is(&ps, "when"))) {
+    if (ok && rule->kind != RULE_WHEN && (is(&ps, "else") || is(&ps, "when"))) {
         return fail(&ps, "'%s' is only possible in a rule with when: rule create NAME when CONDITION do ACTIONS else "
             "ACTIONS", ps.word);
     }
@@ -688,14 +729,6 @@ static void check(const struct rule *rule, struct rule_state *state, uint32_t no
             state->active = (int8_t)branch;
         }
         break;
-    case RULE_UNTIL:
-        branch = state->active == 0 ? 1 : 0;
-        if (is_due(rule, state, (size_t)branch, now)) {
-            begin(rule, state, (size_t)branch);
-            state->active = (int8_t)branch;
-            state->held = 0;
-        }
-        break;
     case RULE_EVERY:
         if (reached(now, state->next)) {
             begin(rule, state, 0);
@@ -747,7 +780,7 @@ static void run_step(const struct rule *rule, struct rule_state *state, const st
         events_add_text(name, rule->text + step->arg);
         break;
     case RULE_CALL:
-        if (!runtime_run_function((int)step->arg)) {
+        if (!runtime_run_function(step->arg)) {
             state->step = state->end; /* the rest needs it */
         }
         break;
@@ -774,7 +807,10 @@ bool rule_read(const struct rule *rule, struct rule_state *state)
         num += rule->branch[i].num_terms;
     }
     for (size_t i = 0; i < num; i++) {
-        if (!runtime_input_value(rule->term[i].input, &state->value[i])) {
+        const struct rule_term *t = &rule->term[i];
+
+        if (!(t->is_call ? runtime_function_value(t->input, &state->value[i])
+                         : runtime_input_value(t->input, &state->value[i]))) {
             return false;
         }
     }

@@ -33,21 +33,21 @@ bool fsim_call(struct fsim *sim, const struct fasm_env *env, uint32_t index, con
     if (index >= env->num_builtins) {
         return false;
     }
-    if (strcmp(env->builtins[index].name, "pin_set") == 0) {
+    if (strcmp(env->builtins[index].name, "set_pin") == 0) {
         uint32_t before = sim->pins_on;
 
         sim->pins_on = args[1] != 0 ? before | bit : before & ~bit;
         sim->pin_changes += sim->pins_on != before;
     }
-    else if (strcmp(env->builtins[index].name, "pin_get") == 0) {
+    else if (strcmp(env->builtins[index].name, "read_pin") == 0) {
         value = (sim->pins_on & bit) != 0;
     }
-    else if (strcmp(env->builtins[index].name, "delay_us") == 0) {
+    else if (strcmp(env->builtins[index].name, "wait_us") == 0) {
         sim->time_us += args[0];
     }
-    else if (strcmp(env->builtins[index].name, "time_us") == 0) {
+    else if (strcmp(env->builtins[index].name, "read_time_us") == 0) {
         value = sim->time_us;
     }
-    *result = (env->builtins[index].flags & FASM_BUILTIN_NO_RESULT) != 0 ? args[0] : value;
+    *result = value;
     return true;
 }

@@ -20,7 +20,8 @@
 extern const uint32_t isa_zero_regs;
 
 /* Reads the operands of instruction t, checks them and emits the code. A function
- * returns 0 or the number of "fail". It is called with isa_call().
+ * has a result, the first argument register at ret, and a status: 0, the number of "fail" or
+ * ISA_TIMEOUT. It is called with isa_call().
  */
 bool isa_instruction(struct fasm *as, struct fasm_token t);
 
@@ -38,8 +39,8 @@ uint32_t isa_cost(uint32_t word);
 
 /* --- Simulator: sim.c, only for tests --- */
 
-/* Calls the function once, with ctx at address 0. Returns its result, or -1 if the code
- * does something the assembler should have refused.
+/* Calls the function once, with ctx at address 0. Returns its status, or -1 if the code
+ * does something the assembler should have refused. The result is in sim.
  */
 int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_t *code,
     size_t num_words);
@@ -51,18 +52,19 @@ extern const char isa_manual[];
 /* For the LLM: "Example ...:" and a function */
 extern const char isa_example[];
 
-/* Writes a function that calls one of builtins.h with numbers, and fails if it returns -1 */
-void isa_write_call(char *buf, size_t cap, const char *name, const char *function,
-    const int32_t *args, size_t num_args);
+/* Writes a function with the same name that passes its arguments to one of builtins.h, and fails if that
+ * returns -1
+ */
+void isa_write_call(char *buf, size_t cap, const char *name, size_t num_args);
 
 /* --- CPU: cpu.c, not in the host tests --- */
 
 struct arch_esf;
 
-/* Calls an assembled function. While it runs, it can use builtins_dispatch() of builtins.h. When
- * builtins_time_is_up(), it ends at the next jump back.
+/* Calls an assembled function and returns its status. The result is 0 if it sets none. While it runs, it can
+ * use builtins_dispatch() of builtins.h. When builtins_time_is_up(), it ends at the next jump back.
  */
-int32_t isa_call(uintptr_t code, void *ctx);
+int32_t isa_call(uintptr_t code, void *ctx, int32_t *result);
 
 /* Makes code that was just written visible to instruction fetches */
 void isa_sync_code(void);

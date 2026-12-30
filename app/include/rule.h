@@ -2,7 +2,8 @@
  *
  *   when temp.die_temp -gt 40 and button on for 10 do pin led on; sleep 5; pin led off
  *   when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 do pin led blink 200 else pin led off
- *   when temp.die_temp -gt 40 do pin led on until temp.die_temp -lt 35 for 5 do pin led off
+ *   when temp.die_temp -gt 40 do pin led on else when temp.die_temp -lt 35 for 5 do pin led off
+ *   when measure_distance_cm -lt 20 do pin led on else pin led off
  *   every 10 do pin led on; sleep 2; pin led off
  *   at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
  *   after 10m do pin led off
@@ -25,9 +26,9 @@
 #define RULE_MAX_CALLS    2
 #define RULE_MAX_TIMES    4
 
-/* input: see runtime_find_input() */
 struct rule_term {
-    uint16_t input;
+    bool is_call; /* the result of a function */
+    uint16_t input; /* see runtime_find_input(), or index in struct rule_calls */
     uint8_t op;
     bool or_before; /* "and" binds more tightly */
     int64_t value; /* in thousandths */
@@ -39,13 +40,13 @@ struct rule_step {
     uint8_t action; /* enum rule_action */
     uint8_t gpio;
     bool on;
-    uint32_t arg; /* ms, where the text starts, or index of the function */
+    uint32_t arg; /* ms, where the text starts, or index in struct rule_calls */
 };
 
 struct rule {
-    enum rule_kind { RULE_WHEN, RULE_UNTIL, RULE_EVERY, RULE_AT, RULE_AFTER } kind;
+    enum rule_kind { RULE_WHEN, RULE_EVERY, RULE_AT, RULE_AFTER } kind;
     /* For when: the first one that is true counts. The last one has no terms if there is an else.
-     * For until: both in turn. For the others: one without terms.
+     * For the others: one without terms.
      */
     struct {
         uint8_t first_term, num_terms;
@@ -63,7 +64,6 @@ struct rule {
     bool once; /* at: ends after the first time */
     bool needs_clock;
     uint32_t gpio_used; /* bits are GPIO numbers */
-    uint32_t vars_in; /* shared values, bits are indexes */
 };
 
 struct rule_state {
@@ -84,15 +84,24 @@ struct rule_state {
     uint32_t blink_ms, blink_next;
 };
 
-/* What the call actions want, in the order of their arg */
+/* The functions that a rule uses: each call action has its own, conditions share those with the same name */
 struct rule_calls {
     struct rule_call {
         char name[FASM_MAX_NAME + 1];
-        int32_t args[7];
+        bool is_value; /* for conditions */
+        struct rule_arg {
+            bool is_input;
+            int32_t value; /* or see runtime_find_input() */
+        } arg[7];
         uint8_t num_args;
     } call[RULE_MAX_CALLS];
     size_t num;
 };
+
+/* A number, decimal or hexadecimal with 0x, the name of a pin for its GPIO, or an input such as temp.die_temp.
+ * False if it is something else.
+ */
+bool rule_parse_arg(const char *word, struct rule_arg *arg);
 
 /* Returns false and a message for the LLM if it is wrong */
 bool rule_parse(struct rule *rule, struct rule_calls *calls, const char *text, char *error, size_t cap);

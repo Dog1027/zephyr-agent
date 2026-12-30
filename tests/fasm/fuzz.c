@@ -58,9 +58,9 @@ static void execute(void)
 {
     uint32_t x[32], written = (1U << 0) | (31U << 18), pc = 0, w = 0, steps = 0;
     uint32_t budget = rnd() % 1000;
-    uint32_t ctx[CTX_SIZE / 4 + FASM_MAX_VARS];
+    uint32_t ctx[CTX_SIZE / 4];
 
-    for (size_t i = 0; i < CTX_SIZE / 4 + FASM_MAX_VARS; i++) {
+    for (size_t i = 0; i < CTX_SIZE / 4; i++) {
         ctx[i] = rnd() % 4 ? rnd() % 128 : rnd();
     }
     for (int i = 0; i < 32; i++) {
@@ -83,7 +83,7 @@ static void execute(void)
         next = pc + 1;
 
         if (w == 0x00098067U) { /* jr s3 */
-            CHECK(((written >> 10) & 1) && x[10] <= 255);
+            CHECK(((written >> 17) & 1) && x[17] <= 255);
             return;
         }
         if (w == 0x000B0067U) { /* jr s6: only when the budget is used up */
@@ -102,10 +102,8 @@ static void execute(void)
                 CHECK(x[10] == 5 || x[10] == 8 || x[10] == 10); /* an output */
                 CHECK((as.gpio_used >> x[10]) & 1);
             }
-            if ((call->flags & FASM_BUILTIN_NO_RESULT) == 0) {
-                x[10] = rnd();
-                written |= 1U << 10;
-            }
+            x[10] = rnd();
+            written |= 1U << 10;
             pc = next;
             continue;
         }
@@ -154,11 +152,6 @@ static void execute(void)
             CHECK(f3 == 2);
             CHECK(addr - CTX_BASE < sizeof(ctx) && addr % 4 == 0);
             CHECK(!store || addr - CTX_BASE >= CTX_IN_SIZE);
-            if (addr - CTX_BASE >= CTX_SIZE) {
-                uint32_t bit = 1U << ((addr - CTX_BASE - CTX_SIZE) / 4);
-
-                CHECK(((store ? 0 : as.vars_in) | as.vars_out) & bit);
-            }
             if (store) {
                 ctx[(addr - CTX_BASE) / 4] = x[rs2];
             }
@@ -219,8 +212,8 @@ static const char *const pieces[] = { "add ", "sub ", "and ", "sltu ", "div ", "
     "fail ", "a0", "a1", "a2", "a7", "t0", "t1", "t2", "t5", "t6", "zero", "sp", ", ", ", ", ",",
     "\n", "\n", "\n", "l1", "l2", "l3", "l1:", "l2:\n", "l3:\n", ":", "0", "1", "5", "0x400",
     "0x20", "-2048", "2047", "4096", "0xFFFFFFFF", "99999999999", "ctx.temp", "ctx.s0", "ctx.s7",
-    "ctx.", "call ", "pin_set", "pin_get", "four", "led", "fan", "button", "water_pump", ".func ",
-    ".out ", "humidity", "light", "new", "ctx.humidity", "ctx.light", "ctx.new", " -> ", "=", "#", "\"", "(a0)", "\t", "\r\n", "\xff", "-" };
+    "ctx.", "call ", "set_pin", "read_pin", "four", "led", "fan", "button", "water_pump", ".func ",
+    " -> ", "=", "#", "\"", "(a0)", "\t", "\r\n", "\xff", "-" };
 
 #define PICK(a) a[rnd() % (sizeof(a) / sizeof(a[0]))]
 
@@ -239,15 +232,14 @@ static size_t generate(char *buf, size_t cap)
     static const char *const br[] = { "beq", "bne", "blt", "bge", "bltu", "bgeu", "bgt", "ble",
         "bgtu", "bleu" };
     static const char *const bz[] = { "beqz", "bnez", "bltz", "bgez", "bgtz", "blez" };
-    static const char *const ld[] = { "ctx.temp", "ctx.s0", "ctx.s7", "ctx.light" };
+    static const char *const ld[] = { "ctx.temp", "ctx.s0", "ctx.s7", "ctx.gpio" };
     static const char *const st[] = { "ctx.s0", "ctx.s3", "ctx.s7" };
-    bool out = rnd() % 2;
     static const char *const pin[] = { "led", "led", "fan", "8", "water_pump" };
     size_t n = 0;
     int next_label = 0, lines = (int)(rnd() % 40);
 
 #define P(...) n += (size_t)snprintf(buf + n, cap - n, __VA_ARGS__)
-    P(".func f\n%s", out ? ".out new\n" : "");
+    P(".func f\n");
     for (int i = 0; i < 6; i++) {
         if (rnd() % 8) {
             P("li %s, %d\n", r[i], (int)(rnd() % 3 ? rnd() % 100 : rnd()));
@@ -258,7 +250,7 @@ static size_t generate(char *buf, size_t cap)
         case 0: case 1: P("%s %s, %s, %s\n", PICK(rr), PICK(r), PICK(r), PICK(r)); break;
         case 2: P("%s %s, %s, %d\n", PICK(ri), PICK(r), PICK(r), (int)(rnd() % 4096) - 2048); break;
         case 3: P("lw %s, %s\n", PICK(r), PICK(ld)); break;
-        case 4: P("sw %s, %s\n", PICK(r), out && rnd() % 2 ? "ctx.new" : PICK(st)); break;
+        case 4: P("sw %s, %s\n", PICK(r), PICK(st)); break;
         case 5:
             if (rnd() % 4 == 0) {
                 P("%s %s, l%d\n", PICK(bz), PICK(r), pick_label(next_label));
@@ -271,9 +263,9 @@ static size_t generate(char *buf, size_t cap)
         case 7: P("l%d:\n", next_label++); break;
         case 8:
             switch (rnd() % 4) {
-            case 0: P("call pin_get\n"); break;
+            case 0: P("call read_pin\n"); break;
             case 1: P("li a3, 1\ncall four\n"); break;
-            default: P("li a0, %s\ncall pin_set\n", PICK(pin)); break;
+            default: P("li a0, %s\ncall set_pin\n", PICK(pin)); break;
             }
             break;
         default:

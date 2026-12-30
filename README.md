@@ -10,7 +10,7 @@ serial terminal and an LLM server.
 
 ```
 > turn on the LED when it is above 40 degrees for 10 seconds, and off below 35
-  $ rule create hot when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 do pin led off
+  $ rule create hot when temp.die_temp -gt 40 for 10 do pin led on else when temp.die_temp -lt 35 do pin led off
   ok: hot is active, also after a restart
 Done. The LED turns on after 10 seconds above 40 °C, and off below 35 °C.
 ```
@@ -118,7 +118,7 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 
 ```
 rule create night when temp.die_temp -gt 40 and button off do pin led on else pin led off
-rule create cool  when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 for 5 do pin led off
+rule create cool  when temp.die_temp -gt 40 for 10 do pin led on else when temp.die_temp -lt 35 for 5 do pin led off
 rule create heat  when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 do pin led blink 200 else pin led off
 rule create door  when button on do pin led on; sleep 30; pin led off
 rule create lamp  when button on do pin led toggle
@@ -131,13 +131,13 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 ```
 
 * **Conditions** compare inputs with `-gt -ge -lt -le -eq -ne`, joined by `and` and `or`. Pins are `on` or `off`, and
-  sensors are numbers such as `24.5`.
+  sensors are numbers such as `24.5`. The name of a loaded function stands for its result.
   `for` says how long the condition must have been true.
 * **Actions**, separated by `;`, are `pin`, `sleep`, `notify TEXT` and `call` with a function. They run once
   each time the condition gets true.
 * **`else`** has the actions for when it is not true. With several cases, the first true one counts. Without `else`,
   running actions are finished, and start again if the condition gets true again.
-* **`until`** has another condition for the way back.
+* For another limit on the way back, use `else when`, as in `cool` above.
 * **`at`** runs every day, on the given days, or `once`. `clock` is the time of the day in conditions. Both wait until the
   time is known: the board gets it over Wi-Fi (`pool.ntp.org`), and you set the time zone once with `/timezone +8`. There
   is no daylight saving time. Times that pass while the board is off are skipped.
@@ -160,17 +160,16 @@ Nothing is read in the background: only while a rule uses a sensor, and when you
 values. If a sensor does not answer three times in a row, rules that use it wait with their pins off.
 
 Without a driver, the `i2c` commands read and write such a device once. For a value in rules, it needs an
-[assembly function](docs/assembly.md#shared-values).
+[assembly function](docs/assembly.md#values-for-rules).
 
 ### Notifications
 
-`notify` in a rule, `call notify` in assembly, and rules that were stopped after errors report by themselves. The
+`notify` in a rule, `call notify_user` in assembly, and rules that were stopped after errors report by themselves. The
 user sees it at once, or after the current answer of the LLM; the LLM sees it with the next message. Notifications do **not** start the LLM.
 
 ### After a restart
 
-Rules of `rule create` start again at every boot, with everything that they need: their functions, and the rules that
-provide values for them. Gone are:
+Rules of `rule create` start again at every boot, with the functions that they use. Gone are:
 
 * rules with `after`, because the board does not know how much time is left
 * rules of `rule test`. To try something, tell the LLM that it is a test. If a rule with the same name was there before,
@@ -235,27 +234,38 @@ flash and USB.
 driver only need a node in `agent`. See [From the devicetree to the LLM](docs/devicetree.md) for examples of both.
 
 On both chips, channel N is GPIO N. Possible are GPIO0–6 on the ESP32-C6 (D0–D2 are free on the XIAO, GPIO3 is for its antenna) and GPIO0–4 on the
-ESP32-C3, except the I2C pins. For fast signals, `function call adc_read` takes a sample in mV in about 33 µs.
+ESP32-C3, except the I2C pins. For fast signals, `function call read_analog_mv` takes a sample in mV in about 33 µs.
 
 **I2C**: 100 kHz, 3.3 V, on the pins in the table above. The bus is chosen in the same file. The internal pull-ups are only enough
 for short wires.
 
 ## Assembly functions
 
-If the commands are not enough, the LLM writes a function like this one. The board shows it to you and asks
-before it loads it. `function call count` then runs it once, and `rule create c every 1 do call count` again and again.
+If the commands are not enough, the LLM writes a function like this one: numbers go in, one number comes out. The board
+shows it to you and asks before it loads it. `function call measure_distance_cm` then runs it once and shows the result. In the
+condition of a rule, its name is like a sensor, and the rule runs it once per second:
+`rule create near when measure_distance_cm -lt 20 do pin led on else pin led off`.
 
 ```asm
-.func   count                   # LED on after the button was on in 5 runs
-        lw   t0, ctx.button
-        lw   t1, ctx.s0
-        add  t1, t1, t0
-        sw   t1, ctx.s0         # kept from run to run
-        li   t2, 4
-        li   a0, led
-        slt  a1, t2, t1
-        call pin_set
+.func   measure_distance_cm     # ultrasonic sensor HC-SR04, TRIG at d2, ECHO at d3
+        li   a0, d2             # trigger: a pulse of 10 us
+        li   a1, 1
+        call set_pin
+        li   a0, 10
+        call wait_us
+        li   a0, d2
+        li   a1, 0
+        call set_pin
+        li   a0, d3
+        li   a1, 1
+        li   a2, 30000          # wait for the echo, 30 ms at most
+        call measure_pulse_us
+        bltz a0, bad
+        li   t0, 58             # sound needs 58 us per cm, there and back
+        div  a0, a0, t0         # a0 is the result
         ret
+bad:
+        fail 1                  # no echo: no result
 ```
 
 The board only accepts functions that stay within their limits: known names only, at most 128 instructions and

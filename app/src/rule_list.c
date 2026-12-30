@@ -67,13 +67,18 @@ const char *rule_list_name(size_t i)
     return item->name[0] == '\0' || (item->saved && find(item->name, false) != NULL) ? NULL : item->name;
 }
 
-bool rule_list_has_call(const char *command, const char *function)
+bool rule_list_uses(const char *command, const char *function)
 {
-    const char *s = strstr(command, " do ");
+    static const char separators[] = " ;,&|\t\"'()[]{}"; /* as in rule.c */
+    const char *s = command;
     size_t len = strlen(function);
 
-    for (; s != NULL && (s = strstr(s, function)) != NULL; s += len) {
-        if (strchr(" ;", s[-1]) != NULL && (s[len] == '\0' || strchr(" ;", s[len]) != NULL)) {
+    for (int i = 0; i < 3; i++) { /* rule create NAME */
+        s += strcspn(s, " ");
+        s += strspn(s, " ");
+    }
+    for (; (s = strstr(s, function)) != NULL; s += len) {
+        if (strchr(separators, s[-1]) != NULL && strchr(separators, s[len]) != NULL) { /* also finds the end */
             return true;
         }
     }

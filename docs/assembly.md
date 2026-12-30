@@ -2,16 +2,18 @@
 
 [Back to the README](../README.md)
 
-The LLM writes a function in assembly if no other command can do the job. The board checks and assembles it. The LLM reads the complete manual with `function manual`; you can do so with `! function manual`.
+The LLM writes a function in assembly if no other command can do the job, for example to get a value from a device without
+a driver. **Numbers go in, one number comes out.** The board checks and assembles it. The LLM reads the complete manual with `function manual`; you can do so with `! function manual`.
 
 ## Commands
 
 | Command | Effect |
 | --- | --- |
 | `function load <<EOF` … `EOF` | Checks the function, asks the user and keeps its source. Nothing runs yet |
-| `function call NAME [NUMBER...]` | Runs it once. The numbers are in `ctx.s0`, `ctx.s1`, … at first, and what is there at the end is returned |
-| `rule create RULE every 1 do call NAME` | Runs it again and again, or on any condition. A new version is used when the rule is made again |
-| `function save NAME`, `function rm NAME` | Keeps it over a restart, deletes it. Rules keep the functions that they call by themselves |
+| `function call NAME [NUMBER...]` | Runs it once and shows the result. The numbers are in `ctx.s0`, `ctx.s1`, … at first. A sensor value such as `temp.die_temp` is rounded |
+| `rule create RULE when NAME -lt 20 do …` | Its result is a value in the condition, like that of a sensor: the rule runs it once per second |
+| `rule create RULE every 1 do call NAME` | Runs it again and again, or as an action on any condition; numbers may follow. A new version is used when the rule is made again |
+| `function save NAME`, `function rm NAME` | Keeps it over a restart, deletes it. Rules keep the functions that they use by themselves |
 
 ## Format
 
@@ -22,106 +24,106 @@ The LLM writes a function in assembly if no other command can do the job. The bo
         beqz t0, stop
         li   a0, fan            # pin names are numbers
         li   a1, 1
-        call pin_set
+        call set_pin
         ret
 stop:
         li   a0, fan
         li   a1, 0
-        call pin_set
+        call set_pin
         ret
 ```
 
 * **Instructions**: a subset of RV32IM, plus `call`, and `fail N` to report an error. No stack or
   subroutines.
+* **Name**: a verb and what it gives, such as `measure_distance_cm` or `send_pulses`. This is only a habit, not checked.
+* **Result**: what is in `a0` at `ret`, a 32-bit integer, and 0 if nothing was put there. `fail N` ends the function without one.
 * **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
 * **Memory**: only by name. `ctx.time_ms` and all pins (`ctx.button` is 0 or 1,
-  as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` keep
-  their values from run to run in a rule. All are 32-bit integers. Sensors with a driver are only for conditions and
+  as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` have the
+  numbers after the name at first, and keep their values from run to run in a rule. All are 32-bit integers. Sensors with a driver are only for conditions and
   commands, not for functions.
-* **Shared values**: after `.out humidity`, a function in a rule can write `ctx.humidity`, and all other functions and
-  conditions can read it, see below.
 * **Hardware**: only through firmware functions. `function call NAME NUMBER...` in the shell calls the same ones, except
-  `pin_set` and `notify`.
+  `set_pin`, `wait_us` and `notify_user`. All return a number, 0 if there is nothing to say.
 
 | Function | Arguments | Result |
 | --- | --- | --- |
-| `pin_set` | pin, 1 on or 0 off | |
-| `pin_get` | pin | 1 on, 0 off |
-| `notify` | number | |
-| `i2c_read` | device, register, 1–3 bytes | value, first byte highest; -1 on error |
-| `i2c_write` | device, register, value, 0–3 bytes | 0; -1 on error |
-| `i2c_direct_read` | device, bytes to skip, 1–3 bytes | as `i2c_read`, without sending a register |
-| `delay_us` | microseconds | |
+| `set_pin` | pin, 1 on or 0 off | 0 |
+| `read_pin` | pin | 1 on, 0 off |
+| `notify_user` | number | 0 |
+| `read_i2c` | device, register, 1–3 bytes | value, first byte highest; -1 on error |
+| `write_i2c` | device, register, value, 0–3 bytes | 0; -1 on error |
+| `read_i2c_direct` | device, bytes to skip, 1–3 bytes | as `read_i2c`, without sending a register |
+| `wait_us` | microseconds | 0 |
 | `measure_pulse_us` | input pin, 1 or 0, longest wait in µs | how long the next pulse is on (1) or off (0) in µs; -1 if there is none |
-| `adc_read` | GPIO number of an analog input | its voltage right now in mV, -1 if there is no such input |
-| `time_us` | | time in microseconds, for differences |
+| `read_analog_mv` | GPIO number of an analog input | its voltage right now in mV, -1 if there is no such input |
+| `read_time_us` | | time in microseconds, for differences |
 
 For 16-bit commands, use the high byte as the register and the low byte as the value: `0x2400` is
-`i2c_write` with 0x24, 0x00 and 1 byte.
+`write_i2c` with 0x24, 0x00 and 1 byte.
 
 ### Loops and fast signals
 
 ```asm
-.func   pulses                  # 20 pulses of 500 us
-        li   t0, 20
+.func   send_pulses             # function call send_pulses 20: 20 pulses of 500 us
+        lw   t0, ctx.s0
 again:
         li   a0, led
         li   a1, 1
-        call pin_set
+        call set_pin
         li   a0, 500
-        call delay_us
+        call wait_us
         li   a0, led
         li   a1, 0
-        call pin_set
+        call set_pin
         li   a0, 500
-        call delay_us
+        call wait_us
         addi t0, t0, -1
-        bnez t0, again
+        bgtz t0, again
         ret
 ```
 
 * One run may take about **100 ms**, then it is stopped with an error. So an endless loop does no harm. The assembler
   adds three instructions in front of every jump back for this.
 * While a function runs, no other thread does, but interrupts still come. Everything else waits, so keep it short.
-* Measured on the ESP32-C6: a call of `pin_set` takes about 2 µs. While Wi-Fi was connected, 12,000 times
-  `delay_us` with 500 µs and a `pin_set` took 508 to 527 µs each.
-* The pin of `pin_set` must be set after the label, because it must be known in every round.
+* Measured on the ESP32-C6: a call of `set_pin` takes about 2 µs. While Wi-Fi was connected, 12,000 times
+  `wait_us` with 500 µs and a `set_pin` took 508 to 527 µs each.
+* The pin of `set_pin` must be set after the label, because it must be known in every round.
 
-### Shared values
+### Values for rules
 
 ```asm
-.func   sensor                  # rule create read every 1 do call sensor
-.out    humidity                # this function provides ctx.humidity
+.func   read_humidity           # rule create dry when read_humidity -lt 40 do pin led on else pin led off
         li   a0, 0x50
         li   a1, 0x20
         li   a2, 2
-        call i2c_read
+        call read_i2c
         bltz a0, bad
         li   t0, 100
         mul  a0, a0, t0         # 0 to 65535 is 0 to 100 %
         srli a0, a0, 16
-        sw   a0, ctx.humidity
         ret
 bad:
-        fail 1                  # the value stays as it was
+        fail 1                  # no value
 ```
 
-* There are at most 8, with names of up to 15 characters.
-* Rules that read a value only run while it has one. Otherwise they wait with their pins off: before it was first
-  written, and after the rule that provides it was stopped.
+* The rule runs the function once per second in its own thread, also if several of its conditions use it. Another rule
+  with the same function runs it on its own.
+* It is like a sensor that does not answer: after 3 failures in a row there is no value, and the rule waits with its pins
+  off. It goes on when there is one again.
+* In conditions, functions get no numbers. One rule can use 2 functions, those of `call` included.
 
 ## What is checked
 
 The board rejects a function with the line, the reason and a hint, and the LLM corrects it:
 
 ```
-error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not set
+error: line 7 "call set_pin": UNINIT: set_pin needs 2 arguments, number 2 is not set
 ```
 
 * Only known names, instructions and registers, with values in range
 * The end is `ret`, `fail` or `j`, and loops are limited, so every run ends
 * Registers are written before they are read, and all arguments of a call are set
-* The pin for `pin_set` is a constant, set with `li` shortly before
+* The pin for `set_pin` is a constant, set with `li` shortly before
 * At most 128 instructions
 
 This guarantees that a function stays within its limits, **not that its logic is right**. The user sees the
@@ -129,9 +131,9 @@ function before agreeing to it. Protect dangerous hardware with hardware.
 
 ## Running
 
-* Every rule has its own thread, which also runs the functions that it calls. While a function runs, no other rule does.
-* A rule whose function fails 3 times in a row is stopped and its pins are switched off. The others go on.
+* Every rule has its own thread, which also runs the functions that it uses. While a function runs, no other rule does.
+* A rule whose `call` fails 3 times in a row is stopped and its pins are switched off. The others go on.
 * After a crash or a hang (watchdog, about 1 s) the board restarts and says which function it was. Saved rules
   are not started then.
-* Up to 8 functions can be loaded, and up to 8 called in rules, with 2 KB each and 6 KB together, without comments. Only the source is stored, and
+* Up to 8 functions can be loaded, and up to 8 used in rules, with 2 KB each and 6 KB together, without comments. Only the source is stored, and
   it is checked and assembled again every time. The machine code is never stored.

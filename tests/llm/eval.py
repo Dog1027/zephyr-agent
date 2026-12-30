@@ -338,7 +338,7 @@ SETUP = {
     "dark": ["/sim analog0.voltage 0.5"], "soil": ["/sim analog0.voltage 2.5"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
     "air": ["/sim co2.co2 900"],
-    "savelater": ["! rule test warm when temp.die_temp -gt 45 do pin led on until temp.die_temp -lt 42 do pin led off", "! rule create hot when temp.die_temp -gt 90 do notify hot"],
+    "savelater": ["! rule test warm when temp.die_temp -gt 45 do pin led on else when temp.die_temp -lt 42 do pin led off", "! rule create hot when temp.die_temp -gt 90 do notify hot"],
     "noremember": [CALIBRATION],
     "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read i2c0 50 40 2, "
                "high byte first, unit 0.1 degrees"],

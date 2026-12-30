@@ -73,7 +73,6 @@ const struct fasm_env names_env = {
     .num_builtins = NUM_BUILTINS,
     .pins = pins,
     .num_pins = ARRAY_SIZE(pins),
-    .vars_offset = offsetof(struct fn_ctx, var),
 };
 
 const struct fasm_pin *names_find_pin(const char *name)

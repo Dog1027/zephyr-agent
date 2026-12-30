@@ -7,7 +7,7 @@ enum {
     REG_ZERO = 0,
     REG_RA = 1,
     REG_A0 = 10,
-    REG_A7 = 17, /* reserved: index of the called function */
+    REG_A7 = 17, /* reserved: index of the called function, and the status at the end */
     /* Set by isa_call() */
     REG_S2 = 18, /* ctx */
     REG_S3 = 19, /* return address */
@@ -124,7 +124,7 @@ static bool reg(struct fasm *as, uint8_t *out)
         return FASM_FAIL(as, FASM_E_REG, FASM_TOKEN_FMT " is reserved, use only a0-a6 or t0-t6", FASM_TOKEN_ARG(t));
     }
     if (t.len == 0) {
-        return FASM_FAIL(as, FASM_E_SYNTAX, "expected a register");
+        return FASM_FAIL(as, FASM_E_SYNTAX, "expected a register here. Put a number into one with li before");
     }
     return FASM_FAIL(as, FASM_E_REG, "'" FASM_TOKEN_FMT "' does not exist here, use only a0-a6 or "
         "t0-t6", FASM_TOKEN_ARG(t));
@@ -360,7 +360,7 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
         if (in->fmt == FMT_FAIL && !fasm_imm(as, 1, 255, &value)) {
             return false;
         }
-        if (!fasm_emit(as, enc_i(INSN_ADDI, REG_A0, REG_ZERO, value))
+        if (!fasm_emit(as, enc_i(INSN_ADDI, REG_A7, REG_ZERO, value))
             || !fasm_emit(as, enc_i(INSN_JALR, REG_ZERO, REG_S3, 0))) {
             return false;
         }

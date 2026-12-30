@@ -6,7 +6,7 @@
  * Prints one line per function:
  *   OK <name> <gpio_used> <word> <word> ...|<step>|<step> ...
  *      step: <0 or number of fail> <led> <fan> <s0> <s1>, afterwards; with "count" also the
- *      number of pin changes and the microseconds of delay_us since the start
+ *      number of pin changes and the microseconds of wait_us since the start, with "result" that of the last call
  *   ERR <line> <code> <message>
  */
 #include <stdio.h>
@@ -27,11 +27,6 @@ static uint32_t *field(const char *name)
             return &sim.ctx[test_env.fields[i].offset / 4];
         }
     }
-    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
-        if (strcmp(as.vars[i], name) == 0) {
-            return &sim.ctx[test_env.vars_offset / 4 + i];
-        }
-    }
     fprintf(stderr, "unknown field %s\n", name);
     exit(1);
 }
@@ -44,7 +39,7 @@ static const char *pin(size_t i)
 static void run_step(char *args)
 {
     long calls = 1;
-    bool count = false;
+    bool count = false, result = false;
     int32_t ret = 0;
 
     for (char *arg = strtok(args, " "); arg != NULL; arg = strtok(NULL, " ")) {
@@ -52,6 +47,10 @@ static void run_step(char *args)
 
         if (strcmp(arg, "count") == 0) {
             count = true;
+            continue;
+        }
+        if (strcmp(arg, "result") == 0) {
+            result = true;
             continue;
         }
         if (value == NULL) {
@@ -72,6 +71,9 @@ static void run_step(char *args)
     printf("|%d %s %s %d %d", (int)ret, pin(1), pin(0), (int)*field("s0"), (int)*field("s1"));
     if (count) {
         printf(" %u %u", sim.pin_changes, sim.time_us);
+    }
+    if (result) {
+        printf(" %d", (int)sim.result);
     }
 }
 

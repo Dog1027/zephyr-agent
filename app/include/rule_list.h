@@ -28,10 +28,10 @@ const char *rule_list_command(const char *name);
 /* What will be there after a restart, NULL if nothing */
 const char *rule_list_saved_command(const char *name);
 
-/* Whether the command of a rule calls this function. May also find it in the text of a notification, that does no
+/* Whether the command of a rule uses this function. May also find it in the text of a notification, that does no
  * harm.
  */
-bool rule_list_has_call(const char *command, const char *function);
+bool rule_list_uses(const char *command, const char *function);
 
 /* i < RULE_LIST_MAX. NULL if it is not used, or hidden. */
 const char *rule_list_name(size_t i);

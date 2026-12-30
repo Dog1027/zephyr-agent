@@ -199,7 +199,7 @@ agent {
 ```
 
 With it, the `i2c` commands of Zephyr are available for this bus, for example to test a new device: tell the LLM that it is on
-I2C, with its address and register. A value for rules needs a driver or an [assembly function](assembly.md#shared-values).
+I2C, with its address and register. A value for rules needs a driver or an [assembly function](assembly.md#values-for-rules).
 Sensors with a driver do not need this property. The pins and the speed belong to the node of the bus, here `&i2c0`.
 
 The build also stops if a GPIO is used twice, is used as a pin and as an analog input, or belongs to the flash or USB. All
@@ -277,11 +277,11 @@ sensors that they use once per second. Without a rule, nothing is read in the ba
 .func   door_light              # LED on while the door is closed
         lw   a1, ctx.door       # 1 if on
         li   a0, led
-        call pin_set
+        call set_pin
         ret
 ```
 
-For signals that change during a run, `call pin_get` and `call adc_read` read the pin again. See
+For signals that change during a run, `call read_pin` and `call read_analog_mv` read the pin again. See
 [Assembly functions](assembly.md).
 
 **C code** in the firmware uses the same tables and no GPIO numbers:

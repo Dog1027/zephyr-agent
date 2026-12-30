@@ -2,7 +2,7 @@
  *
  * Its child nodes are pins or sensors, which follows from the node that device points to: see devices.h.
  * AGENT_PINS(fn) and AGENT_SENSORS(fn) expand fn(node) for each of a kind, and AGENT_ANALOG(fn) for
- * those sensors that are an ADC channel, for adc_read in assembly.
+ * those sensors that are an ADC channel, for read_analog_mv in assembly.
  */
 #ifndef AGENT_NODE_H
 #define AGENT_NODE_H

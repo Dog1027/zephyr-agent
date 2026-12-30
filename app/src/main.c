@@ -25,35 +25,23 @@
 static void start_saved_rules(void)
 {
     static char command[RULE_LIST_MAX_COMMAND + 1];
-    uint32_t left = BIT_MASK(RULE_LIST_MAX), before;
-    bool last = false;
 
-    BUILD_ASSERT(RULE_LIST_MAX < 32);
     console_set_unattended(true);
-    /* One that reads a shared value can only start after the one that provides it */
-    while (left != 0) {
-        before = left;
-        for (size_t i = 0; i < RULE_LIST_MAX; i++) {
-            const char *name = (left & BIT(i)) != 0 ? rule_list_name(i) : NULL;
-            struct shell_result result;
+    for (size_t i = 0; i < RULE_LIST_MAX; i++) {
+        const char *name = rule_list_name(i);
+        struct shell_result result;
 
-            if (name == NULL) {
-                left &= ~BIT(i);
-                continue;
-            }
-            strcpy(command, rule_list_command(name)); /* starting it writes to the list */
-            result = shell_run(command, strlen(command), true);
-            if (!result.failed) {
-                printk("Started %s\n", name);
-            }
-            else if (last) {
-                printk("%s was not started: %s\n", name, result.output);
-            }
-            if (!result.failed || last) {
-                left &= ~BIT(i);
-            }
+        if (name == NULL) {
+            continue;
         }
-        last = left == before;
+        strcpy(command, rule_list_command(name)); /* starting it writes to the list */
+        result = shell_run(command, strlen(command), true);
+        if (result.failed) {
+            printk("%s was not started: %s\n", name, result.output);
+        }
+        else {
+            printk("Started %s\n", name);
+        }
     }
     console_set_unattended(false);
 }

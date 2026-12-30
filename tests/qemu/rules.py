@@ -6,6 +6,7 @@ import datetime
 import re
 import sys
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from board import Board, call, reply
@@ -16,16 +17,16 @@ def at(text):
 
 
 ZONE = "/timezone +8"
-# A function that provides the shared value level, and the rule that calls it
-LEVEL = "function load <<EOF\n.func get_level\n.out level\nli a0, button\ncall pin_get\nsw a0, ctx.level\nret\nEOF"
-READ_LEVEL = "! rule create read_level every 1 do call get_level"
+# Its result is a value for conditions. It fails while the button is on.
+LEVEL = "function load <<EOF\n.func read_level\nli a0, button\ncall read_pin\nbnez a0, bad\nret\nbad:\nfail 7\nEOF"
+SQUARE = "function load <<EOF\n.func square\nlw a0, ctx.s0\nmul a0, a0, a0\ncall notify_user\nret\nEOF"
 # A command, and then steps: a line for the firmware, or seconds to wait, or the expected state of
 # the LED. /sim makes the next reading happen at once.
 HOT, COLD = "/sim temp.die_temp 45", "/sim temp.die_temp 25"
 SCENARIOS = {
     "for, else": ["rule create x when temp.die_temp -gt 40 for 2 do pin led on else pin led off",
                   "off", HOT, 1.5, "off", 2.2, "on", COLD, 1.3, "off", HOT, 1.5, COLD, 1.5, HOT, 1.5, "off", 2, "on"],
-    "until": ["rule create x when temp.die_temp -gt 40 for 1 do pin led on until temp.die_temp -lt 30 for 2 do pin led off",
+    "another limit for the way back": ["rule create x when temp.die_temp -gt 40 for 1 do pin led on else when temp.die_temp -lt 30 for 2 do pin led off",
               "off", HOT, 2.5, "on", "/sim temp.die_temp 35", 3.5, "on", COLD, 1.5, "on", 2.2, "off", HOT, 2.5, "on"],
     "and": ["rule create x when temp.die_temp -gt 40 and button -eq 1 do pin led on else pin led off",
             "/sim button on", 0.2, "off", HOT, 1.3, "on", "/sim button off", 0.2, "off"],
@@ -46,8 +47,12 @@ SCENARIOS = {
     "after, with steps": ["rule create x after 1 do pin led on; sleep 1; pin led off; notify all is done", 1.3, "on", 1.1, "off", "idle",
                           "notify: all is done"],
     "stop in between": ["rule create x after 0.2 do pin led on; sleep 30; pin led off", 0.5, "on", "! rule rm x", 0.1, "off", "idle"],
-    "a value that gets lost": ["rule create x when level -lt 100 do pin led on else pin led off", 0.3, "on", "! rule rm read_level", 0.2, "off",
-                               READ_LEVEL, 0.3, "on"],
+    "a function as a value": ["rule create x when read_level -lt 100 for 1 do pin led on else pin led off", 0.3, "off", 1.2, "on", "/sim button on", 1.2, "on", 2.5, "off",
+                              "waits", "/sim button off", 1.3, "off", 1.2, "on"],
+    "the same function in two cases": ["rule create x when read_level -gt 5 do pin led off else when read_level -eq 0 and temp.die_temp -gt 20 do pin led on", 0.3, "on"],
+    "a number for a function": ["rule create x when button do call square 0x10", "/sim button on", 0.3, "notify: 256"],
+    "a sensor value for a function": ["rule create x when button do call square temp.die_temp", "/sim temp.die_temp -4.6", "/sim button on", 0.3, "notify: 25"],
+    "an argument without a value": ["rule create x every 1 do pin led on; call square co2.co2", 0.3, "off", "waits", "/sim co2.co2 400", 0.3, "on"],
     "at": ["rule create x at 07:00 do pin led on; sleep 1; pin led off", "waits", ZONE, "waits", at("2026-12-30 06:59:58"), 0.2, "off", 2, "on", 1.2, "off",
            at("2026-12-31 06:59:59"), 1.3, "on"],
     "at, days": ["rule create x at 7:00, 19:30 mon-wed,sat do pin led toggle", ZONE, at("2026-12-30 19:29:59"), 1.3, "on",  # a Wednesday
@@ -68,7 +73,7 @@ SCENARIOS = {
                "/sim button on", 0.1, "off", "/sim button off", 0.1, "off"],
     "two rules for one pin": ["rule create x when button do pin led on", "! rule create y when temp.die_temp -gt 40 do pin led off", "/sim button on", 0.1, "on",
                               HOT, 1.3, "off", "/sim button off", 0.1, "/sim button on", 0.1, "on"],
-    "call": ["rule create x when button do function call i2c_write 0x50 0x30 7 1; pin led on; call i2c_read 0x51 0 1; pin led off", "! i2c write i2c0 50 30 0",
+    "call": ["rule create x when button do function call write_i2c 0x50 0x30 7 1; pin led on; call read_i2c 0x51 0 1; pin led off", "! i2c write i2c0 50 30 0",
              "/sim button on", 0.2, "on", "! i2c read i2c0 50 30 1", "log: 00000000: 07 "],
 }
 
@@ -82,7 +87,7 @@ ERRORS = {
     "rule create x when temp.die_temp -gt 4 do pin led maybe": "'maybe' must be on, off, toggle or blink", "rule create x when temp.die_temp -gt 4 do pin led blink 5": "at least 20",
     "rule create x when temp.die_temp -gt 4 do i2c scan": "'i2c' is not possible here. The actions are pin PIN on|off|toggle", "rule create x when temp.die_temp -gt 4 do": "'' is not possible",
     "rule create x when temp.die_temp -gt 4 do pin led on pin led off": "'pin' is not expected there", "rule create x when temp.die_temp -gt 4 do notify": "notify needs a text",
-    "rule create x when temp.die_temp -gt 4 do pin led on until temp.die_temp -lt 2 do pin led off else pin led on": "'else' is not expected",
+    "rule create x when temp.die_temp -gt 4 do pin led on until temp.die_temp -lt 2 do pin led off": "'until' is not expected",
     "rule create x every 2 do pin led on; sleep 2.1": "at least as long as all sleep", "rule create x every 0 do pin led on": "at least 10ms", "rule create x every do pin led on": "'do' must be a time",
     "rule create x after 8000000 do pin led on": "must be a time", "rule create x after 5 do sleep 99999999999": "must be a time for sleep",
     "rule create x every 1 do pin led on; sleep 500us": "must be a time for sleep", "rule create x every 1 do pin led on; sleep 0.0005; pin led off": "write a function",
@@ -94,8 +99,9 @@ ERRORS = {
     "rule create x at": "'' must be a time of the day", "rule create x at 7 do pin led on": "'7' must be a time", "rule create x at 24:00 do pin led on": "'24:00' must be",
     "rule create x at 07:00,08:00 once do pin led on": "once needs a single time", "rule create x at 07:00 foo do pin led on": "'foo' comes where do", "rule create x at 07:00 1:00 2:00 3:00 4:00 do pin led on": "more than 4 times",
     "rule create x every 1 do when temp.die_temp -gt 30 do pin led on": "a rule with when is checked all the time",
-    "rule create x every 1 do call": "call needs the name", "rule create x every 1 do call nope": "there is no 'nope' to call", "rule create x every 1 do call i2c_read 1": "needs 3 numbers",
-    "rule create x every 1 do call i2c_read a 1 2": "'a' is not a number", "rule create x every 1 do call pin_get led; call pin_get led; call pin_get led": "more than 2 call",
+    "rule create x every 1 do call": "call needs the name", "rule create x every 1 do call nope": "there is no 'nope' to call", "rule create x every 1 do call read_i2c 1": "needs 3 numbers",
+    "rule create x every 1 do call read_i2c a 1 2": "'a' is not a number", "rule create x every 1 do call read_pin led; call read_pin led; call read_pin led": "more than 2 functions",
+    "rule create x every 1 do call read_i2c nope.x 1 2": "a value such as temp.die_temp",
 }
 
 
@@ -107,8 +113,8 @@ def start():
     return board
 
 
-def load_level(board):
-    out = board.say("load it", [call("function manual"), call(LEVEL), reply("fine")], ["y"])[0]
+def load(board, function):
+    out = board.say("load it", [call("function manual"), call(function), reply("fine")], ["y"])[0]
     assert "ok: " in out, out
 
 
@@ -123,9 +129,9 @@ def scenario(name):
     board = start()
     try:
         command, *steps = SCENARIOS[name]
-        if "level" in command:
-            load_level(board)
-            board.say(READ_LEVEL)
+        for name_of, function in {"read_level": LEVEL, "square": SQUARE}.items():
+            if name_of in command:
+                load(board, function)
         out = board.say("! " + command)[0]
         assert re.search(r"ok: [xy] is ", out), out
         for i, step in enumerate(steps):
@@ -235,11 +241,13 @@ def errors():
         board.say(at("2026-12-30 07:05:59"))
         time.sleep(1.5)
         assert "07:06" not in board.say("! rule list")[0] + "\n"
-        load_level(board)
-        assert "ok: read_level is active, also after a restart" in board.say(READ_LEVEL)[0]
+        load(board, LEVEL)
+        assert "only clock led water_pump button temp.die_temp analog0.voltage co2.co2 read_level" in board.say("! rule create x when level -gt 1 do pin led on")[0]
         # Tests, also of what is there already. The rule from before comes back.
-        first, second = "rule create low when level -lt 100 do pin led on", "rule test low when level -lt 50 do pin led off"
+        first, second = "rule create low when read_level -lt 100 do pin led on", "rule test low when read_level -lt 50 do pin led off"
+        assert "read_level: not saved" in board.say("! function list")[0]
         assert "ok: low is active, also after a restart" in board.say("! " + first)[0]
+        assert "read_level: saved" in board.say("! function list")[0]
         out = board.say("! " + second)[0]
         assert "ok: low is active as a test, gone after a restart. Only if the user wants to keep it: rule create low" in out, out
         out = board.say("! rule list")[0] + "\n"
@@ -247,14 +255,14 @@ def errors():
         assert "Rules of rule create are always" in board.say("! function save low")[0]
         out = board.say("! rule rm low")[0]
         assert "the test is over, now the rule from before is back:\nok: low is active, also" in out, out
-        assert f"active: {first}\n" in board.say("! rule list")[0] + "\n"
+        assert f"active: {first}. Now read_level is 0\n" in board.say("! rule list")[0] + "\n"
         board.say("! " + second)
         assert "ok: low is active, also" in board.say("! " + second.replace("test", "create"))[0]
-        assert f"active: {second.replace('test', 'create')}\n" in board.say("! rule list")[0] + "\n" and "-lt 100" not in board.say("! rule list")[0] + "\n"
+        assert f"active: {second.replace('test', 'create')}. Now" in board.say("! rule list")[0] + "\n" and "-lt 100" not in board.say("! rule list")[0] + "\n"
         # A test that ends by itself
         board.say("! rule test low after 0.1 do pin led off")
         time.sleep(0.3)
-        assert "saved, but not active: rule create low when level -lt 50" in board.say("! rule list")[0] + "\n"
+        assert "saved, but not active: rule create low when read_level -lt 50" in board.say("! rule list")[0] + "\n"
         assert "ok: rule low is deleted" in board.say("! rule rm low")[0] and " low " not in board.say("! rule list")[0] + "\n"
         # Replacing it with one that cannot be kept
         board.say("! " + first)
@@ -267,10 +275,10 @@ def errors():
         assert "there is no function 'nope', only" in board.say("! function save nope")[0]
         assert "the rule is too long" in board.say("! rule create long every 1 do " + "pin led on; " * 18 + "pin led off")[0]
         # Too many
-        for i in range(10):
-            board.say(f"! rule create r{i} every 1 do call pin_get led" if i < 7 else f"! rule create r{i} every 1 do pin led off")
-        assert "too many rules or functions" in board.say("! rule create more every 1 do call pin_get led")[0]
-        assert "ok: r1 is active" in board.say("! rule create r1 every 2 do call pin_get led")[0]
+        for i in range(12):
+            board.say(f"! rule create r{i} every 1 do call read_pin led" if i < 8 else f"! rule create r{i} every 1 do pin led off")
+        assert "too many rules or functions" in board.say("! rule create more every 1 do call read_pin led")[0]
+        assert "ok: r1 is active" in board.say("! rule create r1 every 2 do call read_pin led")[0]
         assert "too many rules" in board.say("! rule create more every 1 do pin led on")[0]
     finally:
         board.proc.kill()
@@ -286,7 +294,7 @@ def main():
                 print(f"[PASS] {job.result()}", flush=True)
             except (AssertionError, TypeError) as e:
                 failed += 1
-                print(f"[FAIL] {str(e)[:900]}", flush=True)
+                print(f"[FAIL] line {traceback.extract_tb(e.__traceback__)[-1].lineno}: {str(e)[:900]}", flush=True)
     print("RULE TEST FAILED" if failed else "RULE TEST PASSED")
     return 1 if failed else 0
 

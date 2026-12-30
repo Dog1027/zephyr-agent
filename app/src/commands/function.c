@@ -28,10 +28,6 @@ int command_print_error(const struct shell *sh, enum runtime_err err, const char
         shell_print(sh, "error: there are too many rules or functions in them, see status. Delete one first");
         return -EBUSY;
     }
-    if (err == RUNTIME_E_NO_VALUE) {
-        shell_print(sh, "error: a value that it reads has no value yet, see status");
-        return -EIO;
-    }
     if (as->err_line == 0) {
         shell_print(sh, "error: %s: %s", fasm_err_name(as->err), as->err_msg);
         return -ENOEXEC;
@@ -109,28 +105,26 @@ static int load(const struct shell *sh, const char *source, size_t len)
         shell_print(sh, "error: there is no room for more functions, see status. Delete one with function rm");
         return ret;
     }
-    shell_print(sh, "ok: function %s is loaded, but not running. Run it with function call %s, or in a rule: rule "
-        "create %s every 1 do call %s", name, name, name, name);
+    shell_print(sh, "ok: function %s is loaded, but not running. To run it once: function call %s. To use its result in a "
+        "condition: rule create NAME when %s -lt NUMBER do ACTIONS else ACTIONS. To run it again and again: rule create "
+        "NAME every 1 do call %s", name, name, name, name);
     return 0;
 }
 
 static void print_manual(const struct shell *sh)
 {
     shell_print(sh, SHELL_MANUAL_TITLE);
-    shell_print(sh, "The first line is .func name. function load only loads it. Then run it: function call NAME runs "
-        "it once, and with rule create RULE every 1 do call NAME, it runs every second. Each run must reach "
-                    "ret. To return a number, only store it: sw t0, ctx.s0. After function call, you get s0-s7 as "
-                    "decimal numbers; there "
-                    "is no screen and nothing to print or convert. The numbers in function call NAME NUMBER... are in "
-                    "ctx.s0, ctx.s1, ... at first.");
+    shell_print(sh, "A function gets numbers and returns one number. The first line is .func NAME, a verb and what it gives, "
+        "such as measure_distance_cm. The result is what is in a0 at ret, a whole number; there is nothing to print. fail N "
+        "ends it without a result, for example if a device does not answer. The numbers in function call NAME NUMBER... "
+        "are in ctx.s0, ctx.s1, ... at first.\n"
+        "function load only loads it. function call NAME runs it once. In the condition of a rule, its name is a value "
+        "like a sensor, and the rule runs it every second by itself: rule create near when measure_distance_cm -lt 20 do "
+        "pin led on else pin led off. Leave limits to the rule.");
     shell_fprintf(sh, SHELL_NORMAL, "%s", isa_manual);
     for (size_t i = 0; i < NUM_BUILTINS; i++) {
         shell_print(sh, "call %s - %s", builtins[i].name, builtins[i].help);
     }
-    shell_print(sh, "Not needed for a calculation with function call: a function in a rule can provide its result to "
-        "the conditions of rules. Add the line .out NAME after .func and store it with sw t0, ctx.NAME. Leave the "
-        "limits to "
-                    "the rules. If reading a device fails, use fail.");
     shell_print(sh, "%s", isa_example);
     /* Without this, LLMs take the example for their own function and say that it is loaded */
     shell_print(sh, "\nThis was only the manual: nothing is loaded yet. Next, call the tool shell with your "
@@ -173,7 +167,7 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
     return load(sh, start, (size_t)(last - start));
 }
 SHELL_SUBCMD_ADD((function), load, NULL, "function load <<EOF - only for calculations and very fast signals: load the assembly "
-    "function in the next lines, up to EOF. It only runs with function call, or with call in a rule", cmd_load, 1, 1);
+    "function in the next lines, up to EOF. It runs with function call, or in a rule", cmd_load, 1, 1);
 
 /* --- call: loaded functions, and those of builtins.h that they use --- */
 
@@ -203,29 +197,22 @@ static int print_no_function_to_call(const struct shell *sh, const char *name)
     return -ENOENT;
 }
 
-/* A number as in assembly, or a pin */
-static bool parse_value(const char *s, int32_t *out)
-{
-    const struct fasm_pin *pin = names_find_pin(s);
-    char *end;
-    long long value;
-
-    if (pin != NULL) {
-        *out = pin->gpio;
-        return true;
-    }
-    value = strtoll(s, &end, strncmp(s, "0x", 2) == 0 || strncmp(s, "0X", 2) == 0 ? 16 : 10);
-    *out = (int32_t)value;
-    return end != s && *end == '\0' && value >= INT32_MIN && value <= UINT32_MAX;
-}
-
 static int parse_numbers(const struct shell *sh, size_t argc, char **argv, int32_t *out)
 {
     for (size_t i = 0; i < argc; i++) {
-        if (!parse_value(argv[i], &out[i])) {
-            shell_print(sh, "error: '%s' is not a number: decimal, or hexadecimal with 0x", argv[i]);
+        struct rule_arg arg;
+        int64_t milli;
+
+        if (!rule_parse_arg(argv[i], &arg)) {
+            shell_print(sh, "error: '%s' is not a number: decimal, hexadecimal with 0x, or a value such as temp.die_temp",
+                argv[i]);
             return -EINVAL;
         }
+        if (arg.is_input && !runtime_input_value(arg.value, &milli)) {
+            shell_print(sh, "error: %s has no value now", argv[i]);
+            return -EIO;
+        }
+        out[i] = arg.is_input ? runtime_round(milli) : arg.value;
     }
     return 0;
 }
@@ -254,11 +241,8 @@ static int call_builtin(const struct shell *sh, const struct fasm_builtin *built
     return 0;
 }
 
-/* s0 to the last one that is not 0, not even s0 if there is something else, and the shared values that it provides */
 static int print_result(const struct shell *sh, const struct runtime_info *result)
 {
-    size_t n = ARRAY_SIZE(result->s);
-
     if (result->last_fail == RUNTIME_TIMEOUT) {
         shell_print(sh, "error: %s was stopped because it ran longer than about 100 ms. Is there an endless loop?",
             result->name);
@@ -268,19 +252,7 @@ static int print_result(const struct shell *sh, const struct runtime_info *resul
         shell_print(sh, "error: %s stopped with fail %d", result->name, (int)result->last_fail);
         return -EIO;
     }
-    while (n > (command_fasm.vars_out != 0 ? 0 : 1) && result->s[n - 1] == 0) {
-        n--;
-    }
-    shell_fprintf(sh, SHELL_NORMAL, "ok: %s returned", result->name);
-    for (size_t i = 0; i < n; i++) {
-        shell_fprintf(sh, SHELL_NORMAL, " s%u=%d", (unsigned int)i, (int)result->s[i]);
-    }
-    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
-        if ((command_fasm.vars_out & BIT(i)) != 0 && result->var[i] != FN_NO_VALUE) {
-            shell_fprintf(sh, SHELL_NORMAL, " %s=%d", command_fasm.vars[i], (int)result->var[i]);
-        }
-    }
-    shell_print(sh, "");
+    shell_print(sh, "ok: %s returned %d", result->name, (int)result->result);
     return 0;
 }
 
@@ -324,7 +296,7 @@ static int cmd_call(const struct shell *sh, size_t argc, char **argv)
     return ret;
 }
 SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a loaded function or one of the firmware once. "
-    "Numbers are decimal, or hexadecimal with 0x. Of the firmware: see function manual", cmd_call, 2, MAX_ARGS);
+    "Numbers are decimal, hexadecimal with 0x, or values such as temp.die_temp, rounded. Of the firmware: see function manual", cmd_call, 2, MAX_ARGS);
 
 /* --- save, rm, list --- */
 
@@ -361,8 +333,8 @@ static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
     for (size_t i = 0; i < RULE_LIST_MAX; i++) {
         const char *rule = rule_list_name(i);
 
-        if (rule != NULL && rule_list_saved_command(rule) != NULL && rule_list_has_call(rule_list_saved_command(rule), name)) {
-            shell_print(sh, "Rule %s calls it, so it only goes on until the board restarts", rule);
+        if (rule != NULL && rule_list_saved_command(rule) != NULL && rule_list_uses(rule_list_saved_command(rule), name)) {
+            shell_print(sh, "Rule %s uses it, so it only goes on until the board restarts", rule);
         }
     }
     return 0;
@@ -385,7 +357,7 @@ static int cmd_save(const struct shell *sh, size_t argc, char **argv)
     return 0;
 }
 SHELL_SUBCMD_ADD((function), save, NULL, "function save NAME - only if the user asks: keep a loaded function over a restart. "
-    "Those that rules call are kept anyway", cmd_save, 2, 0);
+    "Those that rules use are kept anyway", cmd_save, 2, 0);
 
 void command_print_functions(const struct shell *sh)
 {
