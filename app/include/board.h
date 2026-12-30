@@ -75,6 +75,24 @@ bool board_simulate_analog(const char *name, int32_t mv);
 #endif
 #endif
 
+/* Values of sensors with a Zephyr driver: the child nodes of agent-sensors */
+#if defined(CONFIG_SENSOR) && DT_NODE_EXISTS(DT_PATH(agent_sensors))
+#if DT_CHILD_NUM_STATUS_OKAY(DT_PATH(agent_sensors)) > 0
+#define BOARD_SENSORS DT_PATH(agent_sensors)
+#endif
+#endif
+
+#ifdef BOARD_SENSORS
+/* int board_read_<name>(int32_t *value): 0 or a negative error */
+#define BOARD_READ_SENSOR(node)    _CONCAT(board_read_, DT_NODE_FULL_NAME_TOKEN(node))
+#define BOARD_DECLARE_SENSOR(node) int BOARD_READ_SENSOR(node)(int32_t *value);
+DT_FOREACH_CHILD_STATUS_OKAY(BOARD_SENSORS, BOARD_DECLARE_SENSOR)
+#ifdef CONFIG_SENSOR_GENERIC_EMUL
+/* False if there is no such value. Before scale, up to 4000. */
+bool board_simulate_sensor(const char *name, int32_t value);
+#endif
+#endif
+
 /* Chip temperature in degrees Celsius. -ENOTSUP if the board has no sensor. */
 int board_read_temp(int32_t *temp);
 

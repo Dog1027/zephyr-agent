@@ -135,7 +135,10 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 晶片溫度 `temp`（°C）與電壓 `analog0`（mV）是固定的輸入，後者可接光線或土壤濕度感測器：
 `rule create dark when analog0 -gt 2000 do pin led on`。**電壓絕不能超過 3.3 V。**
 
-I2C 裝置的數值用 `input` 加入，之後板子每秒讀取一次：
+**I2C 或 SPI 的感測器**，只要 Zephyr 有驅動，最好寫在 devicetree。它會和 `temp` 一樣有名稱與單位，你和 LLM 都不需要知道
+位址或暫存器：見[從 devicetree 到 LLM](docs/devicetree.md)（英文）。
+
+沒有驅動時，用 `input` 加入 I2C 裝置的數值。請說明它接在 I2C，以及位址和暫存器。之後板子每秒讀取一次：
 
 ```
 ! input humidity i2c_read 0x50 0x20 1
@@ -207,7 +210,7 @@ agent-analog {
 
     light {
         io-channels = <&adc0 1>;                /* &adc0 中也要有 channel@1 */
-        description = "light sensor at pin D1 (GPIO1) in mV, higher when it is dark";
+        description = "light sensor at pin D1 (GPIO1), higher when it is dark";
     };
 };
 ```
@@ -243,7 +246,7 @@ agent-analog {
 * **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
   要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
 * **重開機後，`rule create` 的規則會全部自動生效**，包括會開啟 `confirm` 腳位的規則。 LLM 或 Wi-Fi 斷線時，規則仍會繼續執行。
-* I2C 只以模擬的 EEPROM 測試過，還沒接過真的感測器。
+* I2C 與 `agent-sensors` 只以模擬的 EEPROM 與感測器測試過，還沒接過真的裝置。
 * 尚未完成：由通知觸發 LLM、逐字顯示回答。
 
 ## 更多說明（英文）

@@ -184,6 +184,96 @@ static int init_analog(void)
 
 #endif
 
+/* --- Sensors --- */
+
+#ifdef BOARD_SENSORS
+#include <zephyr/drivers/sensor.h>
+
+#define SENSOR_PERIOD_MS 1000
+#define SENSOR_MAX_FAILS 3 /* a single one may be a disturbance */
+
+struct sensor_input {
+    const struct device *dev;
+    enum sensor_channel channel;
+    int32_t scale;
+    /* Most sensors need some time for each value, so not as often as the other inputs */
+    int64_t next;
+    int32_t value; /* the last good one */
+    int ret;
+    int fails; /* in a row */
+};
+
+static int read_sensor(struct sensor_input *s, int32_t *value)
+{
+    int64_t now = k_uptime_get();
+
+    if (now >= s->next) {
+        struct sensor_value v;
+
+        int ret = device_is_ready(s->dev) ? sensor_sample_fetch(s->dev) : -ENODEV;
+
+        s->next = now + SENSOR_PERIOD_MS;
+        if (ret == 0) {
+            ret = sensor_channel_get(s->dev, s->channel, &v);
+        }
+        if (ret == 0) {
+            int64_t micro = sensor_value_to_micro(&v) * s->scale;
+
+            s->value = (int32_t)((micro + (micro < 0 ? -500000 : 500000)) / 1000000);
+            s->fails = 0;
+            s->ret = 0;
+        }
+        else if (++s->fails >= SENSOR_MAX_FAILS) {
+            s->ret = ret;
+        }
+    }
+    *value = s->value;
+    return s->ret;
+}
+
+#define DEFINE_SENSOR(node)                                                                       \
+    int BOARD_READ_SENSOR(node)(int32_t *value)                                                   \
+    {                                                                                             \
+        static struct sensor_input input = {                                                      \
+            .dev = DEVICE_DT_GET(DT_PHANDLE(node, sensor)),                                       \
+            .channel = _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)),               \
+            .scale = DT_PROP(node, scale),                                                        \
+            .ret = -EAGAIN,                                                                       \
+        };                                                                                        \
+                                                                                                  \
+        return read_sensor(&input, value);                                                        \
+    }
+DT_FOREACH_CHILD_STATUS_OKAY(BOARD_SENSORS, DEFINE_SENSOR)
+
+#ifdef CONFIG_SENSOR_GENERIC_EMUL
+#include <string.h>
+
+#include <zephyr/drivers/emul_sensor.h>
+
+bool board_simulate_sensor(const char *name, int32_t value)
+{
+#define SIMULATED_SENSOR(node)                                                                    \
+    { STRINGIFY(DT_NODE_FULL_NAME_TOKEN(node)), EMUL_DT_GET(DT_PHANDLE(node, sensor)),            \
+        _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)) },
+    static const struct {
+        const char *name;
+        const struct emul *emul;
+        enum sensor_channel channel;
+    } sensors[] = { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_SENSORS, SIMULATED_SENSOR) };
+    const int8_t shift = 12;
+    q31_t q = value * (1 << (31 - shift));
+
+    for (size_t i = 0; i < ARRAY_SIZE(sensors); i++) {
+        if (strcmp(sensors[i].name, name) == 0) {
+            return emul_sensor_backend_set_channel(sensors[i].emul,
+                (struct sensor_chan_spec){ .chan_type = sensors[i].channel }, &q, shift) == 0;
+        }
+    }
+    return false;
+}
+#endif
+#endif
+
 /* --- Temperature --- */
 
 #if defined(PORT_SIMULATED_TEMP)

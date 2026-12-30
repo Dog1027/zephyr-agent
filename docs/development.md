@@ -6,6 +6,7 @@
 
 | To add | Change |
 | --- | --- |
+| Sensor with a Zephyr driver | A node in `agent-sensors`, see [From the devicetree to the LLM](devicetree.md) |
 | Analog input | A node in `agent-analog`, see [From the devicetree to the LLM](devicetree.md) |
 | Input that is always there | A read function and a line in `INPUTS` in `inputs.h` |
 | Command | A file in `app/src/commands/` and a line in `allowed[]`; see `commands/commands.h` |

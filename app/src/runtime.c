@@ -166,11 +166,19 @@ static void end(struct active_rule *r)
 /* Whether everything that it reads has a value. If not, its pins must not stay on because of an
  * old one.
  */
+BUILD_ASSERT(NUM_INPUTS <= 32);
+
+/* Whether all that its conditions read is known. Otherwise, it waits with its pins off. */
 static bool has_values(struct active_rule *r)
 {
     struct clock_time now;
     bool missing = (r->vars_in & ~vars_valid) != 0 || (r->rule.needs_clock && !clock_get(&now));
 
+    for (size_t i = 0; i < NUM_INPUTS; i++) {
+        int32_t value;
+
+        missing |= (r->rule.inputs_in & BIT(i)) != 0 && !inputs_get(i, &value);
+    }
     if (missing && !r->waiting) {
         board_pins_off(r->gpio_used);
         rule_state_init(&r->rule, &r->state, k_uptime_get_32());

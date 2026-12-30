@@ -129,7 +129,7 @@ static void debug(const char *arg)
 }
 
 #ifdef CONFIG_GPIO_EMUL
-/* For the tests in QEMU: "button on", "temp 45", "analog0 1500", "time 1767081595" */
+/* For the tests in QEMU: "button on", "temp 45", "analog0 1500", "co2 900", "time 1767081595" */
 static void simulate(const char *arg)
 {
     char name[24];
@@ -144,6 +144,9 @@ static void simulate(const char *arg)
     }
 #if defined(BOARD_ANALOG) && defined(CONFIG_ADC_EMUL)
     board_simulate_analog(name, (int32_t)strtol(arg + strlen(name), NULL, 10));
+#endif
+#if defined(BOARD_SENSORS) && defined(CONFIG_SENSOR_GENERIC_EMUL)
+    board_simulate_sensor(name, (int32_t)strtol(arg + strlen(name), NULL, 10));
 #endif
     pin = names_find_pin(name);
     if (pin != NULL) {

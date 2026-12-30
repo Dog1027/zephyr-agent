@@ -23,18 +23,15 @@ static const char rules[] =
     "cases, also for blinking at different speeds: use a single rule for one pin. If something is to happen now and "
     "something else later, first do the part for now with pin, then make a rule with after for the rest. "
     "\"3 times in a row, checked every second\" is the same as for 3. Never leave out a condition to make it "
-    "fit; if you do not know how to write it, see help rule. The inputs and pins below, such as temp, are always "
-    "there: use them directly. "
-#ifdef BOARD_I2C
-    "Only for a rule about a connected I2C device, first run input for its value, then use its NAME. To read it now, "
-    "use i2c read. "
-#endif
+    "fit; if you do not know how to write it, see help rule. Everything in the list below is ready for use, without "
+    "any preparation. If something is to be on during a state, such as hot, dark or pressed, end the rule with else "
+    "to switch it off again. "
     "Rules of rule create go on after a restart or a power failure. To change a rule, use rule create with its name "
-    "again. Only if the user's message says test or try, also \"as a test\", use rule test instead, for a new rule and for a change. If "
-    "the user then wants to keep it, use rule create.\n"
+    "again. Only if the user's message says test or try, also \"as a test\", use rule test instead, for a new "
+    "rule and for a change. If the user then wants to keep it, use rule create.\n"
     "4. Only for calculations, and for signals that are faster than 10 ms, write an assembly function, never for "
-    "what a rule can do: load it with function load, then run it with function call. Run help function before you write the "
-    "first one.\n"
+    "what a rule can do: load it with function load, then run it with function call. Run help function before you "
+    "write the first one.\n"
     "5. Only when the user asks you to remember something, run memory create. For a device: address, commands "
     "and how to calculate the value, but no measured values. If something you remember turns out to be "
     "wrong, tell the user.\n"
@@ -50,31 +47,34 @@ static const char rules[] =
     "last message.\n"
     "\n";
 
+/* One line per name, in the same way for everything that is connected, no matter how */
+static void write_item(struct mj_out *out, const char *name, const char *description, const char *kind)
+{
+    const char *const parts[] = { "- ", name, ": ", description, ". ", kind, "\n" };
+
+    for (size_t i = 0; i < ARRAY_SIZE(parts); i++) {
+        mj_text(out, parts[i]);
+    }
+}
+
 static void write_hardware(struct mj_out *out)
 {
-    char line[160];
+    char kind[80];
 
-    mj_text(out, "Inputs that are always there: ");
+    mj_text(out, "What is connected, with the names for commands and conditions. Use what fits the user's words best; "
+        "if nothing does, tell the user that it is not set up:\n");
     for (size_t i = 0; i < NUM_INPUTS; i++) {
-        snprintf(line, sizeof(line), "%s (%s), ", inputs[i].name, inputs[i].description);
-        mj_text(out, line);
+        snprintf(kind, sizeof(kind), "Input, a number in %s", inputs[i].unit);
+        write_item(out, inputs[i].name, inputs[i].description, kind);
     }
-    mj_text(out, "clock (time of the day, for example 18:30).\nPins:\n");
+    write_item(out, "clock", "time of the day", "Input, for example 18:30");
     for (size_t i = 0; i < NUM_PINS; i++) {
         const struct fasm_pin *p = &pins[i];
 
-        mj_text(out, "- ");
-        mj_text(out, p->name);
-        mj_text(out, ": ");
-        mj_text(out, p->description);
-        snprintf(line, sizeof(line), ". GPIO%u%s\n", p->gpio,
-            p->input ? ". An input: 1 while it is on, otherwise 0. For conditions, for example button on"
-                : p->confirm ? ". The firmware asks the user before switching it on" : "");
-        mj_text(out, line);
+        snprintf(kind, sizeof(kind), "%s, GPIO%u%s", p->input ? "Input, on or off" : "Output, on or off", p->gpio,
+            p->confirm ? ". The firmware asks the user before switching it on" : "");
+        write_item(out, p->name, p->description, kind);
     }
-#ifdef BOARD_I2C
-    mj_text(out, "I2C devices can be connected: see input.\n");
-#endif
 }
 
 static void write_memory(struct mj_out *out)

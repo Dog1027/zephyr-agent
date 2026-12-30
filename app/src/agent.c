@@ -13,6 +13,7 @@
 #include "llm.h"
 #include "llm_debug.h"
 #include "llm_tool.h"
+#include "memory_list.h"
 #include "minijson.h"
 #include "prompt.h"
 #include "shell.h"
@@ -109,6 +110,15 @@ static int add_user_message(const char *content)
     mj_text(out, "[");
     mj_text(out, result.output);
     events_describe(out);
+    /* Only the names, or the LLM overlooks them if the user speaks another language */
+    for (size_t i = 0, n = 0; i < MEMORY_MAX; i++) {
+        const struct memory *m = memory_list_get(i);
+
+        if (m != NULL) {
+            mj_text(out, n++ == 0 ? "\nremembered, see above: " : ", ");
+            mj_text(out, m->name);
+        }
+    }
     mj_text(out, "]\n\n");
     mj_text(out, content);
     return history_end();

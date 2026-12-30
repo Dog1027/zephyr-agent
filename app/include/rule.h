@@ -64,6 +64,7 @@ struct rule {
     bool needs_clock;
     uint32_t gpio_used; /* bits are GPIO numbers */
     uint32_t vars_in; /* shared values, bits are indexes */
+    uint32_t inputs_in; /* bits are indexes in inputs[] */
 };
 
 struct rule_state {

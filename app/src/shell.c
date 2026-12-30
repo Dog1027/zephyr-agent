@@ -56,9 +56,9 @@ static const struct allowed {
     { "rule", "create|test|rm|list ...", NULL, true, true },
     { "help rule", "", "all ACTIONS and more about rules: several cases, another limit for the way back" },
 #ifdef BOARD_I2C
-    { "input", "NAME i2c_read DEVICE REGISTER BYTES", "only for a rule about a connected device, before the rule: from now "
-        "on, read it every second and provide the number as NAME for conditions. Instead of i2c_read, also a function of "
-        "yours or i2c_direct_read DEVICE SKIP BYTES", true },
+    { "input", "NAME i2c_read DEVICE REGISTER BYTES", "only for a rule about an I2C device whose address and register "
+        "the user gave, before the rule: from now on, read it every second and provide the number as NAME for "
+        "conditions. Instead of i2c_read, also a function of yours or i2c_direct_read DEVICE SKIP BYTES", true },
 #else
     { "input", "NAME FUNCTION NUMBER...", "provide a value for conditions, read every second", true, true },
 #endif
@@ -80,12 +80,14 @@ static const struct allowed {
     { "help function", "", "the assembly manual, read it before function load" },
     { "help", "[COMMAND]", "this list, or only what is about COMMAND" },
 #ifdef BOARD_I2C
-    { "i2c scan", "", "list the addresses of the connected I2C devices" },
-    { "i2c read", "DEVICE REG [COUNT]", "read COUNT bytes from register REG on, for a memory chip the address in it. In all i2c commands, all numbers are "
-        "hexadecimal, with or without 0x" },
+    { "i2c scan", "", "only if the user's message is about I2C: list the addresses of the devices" },
+    { "i2c read", "DEVICE REG [COUNT]", "only for a device of which the user said that it is on I2C, or if you "
+        "remember such a command: read COUNT bytes from register REG on, for a memory chip the address in it. In all "
+        "i2c commands, all numbers are hexadecimal, with or without 0x" },
     { "i2c write", "DEVICE REG [BYTE...]", "write every BYTE to register REG on, there is no COUNT. For devices with "
         "16-bit commands, REG is the command, for example 2400", true },
-    { "i2c direct_read", "DEVICE [COUNT]", "read without sending a register first, for example the answer to a command" },
+    { "i2c direct_read", "DEVICE [COUNT]", "read without sending a register first, for example the answer to a "
+        "command" },
 #endif
 };
 

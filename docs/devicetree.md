@@ -21,7 +21,8 @@ pins[], inputs[]                tables in the firmware
 | --- | --- | --- |
 | `agent-pins` | Digital outputs and inputs | `pin`, conditions with `on` and `off` |
 | `agent-analog` | Voltages from 0 to about 3300 mV | Conditions with numbers |
-| `agent-i2c` | The bus for I2C devices | `input`, `function call i2c_read` |
+| `agent-sensors` | Sensors with a Zephyr driver | Conditions with numbers |
+| `agent-i2c` | The bus for I2C devices without a node | `i2c`, `input` |
 
 The LLM can only use what is listed there. It has no access to other GPIOs.
 
@@ -48,7 +49,7 @@ A pump at GPIO18 (D10 on the XIAO ESP32C6), a door switch at GPIO2 (D2) and a li
     agent-analog {
         light {
             io-channels = <&adc0 1>;
-            description = "light sensor at pin D1 (GPIO1) in mV, higher when it is dark";
+            description = "light sensor at pin D1 (GPIO1), higher when it is dark";
         };
     };
 };
@@ -124,6 +125,52 @@ Overlays add to a node, they do not replace it. To use another pin for a node th
 
 On the ESP32-C3 and C6, ADC channel N is GPIO N: 0–4 on the C3, 0–6 on the C6. **Never connect more than 3.3 V.**
 
+**`agent-sensors`**, see [agent-sensors.yaml](../app/dts/bindings/agent-sensors.yaml), is for sensors on I2C, SPI or any other
+bus. Zephyr's driver talks to the sensor, and the LLM only sees a name with a value, like `temp`. This is a
+humidity and temperature sensor SHT31:
+
+```dts
+&i2c0 {
+    sht31: sht3xd@44 {
+        compatible = "sensirion,sht3xd";
+        reg = <0x44>;
+    };
+};
+
+/ {
+    agent-sensors {
+        compatible = "agent-sensors";
+
+        humidity {
+            sensor = <&sht31>;
+            channel = "humidity";
+            unit = "%";
+            description = "humidity in the room";
+        };
+
+        room_temp {
+            sensor = <&sht31>;
+            channel = "ambient_temp";
+            scale = <10>;
+            unit = "x 0.1 C";
+            description = "temperature of the room in 0.1 degrees Celsius: 235 is 23.5 degrees";
+        };
+    };
+};
+```
+
+| Property | Meaning |
+| --- | --- |
+| Node name | As above |
+| `sensor` | The node of the sensor. Its `compatible` selects the driver, see [Zephyr's list](https://docs.zephyrproject.org/latest/build/dts/api/bindings.html) |
+| `channel` | What to read: a [sensor channel](https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html) in lower case, without `SENSOR_CHAN_` |
+| `scale` | Values are whole numbers. With 10, they are in tenths. 1 if it is missing |
+| `unit` | Of the result, for the LLM and `status` |
+| `description` | For the LLM. Explain the scale if there is one |
+
+Each value is read once per second. If that fails three times in a row, `status` shows `cannot be read`, and rules with this
+value in a condition wait with their pins off. Drivers that need long for a value delay the other inputs.
+
 **`status = "disabled"`** hides a node completely, as usual in Zephyr, for example the button of the board in an overlay of
 your own:
 
@@ -147,8 +194,9 @@ agent-i2c {
 ```
 
 Without this node, the firmware has no I2C commands. The pins and the speed belong to the node of the bus, here `&i2c0`.
-Devices are not listed because the user can connect them at any time: the user names the address and register in the
-chat, and the LLM runs `input`. It can keep them with `memory create`.
+With it, the user can use a device without a node, but has to say that it is on I2C, and its address and registers:
+"read 2 bytes from register 40 of the I2C device 50". The descriptions of the `i2c` commands tell the LLM not to use them otherwise. It is not made for more than
+that: a sensor that is used regularly belongs into `agent-sensors`.
 
 Pins and analog inputs need different names. The build stops with a message if a GPIO is used twice, is used as a pin and
 as an analog input, or belongs to the flash or USB. All pins must be of the same GPIO controller, and all
@@ -162,25 +210,27 @@ words are enough, whatever language the user speaks.
 
 * **What it is**, in the words a user would use: "Water pump for the plants", not "Relay 2".
 * **What on means** for an input: "on while the door is closed". Otherwise the LLM has to guess.
-* **What a higher value means** for an analog input, and the unit: "in mV, higher when it is dark".
+* **What a higher value means** for a number: "higher when it is dark". The unit is added automatically.
 * **The label on the board**, if users will say "the sensor at D1". The GPIO number is added for pins, but not for
   analog inputs.
 * No instructions. For dangerous outputs, use `confirm`: the firmware enforces it, a description does not.
 
 ## What the LLM gets
 
-The system prompt has names and descriptions. With the example, on the simulated board of the tests:
+The system prompt has one line for each name, whatever it is and however it is connected. With the example, on the simulated board of the tests:
 
 ```
-Inputs that are always there: temp (chip temperature, degrees Celsius), analog0 (voltage at pin D0 (GPIO0) in mV, 0 to 3300,
-only useful if something is connected), light (light sensor at pin D1 (GPIO1) in mV, higher when it is dark), clock (time of
-the day, for example 18:30).
-Pins:
-- led: On-board LED. GPIO8
-- water_pump: Water pump for the plants. GPIO18. The firmware asks the user before switching it on
-- button: Push button, on while it is pressed. GPIO9. An input: 1 while it is on, otherwise 0. For conditions, for example button on
-- door: Door switch, on while the door is closed. GPIO2. An input: 1 while it is on, otherwise 0. For conditions, for example button on
-I2C devices can be connected: see input.
+What is connected, with the names for commands and conditions. Use what fits the user's words best; if nothing does, tell the
+user that it is not set up:
+- temp: chip temperature. Input, a number in C
+- analog0: voltage at pin D0 (GPIO0), 0 to 3300, only useful if something is connected. Input, a number in mV
+- light: light sensor at pin D1 (GPIO1), higher when it is dark. Input, a number in mV
+- co2: CO2 in the air of the room, higher when the air is bad. Input, a number in ppm
+- clock: time of the day. Input, for example 18:30
+- led: On-board LED. Output, on or off, GPIO8
+- water_pump: Water pump for the plants. Output, on or off, GPIO18. The firmware asks the user before switching it on
+- button: Push button, on while it is pressed. Input, on or off, GPIO9
+- door: Door switch, on while the door is closed. Input, on or off, GPIO2
 ```
 
 In front of every message of the user, the firmware puts the output of `status`, so the LLM knows the values without
@@ -218,7 +268,7 @@ To see the system prompt of your own board, enter `/debug raw` before a message:
 ```
 
 On and off always follow `gpios`: with `GPIO_ACTIVE_LOW`, `on` is the low level. Rules check pins every 10 ms, and analog inputs
-are read every 100 ms, as the average of 16 samples.
+are read every 100 ms, as the average of 16 samples. Sensors are read once per second.
 
 **Assembly functions**: outputs are constants, and the values from the start of the run are in `ctx`:
 
@@ -252,11 +302,11 @@ For signals that change during a run, `call pin_get` and `call adc_read` read th
 | --- | --- |
 | Properties and their types | `app/dts/bindings/` |
 | Nodes become `pins[]`, and the checks of the build | `app/src/names.c`, `app/src/board.c` |
-| Analog nodes become lines of `INPUTS` | `app/include/inputs.h` |
+| Analog and sensor nodes become lines of `INPUTS` | `app/include/inputs.h` |
 | Pins and ADC are set up at boot | `board_init()` in `app/src/board.c` |
 | Names in assembly | `names_env` in `app/src/names.c` |
 | The system prompt | `write_hardware()` in `app/src/prompt.c` |
 | The state before every message | `add_user_message()` in `app/src/agent.c`, `app/src/commands/status.c` |
 
-For hardware that is neither a pin, a voltage nor on I2C, add an input or a function in C: see
+For hardware that is none of these, add an input or a function in C: see
 [Development](development.md).

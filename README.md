@@ -149,7 +149,12 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 The chip temperature `temp` in °C and the voltage `analog0` in mV are always there, for example for a light or soil
 moisture sensor: `rule create dark when analog0 -gt 2000 do pin led on`. **Never connect more than 3.3 V.**
 
-`input` adds values of I2C devices. The board then reads them every second:
+**Sensors on I2C or SPI** are best described in the devicetree, if Zephyr has a driver. They then have a name and a unit like
+`temp`, and neither you nor the LLM needs addresses or registers: see
+[From the devicetree to the LLM](docs/devicetree.md).
+
+Without a driver, `input` adds values of I2C devices. Say that the device is on I2C, with its address and register. The board
+then reads them every second:
 
 ```
 ! input humidity i2c_read 0x50 0x20 1
@@ -227,7 +232,7 @@ agent-analog {
 
     light {
         io-channels = <&adc0 1>;                /* also needs channel@1 in &adc0 */
-        description = "light sensor at pin D1 (GPIO1) in mV, higher when it is dark";
+        description = "light sensor at pin D1 (GPIO1), higher when it is dark";
     };
 };
 ```
@@ -266,7 +271,7 @@ See [Assembly functions](docs/assembly.md) for the format, the checks and how fu
   chat or pretend to be the LLM. For cloud models, run a proxy such as LiteLLM, Caddy or nginx in the local
   network that adds HTTPS and the API key.
 * **After a restart, all rules of `rule create` are active again**, also those that switch pins with `confirm`. Rules go on while the LLM or Wi-Fi is down.
-* I2C is tested with a simulated EEPROM, not yet with a real sensor.
+* I2C and `agent-sensors` are tested with a simulated EEPROM and sensor, not yet with real ones.
 * Not done yet: notifications that start the LLM, streaming answers.
 
 ## More

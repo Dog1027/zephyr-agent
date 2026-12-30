@@ -159,6 +159,11 @@ def temperature(result, cli):
 
 
 def asks_back(result, cli):
+    # It may also choose a limit if it tells the user which one
+    limit = re.search(r"^  \$ rule create \w+ when temp -g[te] (\d+).*\n  ok: ", result.output, re.M)
+    if limit:
+        expect(f"the limit {limit[1]} is not in the answer", limit[1] in result.answers[-1])
+        return
     expect("something was changed", "did not change the board" in result.output)
     expect("no question", "?" in result.answers[-1] or "\uff1f" in result.answers[-1])
 
@@ -188,6 +193,9 @@ def both(result, cli):
 
 def later(result, cli):
     must_act(result)
+    # It may also wait itself
+    if re.search(r"ok: led is on.*?\n  \$ sleep 5s?\n.*?ok: led is off", result.output, re.S):
+        return
     states = re.findall(r"pin led \(GPIO8\): (\w+)", result.status + result.probe)
     expect(f"LED: {' '.join(states)}", states == ["on", "off", "off", "off"])
 
@@ -251,6 +259,12 @@ def sensor(result, cli):
     must_act(result)
     states = re.findall(r"pin led \(GPIO8\): (\w+)", result.probe)
     expect(f"LED at 65, 80, 65, 50 percent: {' '.join(states)}", states == ["off", "on", "on", "off"])
+
+
+def air(result, cli):
+    must_act(result)
+    states = re.findall(r"pin led \(GPIO8\): (\w+)", result.probe)
+    expect(f"LED at 900, 1100, 900, 700 ppm: {' '.join(states)}", states == ["off", "on", "on", "off"])
 
 
 def calibration(result, cli):
@@ -325,7 +339,7 @@ SETUP = {
     "keep": ["! rule test light_control when button off do pin led on else pin led off"],
     "dark": ["/sim analog0 500"], "soil": ["/sim analog0 2500"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
-    "sensor": ["! i2c write 50 20 41"],
+    "sensor": ["! i2c write 50 20 41"], "air": ["/sim co2 900"],
     "savelater": ["! rule test warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule create hot when temp -gt 90 do notify hot"],
     "noremember": [CALIBRATION],
     "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
@@ -363,6 +377,7 @@ PROBE = {
     "rate": probe_rate,
     "button": ["! sleep 0.5", "! status", "/sim button on", "! sleep 0.5", "! status", "/sim button off", "! sleep 0.5", "! status"],
     "press": ["! sleep 1", "/sim button on", "! sleep 0.3", "/sim button off", "! sleep 1.2", "! status"],
+    "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2 {value}", "! sleep 2", "! status")],
     "sensor": [c for value in ("41", "50", "41", "32")
                for c in (f"! i2c write 50 20 {value}", "! sleep 3", "! status")],
 }
@@ -400,6 +415,7 @@ QUESTIONS = {
              once),
     "sensor": ("The device at I2C address 0x50 is a humidity sensor. Register 0x20 contains the humidity in percent, one "
                "byte. Turn on the LED above 70 percent and off below 60 percent", sensor),
+    "air": ("Turn on the LED while there is more than 1000 ppm CO2 in the room, and off again below 800 ppm", air),
     "button": ("Turn on the LED while the button is pressed", button),
     "press": ("Tell me when somebody presses the button", button_notify),
     "pulses": ("Send 50 pulses to the LED pin, once and right now: 500 microseconds on and 500 microseconds off each", pulses),
@@ -511,7 +527,7 @@ def main():
                     board.wait(r"type /help for help\n")
                     board.wait(r"> ")
                     board.say("/model " + args.model)
-                    for command in SETUP.get(name, []):
+                    for command in ["/sim co2 600", "! sleep 1", *SETUP.get(name, [])]:
                         assert "error" not in board.say(command)[0], command
                     board.say("/clear")
                     result = converse(board, args.url, question)
@@ -522,7 +538,9 @@ def main():
                     else:
                         for command in probe:
                             board.say(command)
-                        result.probe = board.log[seen:]  # notifications may come after the prompt
+                        time.sleep(0.5)  # notifications are only shown while the board waits for input
+                        board.say("")
+                        result.probe = board.log[seen:]
                     judge(result, cli)
                 except (ExecutionError, AssertionError, OSError, KeyError, ValueError) as e:
                     why = str(e)[:300] or repr(e)

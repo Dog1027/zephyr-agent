@@ -47,7 +47,7 @@
 
         analog0 {
             io-channels = <&adc0 0>;
-            description = "voltage at GPIO0 in mV, 0 to 3300, only useful if something is connected";
+            description = "voltage at GPIO0, 0 to 3300, only useful if something is connected";
         };
     };
 };

@@ -57,6 +57,8 @@ SCENARIOS = {
                         0.3, "off", at("2026-12-30 18:30:00"), 0.3, "on"],
     "analog": ["rule create x when analog0 -gt 2000 do pin led on else when analog0 -lt 1500 do pin led off", "/sim analog0 1000", 0.4, "off",
                "/sim analog0 2100", 0.4, "on", "/sim analog0 1700", 0.4, "on", "/sim analog0 1400", 0.4, "off"],
+    "sensor": ["rule create x when co2 -lt 500 do pin led on else pin led off", "waits", 0.2, "off", "/sim co2 400", 1.3, "on", "/sim co2 501", 1.3, "off",
+               "/sim co2 499", 1.3, "on"],
     "toggle": ["rule create x when button do pin led toggle", "off", "/sim button on", 0.1, "on", 0.3, "on", "/sim button off", 0.1, "on",
                "/sim button on", 0.1, "off", "/sim button off", 0.1, "off"],
     "two rules for one pin": ["rule create x when button do pin led on", "! rule create y when temp -gt 40 do pin led off", "/sim button on", 0.1, "on",
@@ -68,7 +70,7 @@ SETUP = {"a value that gets lost": ["! input level pin_get button"]}
 
 ERRORS = {
     "rule create x when": "there is no input ''", "rule create x when temp": "after temp, '' must be -gt", "rule create x when temp do pin led on": "after temp, 'do' must be -gt", "rule create x when temp -gt": "'' must be a whole number",
-    "rule create x when temp -gt 4x do pin led on": "'4x' must be a whole number", "rule create x when hum -gt 4 do pin led on": "there is no input 'hum', only temp analog0 clock led",
+    "rule create x when temp -gt 4x do pin led on": "'4x' must be a whole number", "rule create x when hum -gt 4 do pin led on": "there is no input 'hum', only temp analog0 co2 clock led",
     "rule create x when temp -gt 4 pin led on": "'pin' comes where do", "rule create x when temp -gt 4 for x do pin led on": "'x' must be a time for for",
     "rule create x when temp -gt 4 do pin lamp on": "there is no pin 'lamp'", "rule create x when temp -gt 4 do pin button on": "button is an input",
     "rule create x when temp -gt 4 do pin led maybe": "'maybe' must be on, off, toggle or blink", "rule create x when temp -gt 4 do pin led blink 5": "at least 20",
