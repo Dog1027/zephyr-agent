@@ -21,15 +21,17 @@
 static const struct allowed {
     const char *cmd; /* first word or words */
     bool changes; /* the board, if it succeeds. For a command of Zephyr, always true: its subcommands are not listed. */
-    const char *zephyr; /* a command of Zephyr: what its help does not say, for the LLM */
-    uint32_t (*pins)(const char *line); /* that it switches on: the user is asked if one of them needs it */
+    /* A command of Zephyr: what its help does not say, for the LLM. $ is a device that it may use. It is
+     * only available if the node agent has one, see devices_check_command().
+     */
+    const char *zephyr;
 } allowed[] = {
     { "help" },
     { "status" },
     { "led", true, "Switches an output right now. DEVICE and LED are not its name but a device and a number: copy the command "
-        "from the list of what is connected, for example led on leds 0. "
+        "from the list of what is connected, for example led on $. "
         "They can only be on or off. To blink, or for anything that goes on: a rule, for example rule create blink "
-        "after 0 do pin led blink 500. In rules, outputs have names instead of numbers", devices_led_pins },
+        "after 0 do pin led blink 500. In rules, outputs have names instead of numbers" },
     { "rule list" },
     { "rule manual" },
     { "rule", true },
@@ -38,9 +40,9 @@ static const struct allowed {
     { "function", true },
     { "memory list" },
     { "memory", true },
-    { "i2c", true, "The only bus is i2c0. All numbers are hexadecimal, with or without 0x, also in the output. "
-        "Example: i2c read i2c0 50 40 2 reads 2 bytes from register 40 on of the device with the address 50. "
-        "If it prints 01 2c, that is 0x012c = 300 if the high byte is first. i2c scan i2c0 prints a table: a number in "
+    { "i2c", true, "The bus is $. All numbers are hexadecimal, with or without 0x, also in the output. "
+        "Example: i2c read $ 50 40 2 reads 2 bytes from register 40 on of the device with the address 50. "
+        "If it prints 01 2c, that is 0x012c = 300 if the high byte is first. i2c scan $ prints a table: a number in "
         "it is the address of a device, -- is nothing" },
 };
 
@@ -112,21 +114,32 @@ static bool matches(const char *line, const char *cmd)
 static const struct allowed *find_allowed(const char *line)
 {
     for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
-        if (matches(line, allowed[i].cmd)) {
+        char example[48];
+
+        if (matches(line, allowed[i].cmd)
+            && (allowed[i].zephyr == NULL || devices_command_example(allowed[i].cmd, example, sizeof(example)))) {
             return &allowed[i];
         }
     }
     return NULL;
 }
 
+/* NULL if it is not a command of Zephyr */
 static const char *find_note(const char *line)
 {
-    for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
-        if (allowed[i].zephyr != NULL && matches(line, allowed[i].cmd)) {
-            return allowed[i].zephyr;
-        }
+    static char note[640];
+    const struct allowed *entry = find_allowed(line);
+    char example[48];
+    size_t n = 0;
+
+    if (entry == NULL || entry->zephyr == NULL) {
+        return NULL;
     }
-    return NULL;
+    devices_command_example(entry->cmd, example, sizeof(example));
+    for (const char *s = entry->zephyr; *s != '\0' && n < sizeof(note); s++) {
+        n += (size_t)snprintf(note + n, sizeof(note) - n, *s == '$' ? "%s" : "%.1s", *s == '$' ? example : s);
+    }
+    return note;
 }
 
 /* i2c, i2c -h or i2c read -h: these only print something */
@@ -143,7 +156,7 @@ static bool asks_for_help(const char *line)
     }
     snprintf(words, sizeof(words), "%.*s", (int)n, line);
     for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
-        if (n > 0 && n < sizeof(words) && matches(allowed[i].cmd, words)) {
+        if (n > 0 && n < sizeof(words) && matches(allowed[i].cmd, words) && allowed[i].zephyr == NULL) {
             return true;
         }
     }
@@ -195,6 +208,9 @@ void shell_describe(struct mj_out *out)
 
     for (size_t i = 0; i < ARRAY_SIZE(described); i++) {
         snprintf(line, sizeof(line), "%s -h", described[i]);
+        if (find_allowed(line) == NULL) {
+            continue;
+        }
         shell_backend_dummy_clear_output(sh);
         shell_execute_cmd(sh, line);
         mj_text(out, output(sh, false));
@@ -257,10 +273,20 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
         result.failed = true;
         return result;
     }
-    if (entry != NULL && entry->pins != NULL && !asks_for_help(line) && !command_ask_pins(entry->pins(line))) {
-        result.output = COMMAND_REFUSED;
-        result.refused = true;
-        return result;
+    if (note != NULL) {
+        static char error[256];
+        uint32_t gpios;
+
+        if (!devices_check_command(line, &gpios, error, sizeof(error))) {
+            result.output = error;
+            result.failed = true;
+            return result;
+        }
+        if (!command_ask_pins(gpios)) {
+            result.output = COMMAND_REFUSED;
+            result.refused = true;
+            return result;
+        }
     }
     command_input = (struct command_input){
         .line = line,

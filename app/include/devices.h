@@ -34,10 +34,12 @@ const char *devices_name(size_t i);
 const char *devices_description(size_t i);
 /* For the LLM: where it is possible in a rule, and with what */
 void devices_describe(size_t i, char *buf, size_t cap);
-/* GPIOs that a line with Zephyr's command led may switch on, bits are numbers. All that need a yes of the user if
- * that is not clear.
+/* Commands of Zephyr may only use what is in the node agent: led its outputs, i2c its bus.
+ * False and an error for the LLM if the line uses something else. gpios: what it switches on, bits are numbers.
  */
-uint32_t devices_led_pins(const char *line);
+bool devices_check_command(const char *line, uint32_t *gpios, char *error, size_t cap);
+/* The first device that cmd may use, as it is written in the command. False if there is none. */
+bool devices_command_example(const char *cmd, char *buf, size_t cap);
 /* Index, or -1 */
 int devices_find(const char *name);
 

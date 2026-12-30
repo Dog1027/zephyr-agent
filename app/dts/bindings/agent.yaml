@@ -20,8 +20,8 @@ properties:
   i2c:
     type: phandle
     description: |
-      Optional: the I2C controller for i2c_read, i2c_write and i2c_direct_read in assembly functions.
-      The command i2c and sensors with a driver do not need it.
+      Optional: the I2C controller that the LLM may use directly, with the command i2c and in assembly
+      functions. Sensors with a driver do not need it.
 
 child-binding:
   description: One thing that the LLM may use

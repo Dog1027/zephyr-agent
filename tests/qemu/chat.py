@@ -221,9 +221,15 @@ def conversation(b):
     assert "water_pump (GPIO5): off" in b.say("/status")[0]
     # The same for the command led, however it is written, but not for off
     b.say("! rule rm pump")
-    for c in ("led on leds 1", "led  on  leds  0x1", "led on leds 01 # x", 'led on "leds" 1', "led on le\\ds 1", "led set_brightness leds 1 100"):
+    for c in ("led on leds 1", "led  on  leds  0x1", "led on leds 01 # x", "led set_brightness leds 1 100"):
         out, _ = b.say(f"! {c}", user=["n"])
         assert "About to use water_pump (GPIO5)" in out and "The user refused" in out and "water_pump (GPIO5): off" in b.say("/status")[0], (c, out)
+    # Only what is in the node agent
+    for c, e in {'led on "leds" 1': "without quotes", "led on le\\ds 1": "without quotes", "led on leds 2": "led leds 2 is not available, only leds 0, leds 1",
+                 "led on gpio 0": "led gpio 0 is not available", "i2c scan i2c1": "error: i2c i2c1 is not available, only i2c0", "i2c read adc0 50 4 1": "only i2c0",
+                 "led blink leds 2 5 -h": "not available"}.items():
+        out = b.say(f"! {c}")[0]
+        assert e in out and "turning" not in out, (c, out)
     out, req = b.say("pump water", [call("led on leds 1"), reply("fine")], ["y"])
     assert outputs(req[1]) == ["leds: turning on LED 1"] and "water_pump (GPIO5): on" in b.say("/status")[0], out
     b.say("! led off leds 1")
@@ -234,11 +240,11 @@ def conversation(b):
         ("ls -la", "error: 'ls -la' is not an available command, see help"), ("", "error: "),
         ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help led", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("led --help", "led - LED commands"), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
         ("status", "temp.die_temp: 25 degrees C"), ("status  # look", "temp.die_temp: 25 degrees C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: sensors"),
-        ("led on leds", "error: on: wrong parameter count\non - "), ("led on nope 0", "error: LED device nope not found"),
-        ("led on leds led", "error: Invalid LED number parameter led"), ('led off leds 0', "leds: turning off LED 0"),
+        ("led on leds", "error: on: wrong parameter count\non - "), ("led on nope 0", "error: led nope 0 is not available, only leds 0, leds 1"),
+        ("led on leds led", "error: led leds led is not available"), ('led off leds 0', "leds: turning off LED 0"),
         ("rule create hot when temp.die_temp -gt 45 do pin led on until temp.die_temp -lt 42 do pin led off", "ok: hot is active"),
         ("rule led on temp.die_temp -gt 45 off temp.die_temp -lt 42", "error: NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not 'on'"),
-        ("led on leds 7", "error: leds: turning on LED 7\nError: -22\nSwitches an output"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),
+        ("led on leds 7", "error: led leds 7 is not available"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),
         ("led blink leds 0 200", "error: leds: blinking LED 0"), ("led on leds -1", "error: negative numbers"),
         ("sleep 1", "error: 'sleep 1' is not an available command"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
         ("rm hot", "error: 'rm hot' is not an available command, see help"), ("call adc_read 0", "error: 'call adc_read 0' is not an available command, see help"),
@@ -407,9 +413,9 @@ def conversation(b):
     out, req = b.say("read", [absent, absent, absent, reply("fine"), reply("fine")])
     assert all(outputs(x)[0] == "error: Failed to read from device: 51" for x in req[1:4]), req[-1]
     negative = "error: negative numbers are not possible here"
-    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "error: ", "i2c scan": "\nThe only bus is i2c0.", "i2c -h": "\nThe only bus is i2c0.",
+    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "error: ", "i2c scan": "\nThe bus is i2c0.", "i2c -h": "\nThe bus is i2c0.",
                  "i2c read -h": "Example: i2c read i2c0 50 40 2 reads", "i2c speed i2c0 x y": "wrong parameter count",
-                 "i2c read i2c0 50 0 -1": negative, "i2c read i2c0 50 0 \"-1\"": negative, "i2c direct_read i2c0 50 -1": negative}.items():
+                 "i2c read i2c0 50 0 -1": negative, "i2c read i2c0 50 0 \"-1\"": "error: ", "i2c direct_read i2c0 50 -1": negative}.items():
         out = b.say(f"! {c}")[0]
         assert e.lower() in out.lower(), (c, out)
     b.say("! i2c write_byte i2c0 50 48 85")
