@@ -41,7 +41,7 @@ static const char rules[] =
     "again. Only if the user's message says test or try, also \"as a test\", use rule test instead, for a new "
     "rule and for a change. If the user then wants to keep it, use rule create.\n"
     "5. For functions: they are in assembly, for calculations, for signals that are faster than 10 ms and for values "
-    "that are not in the list. Run function manual before you write the first one, then load it with function load. To "
+    "that are not in the list. They can send and measure pulses in microseconds, read analog inputs fast and use I2C. Run function manual before you write the first one, then load it with function load. To "
     "use it once, run function call. To use its value in rules: one rule runs it again and again, a second one has the "
     "condition. Never write one for what a rule can do alone.\n"
     "6. Only when the user asks you to remember something, run memory create. For a device: address, commands "

@@ -224,6 +224,10 @@ static bool term(struct parser *ps, bool or_before)
     else if (!number(ps->word, &t->value)) {
         return fail(ps, "'%s' must be a number to compare %s with", ps->word, name);
     }
+    if (names_find_pin(name) != NULL && t->value != 0 && t->value != MILLI) {
+        return fail(ps, "%s is a pin, it is only on or off. To get a number from it, such as the length of its pulses, "
+            "write a function, see function manual", name);
+    }
     next(ps);
     return true;
 }
@@ -317,6 +321,13 @@ static bool pin_action(struct parser *ps, struct rule_step *step)
 }
 
 /* A loaded function, or a built-in one with numbers. Whether it exists is checked later. */
+/* At the word when, after do. With what is there, the LLM only has to copy it. */
+static bool needs_two_rules(struct parser *ps)
+{
+    return fail(ps, "a rule cannot have when after do. Make two rules, both keep running: this one without that part, "
+        "and rule create NAME2 %s", ps->start);
+}
+
 static bool call_action(struct parser *ps, struct rule_step *step)
 {
     struct rule_call *call = &ps->calls->call[ps->calls->num];
@@ -338,6 +349,9 @@ static bool call_action(struct parser *ps, struct rule_step *step)
         call->args[call->num_args] = (int32_t)strtoll(ps->word, &end, strncmp(ps->word, "0x", 2) == 0 ? 16 : 10);
         if (names_find_pin(ps->word) != NULL) {
             call->args[call->num_args] = names_find_pin(ps->word)->gpio;
+        }
+        else if (is(ps, "when")) {
+            return needs_two_rules(ps);
         }
         else if (end == ps->word || *end != '\0') {
             return fail(ps, "'%s' is not a number: decimal, or hexadecimal with 0x", ps->word);
@@ -390,6 +404,9 @@ static bool actions(struct parser *ps, size_t branch)
             if (!call_action(ps, step)) {
                 return false;
             }
+        }
+        else if (is(ps, "when") && rule->kind != RULE_WHEN && ps->num_steps > 0) {
+            return needs_two_rules(ps);
         }
         else if (is(ps, "when")) {
             return fail(ps, "a rule with when is checked all the time, so do not use '%s' after do: rule create NAME "

@@ -254,7 +254,7 @@ static int call_builtin(const struct shell *sh, const struct fasm_builtin *built
     return 0;
 }
 
-/* s0 to the last one that is not 0, and the shared values that it provides */
+/* s0 to the last one that is not 0, not even s0 if there is something else, and the shared values that it provides */
 static int print_result(const struct shell *sh, const struct runtime_info *result)
 {
     size_t n = ARRAY_SIZE(result->s);
@@ -268,7 +268,7 @@ static int print_result(const struct shell *sh, const struct runtime_info *resul
         shell_print(sh, "error: %s stopped with fail %d", result->name, (int)result->last_fail);
         return -EIO;
     }
-    while (n > 1 && result->s[n - 1] == 0) {
+    while (n > (command_fasm.vars_out != 0 ? 0 : 1) && result->s[n - 1] == 0) {
         n--;
     }
     shell_fprintf(sh, SHELL_NORMAL, "ok: %s returned", result->name);

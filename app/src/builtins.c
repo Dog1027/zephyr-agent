@@ -74,7 +74,7 @@ static bool wait_while(uint8_t gpio, bool on, uint32_t start, uint32_t cycles)
 }
 
 /* Like pulseIn() of Arduino: a pulse that has already begun does not count */
-static int32_t builtin_pulse_us(const int32_t *a)
+static int32_t builtin_measure_pulse_us(const int32_t *a)
 {
     uint8_t gpio = (uint8_t)a[0];
     bool on = a[1] != 0;

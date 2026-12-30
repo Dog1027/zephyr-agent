@@ -316,11 +316,18 @@ def conversation(b):
     assert "pin button (GPIO9): off" in b.say("/status")[0]
     assert "button is an input and cannot be switched" in b.say("! rule create x every 1 do pin button on")[0]
     assert "ok: pin_get returned 0" in b.say("! function call pin_get button")[0]
-    assert "error: pulse_us returned -1" in b.say("! function call pulse_us button 1 20000")[0]
+    assert "error: measure_pulse_us returned -1" in b.say("! function call measure_pulse_us button 1 20000")[0]
+    out = b.say("x", [call("function manual"), call("function load <<EOF\n.func f\nli a0, led\nli a1, 1\nli a2, 9\ncall measure_pulse_us\nret\nEOF"),
+                      reply("no"), reply("no")])[0]
+    assert "led is an output, this only measures. To send a pulse: pin_set, delay_us, pin_set" in out, out
+    b.say("/clear")
+    for c in ("every 1 do call pin_get led when temp.die_temp -gt 20 do pin led on", "every 1 do call pin_get led; when temp.die_temp -gt 20 do pin led on"):
+        assert "Make two rules" in (out := b.say(f"! rule create x {c}")[0]) and out.endswith("rule create NAME2 when temp.die_temp -gt 20 do pin led on"), out
+    assert "button is a pin, it is only on or off" in b.say("! rule create x when button -lt 20 do pin led on")[0]
     b.say("! rule create blink after 0 do pin led blink 20")
     time.sleep(0.1)
     for level in (1, 0):
-        us = int(re.search(r"returned (\d+)", b.say(f"! function call pulse_us led {level} 90000")[0])[1])
+        us = int(re.search(r"returned (\d+)", b.say(f"! function call measure_pulse_us led {level} 90000")[0])[1])
         assert 15000 < us < 25000, us
     b.say("! rule rm blink")
     b.say("! led off leds 0")
@@ -466,7 +473,7 @@ def conversation(b):
     assert "no input 'humidity', only clock led water_pump button temp.die_temp analog0.voltage" in outputs(req[2])[0], req[2]
     time.sleep(0.5)
     out = outputs(req[3])[0] + b.say("/status")[0]
-    assert "ok: sensor returned s0=0 humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
+    assert "ok: sensor returned humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write i2c0 50 20 50")
     time.sleep(0.5)
     out = b.say("/status")[0]

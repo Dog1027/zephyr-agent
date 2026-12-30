@@ -470,6 +470,20 @@ static bool claim_pin(struct fasm *as, const struct fasm_builtin *call, uint8_t 
     return FASM_FAIL(as, FASM_E_PIN, "%s: %ld is not a pin", call->name, (long)(int32_t)as->value[r]);
 }
 
+/* LLMs call it to send a pulse. That can only be seen if the pin is known. */
+static bool is_no_output(struct fasm *as, uint8_t r)
+{
+    const struct fasm_env *env = as->env;
+
+    for (size_t i = 0; (as->known & BIT32(r)) != 0 && i < env->num_pins; i++) {
+        if (as->value[r] == env->pins[i].gpio && !env->pins[i].input) {
+            return FASM_FAIL(as, FASM_E_PIN, "%s is an output, this only measures. To send a pulse: pin_set, "
+                "delay_us, pin_set", env->pins[i].name);
+        }
+    }
+    return true;
+}
+
 bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index)
 {
     struct fasm_token t = fasm_ident(as);
@@ -487,6 +501,9 @@ bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index)
             }
         }
         if ((call->flags & FASM_BUILTIN_USES_PIN) != 0 && !claim_pin(as, call, first_arg)) {
+            return false;
+        }
+        if ((call->flags & FASM_BUILTIN_MEASURES) != 0 && !is_no_output(as, first_arg)) {
             return false;
         }
         if ((call->flags & FASM_BUILTIN_NO_RESULT) == 0) {

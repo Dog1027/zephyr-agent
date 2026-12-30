@@ -52,7 +52,7 @@ stop:
 | `i2c_write` | device, register, value, 0–3 bytes | 0; -1 on error |
 | `i2c_direct_read` | device, bytes to skip, 1–3 bytes | as `i2c_read`, without sending a register |
 | `delay_us` | microseconds | |
-| `pulse_us` | pin, 1 or 0, longest wait in µs | how long the next pulse is on (1) or off (0) in µs; -1 if there is none |
+| `measure_pulse_us` | input pin, 1 or 0, longest wait in µs | how long the next pulse is on (1) or off (0) in µs; -1 if there is none |
 | `adc_read` | GPIO number of an analog input | its voltage right now in mV, -1 if there is no such input |
 | `time_us` | | time in microseconds, for differences |
 
@@ -129,8 +129,7 @@ function before agreeing to it. Protect dangerous hardware with hardware.
 
 ## Running
 
-* One thread runs all rules in rounds of 10 ms, and the functions that they call. `function call` in the shell runs a function
-  right away, while the rules wait.
+* Every rule has its own thread, which also runs the functions that it calls. While a function runs, no other rule does.
 * A rule whose function fails 3 times in a row is stopped and its pins are switched off. The others go on.
 * After a crash or a hang (watchdog, about 1 s) the board restarts and says which function it was. Saved rules
   are not started then.

@@ -69,7 +69,7 @@ const char isa_example[] =
     "li a0, tacho\n"
     "li a1, 1\n"
     "li a2, 40000      # wait 40 ms at most\n"
-    "call pulse_us\n"
+    "call measure_pulse_us\n"
     "blt a0, zero, bad # if there was no pulse\n"
     "mv t0, a0         # t0 = result, how long the pulse was in us\n"
     "# on and off are equally long, 2 pulses per turn: one turn is t0 * 4\n"

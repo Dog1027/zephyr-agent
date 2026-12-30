@@ -36,6 +36,7 @@ struct fasm_builtin {
 };
 #define FASM_BUILTIN_USES_PIN  0x1U /* drives the pin in the first argument, a constant */
 #define FASM_BUILTIN_NO_RESULT 0x2U /* changes no register */
+#define FASM_BUILTIN_MEASURES  0x8U /* in a function, the first argument is not an output pin */
 #define FASM_BUILTIN_NOT_IN_SHELL 0x4U /* makes no sense in the shell */
 
 /* Its name can be used as a number: li a0, led */
