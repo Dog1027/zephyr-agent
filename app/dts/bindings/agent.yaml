@@ -10,7 +10,10 @@ description: |
     a child of gpio-leds                      an output, off at boot; also for relays
     a child of gpio-keys                      an input, on or off; also for switches
     a voltage-divider                         an input in mV
-    a sensor with a driver, plus channel      an input in unit, read once per second
+    a sensor with a driver, plus channel      an input in unit
+
+  A voltage or sensor is only read while a rule uses it, every 100 ms or every second, and when
+  status shows it.
 
   See docs/devicetree.md for more.
 
@@ -20,8 +23,7 @@ properties:
   i2c:
     type: phandle
     description: |
-      Optional: the I2C controller for the i2c commands of the user, and for the command
-      input with devices that have no driver. Sensors with a driver do not need it.
+      Optional: the I2C controller for the i2c commands, for devices that have no driver. Sensors with a driver do not need it.
 
 child-binding:
   description: One thing that the LLM may use

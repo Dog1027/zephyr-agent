@@ -210,6 +210,27 @@ def errors():
             assert f"time: {day} 00:01 {day.strftime('%a').lower()}" in board.say("! status")[0], day
         board.say("/timezone +8")
         board.say(at("2026-12-30 07:05:00"))
+        # Inputs are read when a command asks, and regularly only while a rule uses them
+        for temp in (31, 32, -5, 25):
+            assert f"temp: {temp} C" in board.say(f"/sim temp {temp}")[0] + board.say("! status")[0]
+        assert "co2: cannot be read" in board.say("! status")[0]
+        assert board.say("! rule create air when co2 -gt 1000 and temp -gt 0 do pin led on")[0].endswith("It reads temp every 1 s, co2 every 1 s")
+        board.say("! sleep 0.1")
+        assert "It waits for a value" in board.say("! rule list")[0] and "\n  reads temp every 1 s, co2 every 1 s" in board.say("! rule list")[0]
+        assert "  reads " not in board.say("! status")[0]
+        board.say("! rule rm air")
+        assert "  reads " not in board.say("! rule list")[0]
+        # Also those that a function reads
+        get = "function load <<EOF\n.func get\nlw t0, ctx.co2\nsw t0, ctx.s0\nret\nEOF"
+        out = board.say("load it", [call("function manual"), call(get + "\nfunction call get"), reply("no"), reply("no")], ["y"])[0]
+        assert "error: a value that it reads has no value yet or cannot be read" in out, out
+        assert "It reads co2 every 1 s" in board.say("! rule create often every 1 do call get")[0]
+        board.say("! sleep 0.1")
+        assert "It waits for a value" in board.say("! rule list")[0]
+        board.say("! rule rm often")
+        board.say("/sim co2 700")
+        assert "ok: get returned s0=700" in board.say("! function call get")[0]
+        board.say("! function rm get")
         # Notifications, now with the time
         board.say("! rule create warm when temp -gt 20 do notify it's warm; notify \"second text\"")
         board.wait(r"\[notify\] 07:05 warm: second text\n> ")

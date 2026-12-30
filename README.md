@@ -140,19 +140,22 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 * **`at`** runs every day, on the given days, or `once`. `clock` is the time of the day in conditions. Both wait until the
   time is known: the board gets it over Wi-Fi (`pool.ntp.org`), and you set the time zone once with `/timezone +8`. There
   is no daylight saving time. Times that pass while the board is off are skipped.
-* Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but `temp` and
-  analog inputs are only read every 100 ms.
+* Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but
+  analog inputs are only read every 100 ms, and `temp` and other sensors every second.
 * **Several rules may use the same pin: the last action counts.** `rule create` with the same name replaces a rule.
 * `rule rm` deletes a rule and switches its pins off. A rule with `after` or `once` ends by itself and is then deleted.
 
 ### Sensor values
 
-The chip temperature `temp` in °C and the voltage `analog0` in mV are always there, for example for a light or soil
+The chip temperature `temp` in °C and the voltage `analog0` in mV come with every board, for example for a light or soil
 moisture sensor: `rule create dark when analog0 -gt 2000 do pin led on`. **Never connect more than 3.3 V.**
 
 **Sensors on I2C or SPI** are best described in the devicetree, if Zephyr has a driver. They then have a name and a unit like
 `temp`, and neither you nor the LLM needs addresses or registers: see
 [From the devicetree to the LLM](docs/devicetree.md).
+
+They are read regularly only while a rule uses them: `rule list` shows what each rule reads and how often. Otherwise,
+they are read when you send a message or a command asks for them.
 
 Without a driver, the `i2c` commands read and write such a device once. For a value in rules, it needs an
 [assembly function](docs/assembly.md#shared-values).

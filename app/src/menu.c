@@ -136,9 +136,6 @@ static void simulate(const char *arg)
     const struct fasm_pin *pin;
 
     snprintf(name, sizeof(name), "%.*s", (int)strcspn(arg, " "), arg);
-    if (strcmp(name, "temp") == 0) {
-        board_simulate_temp((int32_t)strtol(arg + strlen(name), NULL, 10));
-    }
     if (strcmp(name, "time") == 0) {
         clock_set(strtoll(arg + strlen(name), NULL, 10));
     }

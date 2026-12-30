@@ -23,7 +23,7 @@ enum runtime_err {
     RUNTIME_E_ASM, /* details in struct fasm */
     RUNTIME_E_FULL,
     RUNTIME_E_NOT_FOUND,
-    RUNTIME_E_NO_VALUE, /* a shared value that it reads */
+    RUNTIME_E_NO_VALUE, /* a shared value or an input that it reads */
 };
 
 struct runtime_info {
@@ -32,7 +32,8 @@ struct runtime_info {
     uint32_t period_ms;
     bool once; /* ends by itself */
     bool disabled; /* after too many failures */
-    bool waiting; /* because a shared value has no value */
+    bool waiting; /* because something that it reads has no value */
+    uint32_t inputs_in; /* inputs that it reads, bits are indexes in inputs[] */
     uint32_t vars_in; /* shared values that it reads, bits are indexes */
     uint32_t gpio_used;
     /* Of its functions */

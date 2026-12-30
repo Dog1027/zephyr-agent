@@ -140,7 +140,7 @@ battery_adc: battery-adc {
 ```
 
 **Sensors** can be on I2C, SPI or any other bus. Zephyr's driver talks to the sensor, and the LLM only sees a name with a
-value, like `temp`. For several values of one sensor, add a node for each. This is a humidity and temperature sensor SHT31:
+value. `temp`, the chip temperature, is one as well: see the overlay of the board. For several values of one sensor, add a node for each. This is a humidity and temperature sensor SHT31:
 
 ```dts
 &i2c0 {
@@ -177,8 +177,8 @@ value, like `temp`. For several values of one sensor, add a node for each. This 
 | `scale` | Values are whole numbers. With 10, they are in tenths; explain that in the description. 1 if it is missing |
 
 The `compatible` of the sensor selects the driver, see
-[Zephyr's list](https://docs.zephyrproject.org/latest/build/dts/api/bindings.html). Each value is read once per second. If
-that fails three times in a row, `status` shows `cannot be read`, and rules with this value in a condition wait with their
+[Zephyr's list](https://docs.zephyrproject.org/latest/build/dts/api/bindings.html). A value is only read while a rule uses it, once per second, and when a
+command or a message to the LLM needs it. If that fails three times in a row, `status` shows `cannot be read`, and rules that use this value wait with their
 pins off. Drivers that need long for a value delay the other inputs.
 
 **In a file of your own**, you can also change what the board has. `status = "disabled"` hides a node, as usual in Zephyr,
@@ -280,8 +280,9 @@ To see the system prompt of your own board, enter `/debug raw` before a message:
 ! rule create water when light -lt 1500 and door on for 60 do pin water_pump on; sleep 5; pin water_pump off
 ```
 
-On and off always follow `gpios`: with `GPIO_ACTIVE_LOW`, `on` is the low level. Rules check pins every 10 ms, and analog inputs
-are read every 100 ms, as the average of 16 samples. Sensors are read once per second.
+On and off always follow `gpios`: with `GPIO_ACTIVE_LOW`, `on` is the low level. Rules check pins every 10 ms, and the analog inputs
+that they use every 100 ms, as the average of 16 samples. Sensors are read once per second. `rule list` shows what each rule
+reads. Without a rule, nothing is read in the background.
 
 **Assembly functions**: outputs are constants, and the values from the start of the run are in `ctx`:
 

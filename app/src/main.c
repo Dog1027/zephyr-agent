@@ -13,7 +13,6 @@
 #include "console.h"
 #include "crash.h"
 #include "function_list.h"
-#include "inputs.h"
 #include "memory_list.h"
 #include "menu.h"
 #include "rule_list.h"
@@ -75,7 +74,6 @@ int main(void)
         printk("Init failed: %d\n", ret);
         return ret;
     }
-    inputs_start();
 
     if (IS_ENABLED(CONFIG_APP_SELFTEST)) {
         k_sleep(K_SECONDS(2)); /* time for the monitor to attach */

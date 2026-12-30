@@ -59,8 +59,8 @@ int command_before_i2c(struct command_hook *hook);
 void command_after_i2c_scan(struct command_hook *hook, const char *output);
 void command_after_i2c_read(struct command_hook *hook, const char *output);
 
-/* All rules, active or saved: rule.c */
-void command_print_rules(const struct shell *sh);
+/* All rules, active or saved, details: with the inputs that they read: rule.c */
+void command_print_rules(const struct shell *sh, bool details);
 
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);

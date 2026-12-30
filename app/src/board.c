@@ -4,7 +4,6 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
-#include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/sys/util.h>
 
@@ -39,6 +38,9 @@ int board_init(void)
             return ret;
         }
     }
+#ifdef PORT_SIMULATED_TEMP
+    board_simulate_sensor("temp", PORT_SIMULATED_TEMP);
+#endif
     return init_analog();
 }
 
@@ -194,59 +196,27 @@ static int init_analog(void)
 #ifdef BOARD_SENSORS
 #include <zephyr/drivers/sensor.h>
 
-#define SENSOR_PERIOD_MS 1000
-#define SENSOR_MAX_FAILS 3 /* a single one may be a disturbance */
-
-struct sensor_input {
-    const struct device *dev;
-    enum sensor_channel channel;
-    int32_t scale;
-    /* Most sensors need some time for each value, so not as often as the other inputs */
-    int64_t next;
-    int32_t value; /* the last good one */
-    int ret;
-    int fails; /* in a row */
-};
-
-static int read_sensor(struct sensor_input *s, int32_t *value)
+static int read_sensor(const struct device *dev, enum sensor_channel channel, int32_t scale, int32_t *value)
 {
-    int64_t now = k_uptime_get();
+    struct sensor_value v;
+    int ret = device_is_ready(dev) ? sensor_sample_fetch(dev) : -ENODEV;
 
-    if (now >= s->next) {
-        struct sensor_value v;
-
-        int ret = device_is_ready(s->dev) ? sensor_sample_fetch(s->dev) : -ENODEV;
-
-        s->next = now + SENSOR_PERIOD_MS;
-        if (ret == 0) {
-            ret = sensor_channel_get(s->dev, s->channel, &v);
-        }
-        if (ret == 0) {
-            int64_t micro = sensor_value_to_micro(&v) * s->scale;
-
-            s->value = (int32_t)((micro + (micro < 0 ? -500000 : 500000)) / 1000000);
-            s->fails = 0;
-            s->ret = 0;
-        }
-        else if (++s->fails >= SENSOR_MAX_FAILS) {
-            s->ret = ret;
-        }
+    if (ret == 0) {
+        ret = sensor_channel_get(dev, channel, &v);
     }
-    *value = s->value;
-    return s->ret;
+    if (ret == 0) {
+        int64_t micro = sensor_value_to_micro(&v) * scale;
+
+        *value = (int32_t)((micro + (micro < 0 ? -500000 : 500000)) / 1000000);
+    }
+    return ret;
 }
 
 #define DEFINE_SENSOR(node)                                                                       \
-    int BOARD_READ(node)(int32_t *value)                                                   \
+    int BOARD_READ(node)(int32_t *value)                                                          \
     {                                                                                             \
-        static struct sensor_input input = {                                                      \
-            .dev = DEVICE_DT_GET(AGENT_DEVICE(node)),                                       \
-            .channel = _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)),               \
-            .scale = DT_PROP(node, scale),                                                        \
-            .ret = -EAGAIN,                                                                       \
-        };                                                                                        \
-                                                                                                  \
-        return read_sensor(&input, value);                                                        \
+        return read_sensor(DEVICE_DT_GET(AGENT_DEVICE(node)),                                     \
+            _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)), DT_PROP(node, scale), value); \
     }
 AGENT_SENSORS(DEFINE_SENSOR)
 
@@ -278,44 +248,6 @@ bool board_simulate_sensor(const char *name, int32_t value)
 }
 #endif
 #endif
-
-/* --- Temperature --- */
-
-#if defined(PORT_SIMULATED_TEMP)
-static int32_t simulated_temp = PORT_SIMULATED_TEMP;
-
-void board_simulate_temp(int32_t temp)
-{
-    simulated_temp = temp;
-}
-#endif
-
-int board_read_temp(int32_t *temp)
-{
-#if defined(PORT_SIMULATED_TEMP)
-    *temp = simulated_temp;
-    return 0;
-#elif defined(CONFIG_SENSOR) && DT_NODE_HAS_STATUS(DT_ALIAS(die_temp0), okay)
-    static const struct device *const dev = DEVICE_DT_GET(DT_ALIAS(die_temp0));
-    struct sensor_value val;
-    int ret;
-
-    if (!device_is_ready(dev)) {
-        return -ENODEV;
-    }
-    ret = sensor_sample_fetch(dev);
-    if (ret == 0) {
-        ret = sensor_channel_get(dev, SENSOR_CHAN_DIE_TEMP, &val);
-    }
-    if (ret == 0) {
-        *temp = val.val1;
-    }
-    return ret;
-#else
-    ARG_UNUSED(temp);
-    return -ENOTSUP;
-#endif
-}
 
 /* --- Watchdog --- */
 

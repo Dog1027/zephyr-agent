@@ -127,18 +127,20 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 * **`until`** 是返回時使用的另一個條件。
 * **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
   板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
-* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但 `temp` 與類比輸入每 100 ms
-  才讀取一次。
+* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但類比輸入每 100 ms
+  才讀取一次，`temp` 與其他感測器每秒一次。
 * **好幾條規則可以使用同一支腳，以最後的動作為準。** 用相同的名稱 `rule create` 就取代舊規則。
 * `rule rm` 會刪除規則並關閉它的腳位。`after` 與 `once` 的規則做完就自動結束並刪除。
 
 ### 感測器數值
 
-晶片溫度 `temp`（°C）與電壓 `analog0`（mV）是固定的輸入，後者可接光線或土壤濕度感測器：
+晶片溫度 `temp`（°C）與電壓 `analog0`（mV）是每塊板子都有的輸入，後者可接光線或土壤濕度感測器：
 `rule create dark when analog0 -gt 2000 do pin led on`。**電壓絕不能超過 3.3 V。**
 
 **I2C 或 SPI 的感測器**，只要 Zephyr 有驅動，最好寫在 devicetree。它會和 `temp` 一樣有名稱與單位，你和 LLM 都不需要知道
 位址或暫存器：見[從 devicetree 到 LLM](docs/devicetree.md)（英文）。
+
+只有規則用到時才會定期讀取：`rule list` 會顯示每條規則讀什麼、多久一次。其他時候，在你送出訊息或指令需要時才讀。
 
 沒有驅動時，可以用 `i2c` 指令讀寫一次。要在規則中使用它的數值，需要[組語函式](docs/assembly.md#shared-values)（英文）。
 

@@ -46,6 +46,9 @@ struct fn_ctx {
 /* By name, "GPIO8" or "8". NULL if there is none. */
 const struct fasm_pin *names_find_pin(const char *name);
 
+/* The inputs that an assembled function reads, bits are indexes in inputs[] */
+uint32_t names_inputs(const struct fasm *as);
+
 /* The runtime fills in the shared values */
 extern const struct fasm_env names_env;
 

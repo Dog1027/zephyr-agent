@@ -55,7 +55,7 @@ BUILD_ASSERT((0 AGENT_PINS(PLUS_BIT)) == PINS_MASK, "agent: a GPIO number is use
         .name = (_name), .offset = offsetof(struct fn_ctx, _member), .perm = (_perm)              \
     }
 
-#define INPUT_FIELD(_name, _unit, _description, _read) FIELD(#_name, in[INPUT_##_name], FASM_R),
+#define INPUT_FIELD(_name, _unit, _description, _period_ms, _read) FIELD(#_name, in[INPUT_##_name], FASM_R),
 
 /* pin[] has the same order as pins[] */
 #define PIN_FIELD(node) FIELD(AGENT_NAME(node), pin[PIN_INDEX(node)], FASM_R),
@@ -73,6 +73,14 @@ static const struct fasm_field fields[] = {
     FIELD("s6", s[6], FASM_R | FASM_W),
     FIELD("s7", s[7], FASM_R | FASM_W),
 };
+
+BUILD_ASSERT(ARRAY_SIZE(fields) <= 64);
+
+uint32_t names_inputs(const struct fasm *as)
+{
+    /* The inputs are behind time_ms */
+    return (uint32_t)((as->fields_in >> 1) & BIT64_MASK(NUM_INPUTS));
+}
 
 const struct fasm_env names_env = {
     .fields = fields,

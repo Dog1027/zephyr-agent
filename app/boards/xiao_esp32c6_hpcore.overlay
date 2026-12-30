@@ -35,6 +35,13 @@
             description = "BOOT button, on while it is pressed";
         };
 
+        temp {
+            device = <&coretemp>; /* in the chip */
+            channel = "die_temp";
+            unit = "C";
+            description = "chip temperature";
+        };
+
         analog0 {
             device = <&analog0_adc>;
             description = "voltage at pin D0 (GPIO0), 0 to 3300, only useful if something is connected";

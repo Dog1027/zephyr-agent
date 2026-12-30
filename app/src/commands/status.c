@@ -8,6 +8,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
     char time[96];
 
+    inputs_read(UINT32_MAX);
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         int32_t value;
 
@@ -41,7 +42,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
         shell_print(sh, "pin %s (GPIO%u): %s", pins[i].name, pins[i].gpio,
             board_pin_is_on(pins[i].gpio) ? "on" : "off");
     }
-    command_print_rules(sh);
+    command_print_rules(sh, false);
     command_print_functions(sh);
     return 0;
 }

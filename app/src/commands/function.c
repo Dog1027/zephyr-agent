@@ -29,7 +29,7 @@ int command_print_error(const struct shell *sh, enum runtime_err err, const char
         return -EBUSY;
     }
     if (err == RUNTIME_E_NO_VALUE) {
-        shell_print(sh, "error: a shared value that it reads has no value yet, see status");
+        shell_print(sh, "error: a value that it reads has no value yet or cannot be read, see status");
         return -EIO;
     }
     if (as->err_line == 0) {

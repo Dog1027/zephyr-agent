@@ -47,6 +47,10 @@
         };
     };
 
+    temp_sensor: temp-sensor {
+        compatible = "zephyr,generic-emul-sensor";
+    };
+
     co2_sensor: co2-sensor {
         compatible = "zephyr,generic-emul-sensor";
     };
@@ -96,6 +100,13 @@
         button {
             device = <&push_button>;
             description = "Push button, on while it is pressed";
+        };
+
+        temp {
+            device = <&temp_sensor>;
+            channel = "die_temp";
+            unit = "C";
+            description = "chip temperature";
         };
 
         analog0 {

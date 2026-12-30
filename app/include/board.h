@@ -1,6 +1,6 @@
 /* Hardware access. Most of it goes through Zephyr's drivers and the devicetree and works on
- * every board: the pins and inputs (agent), the temperature (alias die-temp0) and the watchdog
- * (alias watchdog0).
+ * every board: the pins and inputs (agent) and the watchdog (alias
+ * watchdog0).
  *
  * What Zephyr does not offer is in src/port/<name>/port.h, selected by CONFIG_APP_PORT:
  *   PORT_NAME               for the user and the LLM
@@ -45,7 +45,6 @@ void board_pins_off(uint32_t mask);
 #ifdef CONFIG_GPIO_EMUL
 /* Changes the level of an input, on or off as in the devicetree */
 void board_simulate_input(uint8_t gpio, bool on);
-void board_simulate_temp(int32_t temp);
 #endif
 
 /* int board_read_<name>(int32_t *value) for each analog input and sensor of the node agent: 0
@@ -79,9 +78,6 @@ bool board_simulate_analog(const char *name, int32_t mv);
 bool board_simulate_sensor(const char *name, int32_t value);
 #endif
 #endif
-
-/* Chip temperature in degrees Celsius. -ENOTSUP if the board has no sensor. */
-int board_read_temp(int32_t *temp);
 
 /* Resets the chip unless board_watchdog_feed() is called at least every 500 ms.
  * Without a watchdog in the devicetree, these do nothing.

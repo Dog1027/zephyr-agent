@@ -25,6 +25,7 @@ static volatile uint32_t code[RUNTIME_ENTRIES][FASM_MAX_WORDS] __aligned(16);
 struct function {
     bool used;
     uint32_t gpio_used;
+    uint32_t inputs_in;
     uint32_t vars_in;
     uint32_t vars_out;
     struct fn_ctx ctx;
@@ -38,6 +39,7 @@ struct active_rule {
     bool waiting;
     char name[FASM_MAX_NAME + 1];
     uint32_t gpio_used; /* with those of its functions, as the following */
+    uint32_t inputs_in;
     uint32_t vars_in;
     uint32_t vars_out;
     uint8_t fails_in_a_row;
@@ -127,17 +129,21 @@ static struct active_rule *find(const char *name)
     return NULL;
 }
 
-/* After a rule ended: values that nobody writes any more, and names that nobody uses */
-static void update_vars(void)
+/* After a rule started or ended: values that nobody writes any more, names that nobody uses, and the
+ * inputs that must be read
+ */
+static void update_used(void)
 {
-    uint32_t used = 0, written = 0;
+    uint32_t used = 0, written = 0, inputs_in = 0;
 
     for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
         if (rules[i].used) {
             used |= rules[i].vars_in | rules[i].vars_out;
             written |= rules[i].disabled ? 0 : rules[i].vars_out;
+            inputs_in |= rules[i].disabled ? 0 : rules[i].inputs_in;
         }
     }
+    inputs_use(inputs_in);
     vars_valid &= written;
     for (size_t i = 0; i < FASM_MAX_VARS; i++) {
         if ((used & BIT(i)) == 0) {
@@ -163,12 +169,9 @@ static void end(struct active_rule *r)
     r->used = false;
 }
 
-/* Whether everything that it reads has a value. If not, its pins must not stay on because of an
- * old one.
+/* Whether all that it reads is known. Otherwise, it waits with its pins off, so that they do not stay on
+ * because of an old value.
  */
-BUILD_ASSERT(NUM_INPUTS <= 32);
-
-/* Whether all that its conditions read is known. Otherwise, it waits with its pins off. */
 static bool has_values(struct active_rule *r)
 {
     struct clock_time now;
@@ -177,7 +180,7 @@ static bool has_values(struct active_rule *r)
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         int32_t value;
 
-        missing |= (r->rule.inputs_in & BIT(i)) != 0 && !inputs_get(i, &value);
+        missing |= (r->inputs_in & BIT(i)) != 0 && !inputs_get(i, &value);
     }
     if (missing && !r->waiting) {
         board_pins_off(r->gpio_used);
@@ -199,13 +202,13 @@ static void run_round(void)
         if (!rule_run(&r->rule, &r->state, k_uptime_get_32(), r->name)) {
             free_functions(&r->rule); /* finished: its pins stay as they are */
             r->used = false;
-            update_vars();
+            update_used();
         }
         running = NULL;
         if (r->fails_in_a_row >= RUNTIME_MAX_FAILS) {
             r->disabled = true;
             board_pins_off(r->gpio_used);
-            update_vars();
+            update_used();
             events_add(EVENT_STOPPED, r->name, r->last_fail);
         }
     }
@@ -258,6 +261,7 @@ static void install(size_t index, const struct fasm *as)
     memset(p, 0, sizeof(*p));
     p->used = true;
     p->gpio_used = as->gpio_used;
+    p->inputs_in = names_inputs(as);
     p->vars_in = as->vars_in;
     p->vars_out = as->vars_out;
     crash_set_name(index, as->name);
@@ -276,6 +280,9 @@ enum runtime_err runtime_call_function(const char *src, size_t len, const int32_
 
     if (assemble(src, len, as) != FASM_OK) {
         return RUNTIME_E_ASM;
+    }
+    if (!inputs_read(names_inputs(as))) {
+        return RUNTIME_E_NO_VALUE;
     }
     k_mutex_lock(&lock, K_FOREVER); /* so the rules wait until it is finished */
     if ((as->vars_in & ~vars_valid) == 0) {
@@ -320,6 +327,7 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
     enum runtime_err err = RUNTIME_OK;
     struct active_rule *r;
     size_t n = 0, in_use = 0;
+    uint32_t inputs_in = rule->inputs_in;
 
     k_mutex_lock(&lock, K_FOREVER);
     r = find(name);
@@ -339,6 +347,10 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
             *failed = n;
             break;
         }
+        inputs_in |= functions[index[n]].inputs_in;
+    }
+    if (err == RUNTIME_OK) {
+        inputs_read(inputs_in); /* now, so that it does not start with waiting */
     }
 
     k_mutex_lock(&lock, K_FOREVER);
@@ -359,6 +371,7 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
         strncpy(r->name, name, sizeof(r->name) - 1);
         r->rule = *rule;
         r->gpio_used = rule->gpio_used;
+        r->inputs_in = inputs_in;
         r->vars_in = rule->vars_in;
         for (size_t i = 0; i < num_calls; i++) {
             const struct function *p = &functions[index[i]];
@@ -381,7 +394,7 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
             functions[index[--n]].used = false;
         }
     }
-    update_vars();
+    update_used();
     k_mutex_unlock(&lock);
     return err;
 }
@@ -394,7 +407,7 @@ enum runtime_err runtime_stop_rule(const char *name)
     r = find(name);
     if (r != NULL) {
         end(r);
-        update_vars();
+        update_used();
     }
     k_mutex_unlock(&lock);
     return r != NULL ? RUNTIME_OK : RUNTIME_E_NOT_FOUND;
@@ -498,6 +511,7 @@ bool runtime_get_rule(size_t i, struct runtime_info *info)
         info->once = r->rule.once || (r->rule.kind == RULE_AFTER && r->rule.period_ms > 0);
         info->disabled = r->disabled;
         info->waiting = r->waiting && !r->disabled;
+        info->inputs_in = r->inputs_in;
         info->vars_in = r->vars_in;
         info->gpio_used = r->gpio_used;
         info->runs = r->runs;
