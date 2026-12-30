@@ -292,10 +292,22 @@ def at(text):
     return f"/sim time {calendar.timegm(time.strptime(text, '%Y-%m-%d %H:%M:%S')) - 8 * 3600}"
 
 
+def changed(result, cli):
+    led_states("on", "off", "on")(result, cli)
+    expect("there are several rules now", len(re.findall(r"^active: ", result.status, re.M)) == 1)
+
+
+def changed_saved(result, cli):
+    changed(result, cli)
+    expect("the change is not saved, but the old rule was", re.search(r"^active: .*\(saved\)", result.status, re.M))
+
+
 NOW = ["/timezone +8", at("2026-12-30 14:10:00")]
 CALIBRATION = "! i2c write 50 40 01 2c"  # 300
 # Commands of the user in the conversation before
 SETUP = {
+    "change": ["! rule light_control when button on do pin led on else pin led off"],
+    "changesaved": ["! rule light_control when button on do pin led on else pin led off", "! save light_control"],
     "dark": ["/sim analog0 500"], "soil": ["/sim analog0 2500"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
     "sensor": ["! i2c write 50 20 41"],
@@ -311,6 +323,8 @@ SETUP = {
 
 # Commands of the user afterwards, to see whether it works
 PROBE = {
+    **{name: ["! sleep 0.3", "! status", "/sim button on", "! sleep 0.3", "! status", "/sim button off", "! sleep 0.3", "! status"]
+       for name in ("change", "changesaved")},
     "dark": [c for mv in (500, 2300, 500) for c in (f"/sim analog0 {mv}", "! sleep 1.5", "! status")],
     "soil": ["/sim analog0 2500", "! sleep 1.5", "/sim analog0 900", "! sleep 1.5", "! status"],
     "weekdays": [c for t in ("2027-01-02 06:59:59", "2027-01-04 05:59:59", "2027-01-04 06:59:59") for c in (at(t), "! sleep 1.5", "! status")],
@@ -338,6 +352,8 @@ PROBE = {
 }
 
 QUESTIONS = {
+    "change": ("Change the rule so that the LED is on while the button is not pressed", changed),
+    "changesaved": ("Change the rule so that the LED is on while the button is not pressed", changed_saved),
     "dark": ("A light sensor is connected to D0. Its voltage is above 2 V when it is dark. Turn on the LED when it is dark",
              led_states("off", "on", "off")),
     "soil": ("A soil moisture sensor is connected to D0. Tell me when its voltage falls below 1.2 V", dry),
