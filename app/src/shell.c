@@ -20,7 +20,7 @@
  */
 static const struct allowed {
     const char *cmd; /* first word or words */
-    bool changes; /* the board, if it succeeds */
+    bool changes; /* the board, if it succeeds. For a command of Zephyr, always true: its subcommands are not listed. */
     const char *zephyr; /* a command of Zephyr: what its help does not say, for the LLM */
     uint32_t (*pins)(const char *line); /* that it switches on: the user is asked if one of them needs it */
 } allowed[] = {
@@ -39,10 +39,6 @@ static const struct allowed {
     { "memory list" },
     { "memory", true },
 #ifdef BOARD_I2C
-    { "i2c scan" },
-    { "i2c read" },
-    { "i2c read_byte" },
-    { "i2c direct_read" },
     { "i2c", true, "The only bus is i2c0. All numbers are hexadecimal, with or without 0x, also in the output. "
         "Example: i2c read i2c0 50 40 2 reads 2 bytes from register 40 on of the device with the address 50. "
         "If it prints 01 2c, that is 0x012c = 300 if the high byte is first. i2c scan i2c0 prints a table: a number in "
