@@ -118,44 +118,64 @@ static int start(const struct shell *sh, const char *name, const char *line, str
     return 0;
 }
 
-/* "light on after 5 ..." gets the name light_on. Returns the text after the name. */
-static const char *parse_name(const char *first, const char *text, char *name, size_t cap)
+/* The first word, or all words before when, every and so on: "light on after 5 ..." gets the name
+ * light_on. Returns the text after the name.
+ */
+static const char *parse_name(const char *text, char *name, size_t cap)
 {
     static const char *const kinds[] = { "when", "if", "every", "at", "after", NULL };
-    const char *rest = text;
-    size_t n = (size_t)snprintf(name, cap, "%s", first);
+    const char *after_first = NULL;
+    size_t first = 0, n = 0;
 
-    for (int words = 0; words < 4; words++) {
+    for (int words = 0; words < 5; words++) {
+        size_t len = strcspn(text, " ");
         char word[FASM_MAX_NAME + 1];
-        size_t len = strcspn(rest, " ");
 
-        snprintf(word, sizeof(word), "%.*s", (int)len, rest);
-        if (is_word(word, kinds)) {
-            return rest;
+        snprintf(word, sizeof(word), "%.*s", (int)len, text);
+        if (words > 0 && is_word(word, kinds)) {
+            return text;
         }
-        if (len == 0 || n + 1 + len >= cap) {
+        if (len == 0) {
             break;
         }
-        n += (size_t)snprintf(name + n, cap - n, "_%s", word);
-        rest += len;
-        rest += strspn(rest, " ");
+        for (size_t i = 0; i <= len && n < cap - 1; i++) {
+            char c = i > 0 ? text[i - 1] : '_';
+
+            if (c != '"' && c != '\'' && (i > 0 || words > 0)) {
+                name[n++] = c;
+            }
+        }
+        name[n] = '\0';
+        text += len;
+        text += strspn(text, " ");
+        if (words == 0) {
+            after_first = text;
+            first = n;
+        }
     }
-    snprintf(name, cap, "%s", first);
-    return text;
+    name[first] = '\0';
+    return after_first != NULL ? after_first : text;
 }
 
+/* Without arguments: lists them. Otherwise, argv[1] is all the text after the command. */
 static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
 {
     static char line[CONFIG_SHELL_CMD_BUFF_SIZE + 8];
     char name[FASM_MAX_NAME + 2]; /* one more, to see that it is too long */
-    const char *text = parse_name(argv[1], argc > 2 ? argv[2] : "", name, sizeof(name));
+    const char *text;
     static struct task task;
     static struct task_calls calls;
     static char generated[TASK_MAX_CALLS][256];
     struct runtime_source sources[TASK_MAX_CALLS] = { 0 };
     char error[256];
-    int ret = command_check_name(sh, name);
+    int ret;
 
+    if (argc == 1) {
+        command_print_rules(sh);
+        return 0;
+    }
+    text = parse_name(argv[1], name, sizeof(name));
+    ret = command_check_name(sh, name);
     if (ret != 0) {
         return ret;
     }
@@ -172,7 +192,7 @@ static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
     snprintf(line, sizeof(line), "rule %s %s", name, text);
     return start(sh, name, line, &task, sources, calls.num, "");
 }
-SHELL_CMD_ARG_REGISTER(rule, NULL, "what to do when", cmd_rule, 2, SHELL_OPT_ARG_RAW);
+SHELL_CMD_ARG_REGISTER(rule, NULL, "what to do when", cmd_rule, 1, SHELL_OPT_ARG_RAW);
 
 /* A program that provides the result of a function. It is called once before, to see whether it
  * works; not at boot, where the device may not be ready yet.

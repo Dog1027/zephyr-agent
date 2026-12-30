@@ -37,6 +37,9 @@ struct command_input {
 };
 extern struct command_input command_input;
 
+/* All rules, active or saved: status.c */
+void command_print_rules(const struct shell *sh);
+
 /* All allowed commands: shell.c */
 void command_print_list(const struct shell *sh);
 

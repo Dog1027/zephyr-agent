@@ -75,7 +75,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | --- | --- |
 | `status` | 輸入、腳位、規則與程式 |
 | `pin PIN on\|off\|toggle`、`pin PIN blink MS` | 立刻切換輸出腳位 |
-| `rule NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方 |
+| `rule NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方；只輸入 `rule` 會列出全部 |
 | `rm NAME` | 刪除規則或程式，保存的版本也會刪除 |
 | `input NAME FUNCTION NUMBER...` | 把感測器的數值變成條件能用的輸入 |
 | `call NAME [NUMBER...]` | 執行一次程式，或韌體函式 |

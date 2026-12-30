@@ -82,7 +82,7 @@ and U-Boot, because LLMs know them.
 | --- | --- |
 | `status` | Inputs, pins, rules and programs |
 | `pin PIN on\|off\|toggle`, `pin PIN blink MS` | Switch an output pin right now |
-| `rule NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below |
+| `rule NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below; `rule` alone lists them |
 | `rm NAME` | Delete a rule or program, also the saved version |
 | `input NAME FUNCTION NUMBER...` | Provide a sensor value for conditions |
 | `call NAME [NUMBER...]` | Run a program, or a function of the firmware, once |

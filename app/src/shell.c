@@ -263,7 +263,8 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     result.refused = ret == -ECANCELED;
     result.failed = ret < 0 && !result.refused;
     result.temporary = ret == -EIO;
-    result.changed = ret == 0 && entry->changes;
+    /* Without arguments, rule and remember only show a list */
+    result.changed = ret == 0 && entry->changes && strchr(line, ' ') != NULL;
     /* The shell itself also returns -EINVAL for a wrong number of arguments */
     result.output = output(sh, result.failed, ret == -EINVAL ? line : NULL);
     return result;

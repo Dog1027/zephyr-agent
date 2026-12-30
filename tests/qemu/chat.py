@@ -102,6 +102,8 @@ def test(b):
     assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "tool"]
     assert req[1]["messages"][-2]["content"] == "fine", req[1]
     assert "pin led (GPIO8): on" in b.say("/status")[0]
+    # A list is no change
+    assert "did not change the board" in b.say("which rules", [call("rule"), reply("none")])[0]
     # Text is not executed
     out, _ = b.say("how do I turn it off", [reply("Use:\n$ pin led off")])
     assert "did not change the board" in out and "pin led (GPIO8): on" in b.say("/status")[0], out

@@ -155,10 +155,13 @@ def errors():
         assert "ok: a is active" in board.say("! rule a every 5 do pin led on; sleep 1; pin led off")[0]
         out = board.say("/status")[0]
         assert "\nactive: rule a every 5 do pin led on; sleep 1; pin led off" in out and "temp -gt 4" not in out, out
+        listed = board.say("! rule")[0]
+        assert "active: rule a every 5 do pin led on; sleep 1; pin led off" in listed and "temp:" not in listed, listed
         assert "there is no rule or program 'b', only a" in board.say("! rm b")[0]
         assert "ok: rule a is deleted, its pins are off" in board.say("! rm a")[0]
         # Names of several words, and the word rule after save and rm
         assert "ok: light_on is waiting" in board.say("! rule light on after 2h do notify x")[0]
+        assert "ok: light_on is waiting" in board.say("! rule \"light on\" after 2h do notify x")[0]
         assert "active: rule light_on after 2h do notify x" in board.say("/status")[0]
         assert "light_on happens only once" in board.say("! save rule light_on")[0] and "ok: rule light_on is deleted" in board.say("! rm rule light_on")[0]
         # Hints

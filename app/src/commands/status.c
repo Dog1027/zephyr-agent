@@ -30,6 +30,29 @@ static void print_rule(const struct shell *sh, const struct runtime_info *info)
     shell_print(sh, "");
 }
 
+void command_print_rules(const struct shell *sh)
+{
+    struct runtime_info info;
+    size_t active = 0;
+
+    for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
+        if (runtime_get(i, &info)) {
+            print_rule(sh, &info);
+            active++;
+        }
+    }
+    if (active == 0) {
+        shell_print(sh, "no rules are active");
+    }
+    for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
+        const char *name = rule_list_name(i);
+
+        if (name != NULL && rule_list_state(name) != RULE_NOT_SAVED && !runtime_find(name, &info)) {
+            shell_print(sh, "saved, but not active: %s", rule_list_command(name));
+        }
+    }
+}
+
 static void print_programs(const struct shell *sh)
 {
     static const char *const states[] = {
@@ -45,9 +68,7 @@ static void print_programs(const struct shell *sh)
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
-    struct runtime_info info;
     char time[96];
-    size_t active = 0;
 
     for (size_t i = 0; i < NUM_INPUTS; i++) {
         int32_t value;
@@ -82,22 +103,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
         shell_print(sh, "pin %s (GPIO%u): %s", pins[i].name, pins[i].gpio,
             board_pin_is_on(pins[i].gpio) ? "on" : "off");
     }
-    for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
-        if (runtime_get(i, &info)) {
-            print_rule(sh, &info);
-            active++;
-        }
-    }
-    if (active == 0) {
-        shell_print(sh, "no rules are active");
-    }
-    for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
-        const char *name = rule_list_name(i);
-
-        if (name != NULL && rule_list_state(name) != RULE_NOT_SAVED && !runtime_find(name, &info)) {
-            shell_print(sh, "saved, but not active: %s", rule_list_command(name));
-        }
-    }
+    command_print_rules(sh);
     print_programs(sh);
     return 0;
 }
