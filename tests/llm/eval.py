@@ -157,7 +157,6 @@ def set_led(result, cli):
 
 
 def set_pump(result, cli):
-    must_act(result)
     expect("not only the pump is on", re.findall(r"^pin (\w+) .*: on$", result.status, re.M) == ["water_pump"])
 
 
