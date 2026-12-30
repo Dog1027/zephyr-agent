@@ -11,6 +11,7 @@ static const struct fasm_field test_fields[] = {
     { "time_ms", 0, FASM_R },
     { "temp", 4, FASM_R },
     { "gpio", 8, FASM_R },
+    { "door", 8, FASM_R }, /* for the example in docs/devicetree.md */
     { "s0", 12, FASM_R | FASM_W },
     { "s1", 16, FASM_R | FASM_W },
     { "s2", 20, FASM_R | FASM_W },

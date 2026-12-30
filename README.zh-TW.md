@@ -245,4 +245,5 @@ agent-analog {
 ## 更多說明（英文）
 
 * [Assembly programs](docs/assembly.md)：組語程式
+* [From the devicetree to the LLM](docs/devicetree.md)：加入腳位與感測器，以及 LLM 如何得知
 * [Development](docs/development.md)：加入輸入、指令與板子，評估 LLM，執行測試

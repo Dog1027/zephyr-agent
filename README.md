@@ -267,4 +267,5 @@ See [Assembly programs](docs/assembly.md) for the format, the checks and how pro
 ## More
 
 * [Assembly programs](docs/assembly.md)
+* [From the devicetree to the LLM](docs/devicetree.md): add pins and sensors, and how the LLM learns about them
 * [Development](docs/development.md): add inputs, commands and boards, rate an LLM, run the tests
