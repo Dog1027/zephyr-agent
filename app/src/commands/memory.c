@@ -21,22 +21,15 @@ static void print_all(const struct shell *sh)
     }
 }
 
-/* argv[1] is the rest of the line as it was written, so that the text may contain a single ' or " */
+/* argv[2] is the rest of the line as it was written, so that the text may contain a single ' or " */
 static int cmd_create(const struct shell *sh, size_t argc, char **argv)
 {
     struct memory forgotten;
-    char *name, *text;
-    size_t name_len, len;
+    char *name = argv[1], *text = argc > 2 ? argv[2] : "";
+    size_t name_len = strlen(name), len;
     int ret;
 
-    if (argc < 2) {
-        shell_help(sh);
-        return -EINVAL;
-    }
-    name = argv[1] + strspn(argv[1], " \t");
-    name_len = strcspn(name, " \t");
-    text = name + name_len + strspn(name + name_len, " \t");
-    name[name_len] = '\0';
+    text += strspn(text, " \t");
     if (name_len > 1 && name[name_len - 1] == ':') { /* as in the list */
         name[--name_len] = '\0';
     }
@@ -48,8 +41,10 @@ static int cmd_create(const struct shell *sh, size_t argc, char **argv)
         text++;
         len -= 2;
     }
-    text[len] = '\0';
-    if (name_len == 0 || name_len > MEMORY_MAX_NAME || strpbrk(name, "\"'") != NULL) {
+    if (len > 0) {
+        text[len] = '\0';
+    }
+    if (name_len == 0 || name_len > MEMORY_MAX_NAME || strpbrk(name, "\"' ") != NULL) {
         shell_print(sh, "error: '%s' is not a name: start with one word of up to %d bytes, without quotes",
             name, MEMORY_MAX_NAME);
         return -EINVAL;
@@ -96,9 +91,9 @@ static int cmd_list(const struct shell *sh, size_t argc, char **argv)
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(memory_commands,
-    /* 1 is the command itself. With 2, the shell would split the text. */
+    /* 2: the command itself and the name. The text is not split. */
     SHELL_CMD_ARG(create, NULL, "memory create NAME TEXT - only if the user asks you to remember something: keep TEXT "
-        "for later conversations, in one line. Replaces what has the same NAME", cmd_create, 1, SHELL_OPT_ARG_RAW),
+        "for later conversations, in one line. Replaces what has the same NAME", cmd_create, 2, SHELL_OPT_ARG_RAW),
     SHELL_CMD_ARG(rm, NULL, "memory rm NAME - forget it", cmd_rm, 2, 0),
     SHELL_CMD_ARG(list, NULL, "memory list - everything that is remembered. The LLM is told it with every message", cmd_list, 1, 0),
     SHELL_SUBCMD_SET_END);

@@ -237,7 +237,9 @@ def conversation(b):
         ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: input: wrong parameter count\ninput - input NAME "), ("function call", "error: "),
         ("function", "function - assembly functions\nSubcommands:"),
         ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\npin_get - "),
-        ("rule rm hot", "ok: rule hot is deleted, its pins are off"), ("rule rm hot", "error: there is no rule 'hot', only"), ("rule create x when", "error: "), ("rule test x at", "error: "),
+        ("rule rm hot", "ok: rule hot is deleted, its pins are off"), ("rule create", "error: create: wrong parameter count\ncreate - rule create NAME"), ("rule rm", "error: rm: wrong parameter count\nrm - "), ("rule create -h", "create - rule create NAME"),
+        ("rule rm -h", "rm - rule rm NAME"), ("memory create", "error: create: wrong parameter count\ncreate - memory create"), ("memory create --help", "create - memory create"),
+        ("rule rm hot", "error: there is no rule 'hot', only"), ("rule create x when", "error: "), ("rule test x at", "error: "),
         ("rule manual", "CONDITION: INPUT -gt"), ("kill hot", "error: 'kill hot' is not an available command, see help"),
     ]
     for i in range(0, len(cases), 5):
