@@ -59,9 +59,9 @@ int runtime_init(void);
 /* Only checks and assembles it */
 enum runtime_err runtime_check_function(const char *src, size_t len, struct fasm *as);
 
-/* Runs it once, right now, starting with args in ctx.s. Afterwards, result has ctx.s, result and last_fail.
+/* Runs it once, right now, with args. Afterwards, result has ctx.s, result and last_fail.
  */
-enum runtime_err runtime_call_function(const char *src, size_t len, const int32_t args[FN_NUM_STATE], struct fasm *as,
+enum runtime_err runtime_call_function(const char *src, size_t len, const int32_t args[FASM_MAX_ARGS], struct fasm *as,
     struct runtime_info *result);
 
 /* --- Rules --- */

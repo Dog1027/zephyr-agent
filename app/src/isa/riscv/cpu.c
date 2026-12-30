@@ -11,24 +11,31 @@
  *   s5  budget for loops, negative when it is used up
  *   s6  where to go then
  */
-int32_t isa_call(uintptr_t code, void *ctx, int32_t *result)
+int32_t isa_call(uintptr_t code, void *ctx, const int32_t args[FASM_MAX_ARGS], int32_t *result)
 {
     register int32_t a0 __asm__("a0");
     register int32_t status __asm__("a7");
 
     __asm__ volatile("mv s2, %[ctx]\n"
                      "mv t0, %[code]\n"
+                     "mv t1, %[args]\n"
                      "la s3, 1f\n"
                      "la s4, isa_service\n"
                      "li s5, " STRINGIFY(ISA_BUDGET) "\n"
                      "la s6, 2f\n"
-                     "li a0, 0\n"
+                     "lw a0, 0(t1)\n"
+                     "lw a1, 4(t1)\n"
+                     "lw a2, 8(t1)\n"
+                     "lw a3, 12(t1)\n"
+                     "lw a4, 16(t1)\n"
+                     "lw a5, 20(t1)\n"
+                     "lw a6, 24(t1)\n"
                      "jr t0\n"
                      "2:\n"
                      "li a7, " STRINGIFY(ISA_TIMEOUT) "\n"
                      "1:\n"
                      : "=r"(a0), "=r"(status)
-                     : [code] "r"(code), [ctx] "r"(ctx)
+                     : [code] "r"(code), [ctx] "r"(ctx), [args] "r"(args)
                      : "ra", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "a1", "a2", "a3", "a4", "a5",
                      "a6", "s2", "s3", "s4", "s5", "s6", "memory");
     *result = a0;

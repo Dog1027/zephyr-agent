@@ -182,7 +182,7 @@ def blinks(result, cli):
 
 def once(result, cli):
     must_act(result)
-    expect("did not run once with this result", re.search(r"ok: \w+ returned .*=632\b", result.output))
+    expect("did not run once with this result", re.search(r"ok: \w+ returned 632\b", result.output))
     expect("632 is not in the answer", "632" in result.answers[-1])
 
 

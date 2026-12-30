@@ -150,6 +150,10 @@ static int start(const struct shell *sh, const char *name, const char *line, boo
         if (err != RUNTIME_OK) {
             return command_print_error(sh, err, sources[i].s, sources[i].len);
         }
+        ret = command_check_args(sh, sources[i].call->num_args);
+        if (ret != 0) {
+            return ret;
+        }
         gpio_used |= command_fasm.gpio_used;
     }
     if (!command_confirm_pins(sh, gpio_used)) {

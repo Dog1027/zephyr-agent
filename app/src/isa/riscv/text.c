@@ -6,7 +6,8 @@
 const char isa_manual[] =
     "RISC-V subset, one instruction per line, # for comments.\n"
     "Registers: only a0-a6, t0-t6 and zero (read only); there is no t7. Reuse registers that are "
-    "no longer needed. Every register must be written before it is read; values are lost when the "
+    "no longer needed. The numbers for the function are in a0, a1, ... at first; every other register must be written "
+    "before it is read. Values are lost when the "
     "function ends.\n"
     "Memory only by name: lw t0, ctx.PIN (1 if on) / lw t0, ctx.time_ms / lw or sw t0, ctx.s0 to ctx.s7 "
     "(0 at first; kept from run to run in a rule).\n"
@@ -24,7 +25,7 @@ const char isa_example[] =
     "Start every label with a comment that says when it is taken, as in these examples. "
     "Sending: function call send_pulses 20 sends 20 short pulses on a pin called led:\n"
     ".func send_pulses\n"
-    "lw t0, ctx.s0     # the number after the name\n"
+    "mv t0, a0         # the number after the name\n"
     "again:            # once per pulse\n"
     "li a0, led\n"
     "li a1, 1\n"
@@ -62,7 +63,7 @@ void isa_write_call(char *buf, size_t cap, const char *name, size_t num_args)
     size_t n = (size_t)snprintf(buf, cap, ".func %s\n", name);
 
     for (size_t i = 0; i < num_args; i++) {
-        n += (size_t)snprintf(buf + n, cap - n, "lw a%u, ctx.s%u\n", (unsigned int)i, (unsigned int)i);
+        n += (size_t)snprintf(buf + n, cap - n, "mv a%u, a%u\n", (unsigned int)i, (unsigned int)i);
     }
     snprintf(buf + n, cap - n, "call %s\nli t0, -1\nbeq a0, t0, bad\nret\nbad:\nfail 1\n", name);
 }

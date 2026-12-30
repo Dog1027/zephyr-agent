@@ -38,6 +38,7 @@ REJECT = [
     ("lw t0, GPIO_ENABLE\nret", 3, "SYNTAX"),
     ("li t0, 1\nsw t0, GPIO_OUT_W1TS\nret", 4, "SYNTAX"),
     ("li t0, lamp\nret", 3, "NAME"),
+    ("li t0, a0\nret", 3, "SYNTAX"),
     ("lw t0, 0x60004008\nret", 3, "SYNTAX"),
     ("lw t0, 4(a0)\nret", 3, "SYNTAX"),
     ("lw t0, ctx.temp(a0)\nret", 3, "SYNTAX"),
@@ -346,7 +347,8 @@ SIMULATE = [
     (LED_ON + "li a0, led\ncall read_pin\nsw a0, ctx.s0\nli a0, fan\ncall read_pin\nsw a0, ctx.s1\nret", ["x1"], ["0 on off 1 0"]),
     # the result is in a0, 0 if there is none; a call returns 0 if there is nothing else
     ("lw t0, ctx.temp\nmul a0, t0, t0\nret", ["temp=-9 result"], ["0 off off 0 0 81"]),
-    ("li t0, 5\nret", ["result"], ["0 off off 0 0 0"]),
+    ("mul a0, a0, a1\nret", ["a0=-9 a1=5 result"], ["0 off off 0 0 -45"]),
+    ("mv t0, a0\ncall wait_us\nsub a0, a1, t0\nret", ["a0=2 a1=5 result"], ["0 off off 0 0 3"]),
     (LED_ON + "ret", ["result"], ["0 on off 0 0 0"]),
     ("li a0, 5\nfail 3", ["result"], ["3 off off 0 0 5"]),
     # loops: backwards, nested, entered in the middle, and endless ones

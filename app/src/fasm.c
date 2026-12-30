@@ -444,7 +444,7 @@ bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index)
             continue;
         }
         for (uint8_t arg = 0; arg < call->num_args; arg++) {
-            if ((as->init & BIT32(first_arg + arg)) == 0) {
+            if ((as->init & BIT32(first_arg + arg)) == 0 && arg >= as->num_args) {
                 return FASM_FAIL(as, FASM_E_UNINIT, "%s needs %u arguments, number %u is not set",
                     call->name, call->num_args, arg + 1U);
             }

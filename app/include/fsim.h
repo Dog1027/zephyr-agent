@@ -16,6 +16,7 @@ struct fsim {
     uint32_t pins_on; /* bits are GPIO numbers */
     uint32_t pin_changes;
     uint32_t time_us; /* only wait_us takes time */
+    int32_t args[FASM_MAX_ARGS];
     int32_t result; /* of the last call */
     int32_t budget; /* for loops in one call, see ISA_BUDGET */
 };

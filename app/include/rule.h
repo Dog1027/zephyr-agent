@@ -92,7 +92,7 @@ struct rule_calls {
         struct rule_arg {
             bool is_input;
             int32_t value; /* or see runtime_find_input() */
-        } arg[7];
+        } arg[FASM_MAX_ARGS];
         uint8_t num_args;
     } call[RULE_MAX_CALLS];
     size_t num;

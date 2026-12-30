@@ -19,7 +19,7 @@ def at(text):
 ZONE = "/timezone +8"
 # Its result is a value for conditions. It fails while the button is on.
 LEVEL = "function load <<EOF\n.func read_level\nli a0, button\ncall read_pin\nbnez a0, bad\nret\nbad:\nfail 7\nEOF"
-SQUARE = "function load <<EOF\n.func square\nlw a0, ctx.s0\nmul a0, a0, a0\ncall notify_user\nret\nEOF"
+SQUARE = "function load <<EOF\n.func square\nmul a0, a0, a0\ncall notify_user\nret\nEOF"
 # A command, and then steps: a line for the firmware, or seconds to wait, or the expected state of
 # the LED. /sim makes the next reading happen at once.
 HOT, COLD = "/sim temp.die_temp 45", "/sim temp.die_temp 25"

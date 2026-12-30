@@ -28,6 +28,7 @@ struct function {
     uint32_t gpio_used;
     struct rule_call call; /* only of rules */
     struct fn_ctx ctx;
+    int32_t args[FASM_MAX_ARGS];
     int32_t result;
     /* For conditions */
     int32_t value; /* the last result without a failure */
@@ -103,7 +104,7 @@ static int32_t run(size_t index)
     crash_enter(index);
     k_thread_priority_set(k_current_get(), RUN_PRIORITY);
     builtins_begin();
-    ret = isa_call(PORT_EXEC_ADDR(code[index]), &p->ctx, &p->result);
+    ret = isa_call(PORT_EXEC_ADDR(code[index]), &p->ctx, p->args, &p->result);
     k_thread_priority_set(k_current_get(), priority);
     crash_leave(index);
     return ret;
@@ -114,7 +115,7 @@ int32_t runtime_round(int64_t milli)
     return (int32_t)((milli + (milli < 0 ? -MILLI / 2 : MILLI / 2)) / MILLI);
 }
 
-/* Puts the arguments into ctx.s0 and so on. False if one has no value now. */
+/* Reads the arguments. False if one has no value now. */
 static bool set_args(struct function *p)
 {
     for (size_t i = 0; i < p->call.num_args; i++) {
@@ -124,7 +125,7 @@ static bool set_args(struct function *p)
         if (arg->is_input && !runtime_input_value(arg->value, &milli)) {
             return false;
         }
-        p->ctx.s[i] = arg->is_input ? runtime_round(milli) : arg->value;
+        p->args[i] = arg->is_input ? runtime_round(milli) : arg->value;
     }
     return true;
 }
@@ -324,7 +325,7 @@ enum runtime_err runtime_check_function(const char *src, size_t len, struct fasm
     return fasm_assemble(as, &names_env, src, len) == FASM_OK ? RUNTIME_OK : RUNTIME_E_ASM;
 }
 
-enum runtime_err runtime_call_function(const char *src, size_t len, const int32_t args[FN_NUM_STATE], struct fasm *as,
+enum runtime_err runtime_call_function(const char *src, size_t len, const int32_t args[FASM_MAX_ARGS], struct fasm *as,
     struct runtime_info *result)
 {
     struct function *p = &functions[ONCE];
@@ -333,7 +334,7 @@ enum runtime_err runtime_call_function(const char *src, size_t len, const int32_
         return RUNTIME_E_ASM;
     }
     install(ONCE, as);
-    memcpy(p->ctx.s, args, sizeof(p->ctx.s));
+    memcpy(p->args, args, sizeof(p->args));
     memset(result, 0, sizeof(*result));
     strcpy(result->name, as->name);
     result->last_fail = run(ONCE);

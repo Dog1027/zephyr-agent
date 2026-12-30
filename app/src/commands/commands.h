@@ -59,6 +59,11 @@ extern struct fasm command_fasm;
 /* Prints an error and returns a negative number: function.c */
 int command_print_error(const struct shell *sh, enum runtime_err err, const char *source, size_t len);
 
+/* Whether the function in command_fasm gets as many numbers as it uses. Prints an error and returns it otherwise:
+ * function.c
+ */
+int command_check_args(const struct shell *sh, size_t num_args);
+
 /* A function of builtins.h that the shell may use. Prints an error and returns it like a command:
  * function.c
  */

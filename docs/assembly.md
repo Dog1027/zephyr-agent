@@ -10,7 +10,7 @@ a driver. **Numbers go in, one number comes out.** The board checks and assemble
 | Command | Effect |
 | --- | --- |
 | `function load <<EOF` … `EOF` | Checks the function, asks the user and keeps its source. Nothing runs yet |
-| `function call NAME [NUMBER...]` | Runs it once and shows the result. The numbers are in `ctx.s0`, `ctx.s1`, … at first. A sensor value such as `temp.die_temp` is rounded |
+| `function call NAME [NUMBER...]` | Runs it once and shows the result. The numbers are in `a0`, `a1`, … at first. A sensor value such as `temp.die_temp` is rounded |
 | `rule create RULE when NAME -lt 20 do …` | Its result is a value in the condition, like that of a sensor: the rule runs it once per second |
 | `rule create RULE every 1 do call NAME` | Runs it again and again, or as an action on any condition; numbers may follow. A new version is used when the rule is made again |
 | `function save NAME`, `function rm NAME` | Keeps it over a restart, deletes it. Rules keep the functions that they use by themselves |
@@ -36,11 +36,13 @@ stop:
 * **Instructions**: a subset of RV32IM, plus `call`, and `fail N` to report an error. No stack or
   subroutines.
 * **Name**: a verb and what it gives, such as `measure_distance_cm` or `send_pulses`. This is only a habit, not checked.
-* **Result**: what is in `a0` at `ret`, a 32-bit integer, and 0 if nothing was put there. `fail N` ends the function without one.
+* **Result**: what is in `a0` at `ret`, a 32-bit integer. `fail N` ends the function without one.
+* **Arguments**: a register from `a0` on that the function reads before it writes it is an argument. The board counts them and
+  refuses a call with too few or too many numbers.
 * **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
 * **Memory**: only by name. `ctx.time_ms` and all pins (`ctx.button` is 0 or 1,
-  as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` have the
-  numbers after the name at first, and keep their values from run to run in a rule. All are 32-bit integers. Sensors with a driver are only for conditions and
+  as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` are 0
+  at first and keep their values from run to run in a rule. All are 32-bit integers. Sensors with a driver are only for conditions and
   commands, not for functions.
 * **Hardware**: only through firmware functions. `function call NAME NUMBER...` in the shell calls the same ones, except
   `set_pin`, `wait_us` and `notify_user`. All return a number, 0 if there is nothing to say.
@@ -65,7 +67,7 @@ For 16-bit commands, use the high byte as the register and the low byte as the v
 
 ```asm
 .func   send_pulses             # function call send_pulses 20: 20 pulses of 500 us
-        lw   t0, ctx.s0
+        mv   t0, a0             # the number
 again:
         li   a0, led
         li   a1, 1

@@ -69,6 +69,9 @@ static void execute(void)
     x[0] = 0;
     x[18] = CTX_BASE;
     x[21] = budget;
+    for (int i = 0; i < as.num_args; i++) {
+        written |= 1U << (10 + i);
+    }
 
     for (;;) {
         uint32_t op, rd, f3, rs1, rs2, f7, next, res = 0;

@@ -58,6 +58,10 @@ static void run_step(char *args)
             continue;
         }
         *value = '\0';
+        if (strcmp(arg, "a0") == 0 || strcmp(arg, "a1") == 0) {
+            sim.args[arg[1] - '0'] = (int32_t)strtol(value + 1, NULL, 0);
+            continue;
+        }
         if (strcmp(arg, "every") == 0) {
             period_ms = (uint32_t)strtoul(value + 1, NULL, 10);
             continue;

@@ -14,6 +14,7 @@
 #define FASM_MAX_WORDS   128 /* 512 bytes, one RAM slot */
 #define FASM_MAX_LABELS  32
 #define FASM_MAX_NAME    31
+#define FASM_MAX_ARGS    7
 
 #define FASM_R 0x1U
 #define FASM_W 0x2U
@@ -78,6 +79,7 @@ struct fasm {
     /* Valid when fasm_assemble() returns FASM_OK */
     char name[FASM_MAX_NAME + 1];
     uint32_t gpio_used;
+    uint8_t num_args; /* it reads so many argument registers before it writes them */
     uint32_t code[FASM_MAX_WORDS];
     size_t num_words;
 

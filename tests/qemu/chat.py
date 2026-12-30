@@ -391,13 +391,15 @@ def conversation(b):
 
     # call: runs once and returns a result
     b.say("/clear")
-    once = "function load <<EOF\n.func read\nlw t1, ctx.s0\nli t0, 25\nadd t0, t0, t1\nli a0, led\nli a1, 1\ncall set_pin\nmv a0, t0\nret\nEOF"
-    out, req = b.say("read", [call("function manual"), call(once + "\nfunction call read"), reply("25")], ["y"])
+    once = "function load <<EOF\n.func read\nli t0, 25\nadd t0, t0, a0\nli a0, led\nli a1, 1\ncall set_pin\nmv a0, t0\nret\nEOF"
+    out, req = b.say("read", [call("function manual"), call(once + "\nfunction call read 0"), reply("25")], ["y"])
     assert outputs(req[2])[0].endswith("\nok: read returned 25"), req[2]
     out = b.say("/status")[0]
     assert "led (GPIO8): on" in out and "no rules are active" in out and "function read: not saved" in out, out
     assert "ok: read returned 30" in b.say("! function call read 5")[0] and "ok: read returned 50" in b.say("! function call read temp.die_temp")[0]
     assert "ok: read returned 33" in b.say("! function call read led")[0] and "'x' is not a number" in b.say("! function call read x")[0]
+    for c in ("function call read", "function call read 1 2", "rule create x every 1 do call read", "rule create x when read -gt 5 do pin led on"):
+        assert "error: read needs 1 numbers, but got" in b.say("! " + c)[0], c
     out, req = b.say("broken", [call("function load <<EOF\n.func x\nfail 7\nEOF\nfunction call x"), reply("fine"), reply("fine")], ["y"])
     assert outputs(req[1])[0].endswith("\nerror: x stopped with fail 7"), req[1]
     out, req = b.say("name", [call("function load <<EOF\n.func read_i2c\nret\nEOF"), call("function load <<EOF\n.func y\n.period 100\nret\nEOF"),

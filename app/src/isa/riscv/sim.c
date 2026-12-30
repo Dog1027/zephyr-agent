@@ -62,6 +62,9 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
     uint32_t x[32] = { 0 };
     size_t pc = 0;
 
+    for (size_t i = 0; i < FASM_MAX_ARGS; i++) {
+        x[10 + i] = (uint32_t)sim->args[i];
+    }
     x[21] = (uint32_t)sim->budget; /* s5. s2 = ctx = 0 */
     while (pc < num_words) {
         uint32_t w = code[pc];

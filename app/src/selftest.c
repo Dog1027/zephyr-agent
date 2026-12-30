@@ -102,10 +102,10 @@ static void test_once(void)
 {
     static const char src[] = ".func once\nlw t0, ctx.s0\naddi t0, t0, 5\nsw t0, ctx.s0\nli a0, led\n"
                               "li a1, 1\ncall set_pin\nret\n";
-    static const int32_t args[FN_NUM_STATE] = { 7 };
+    static const int32_t args[FASM_MAX_ARGS] = { 7 };
     enum runtime_err err = runtime_call_function(src, strlen(src), args, &as, &info);
 
-    check("run once", err == RUNTIME_OK && info.last_fail == 0 && info.s[0] == 12 && led_is_on());
+    check("run once", err == RUNTIME_OK && info.last_fail == 0 && info.s[0] == 5 && led_is_on());
     check("nothing of it stays", runtime_functions_used() == 0 && !runtime_find_rule("once", &info));
     board_pin_set(LED, false);
 }
@@ -141,7 +141,7 @@ static void test_calls(void)
         "t4", "t5", "t6" };
     static char src[1024];
     int n = snprintf(src, sizeof(src), ".func calls\n");
-    static const int32_t no_args[FN_NUM_STATE];
+    static const int32_t no_args[FASM_MAX_ARGS];
     enum runtime_err err;
 
     for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
@@ -162,7 +162,7 @@ static void test_calls(void)
 
 static bool returns(const char *src, int32_t status, int32_t result)
 {
-    static const int32_t args[FN_NUM_STATE] = { 3, 4 };
+    static const int32_t args[FASM_MAX_ARGS] = { 3, 4 };
 
     return runtime_call_function(src, strlen(src), args, &as, &info) == RUNTIME_OK && info.last_fail == status
         && info.result == result;
@@ -170,15 +170,15 @@ static bool returns(const char *src, int32_t status, int32_t result)
 
 static void test_results(void)
 {
-    check("the result is in a0", returns(HEAD("mul") "lw t0, ctx.s0\nlw t1, ctx.s1\nmul a0, t0, t1\nret\n", 0, 12));
+    check("the result is in a0", returns(HEAD("mul") "mul a0, a0, a1\nret\n", 0, 12));
     check("a negative result", returns(HEAD("negative") "li a0, -1\nret\n", 0, -1));
-    check("without one, it is 0", returns(HEAD("none") "li t0, 7\nret\n", 0, 0));
+    check("other arguments are kept", returns(HEAD("second") "li a0, 7\ncall read_time_us\nmv a0, a1\nret\n", 0, 4));
     check("fail", returns(HEAD("failing") "li a0, 7\nfail 200\n", 200, 7));
 }
 
 static int32_t run(const char *src)
 {
-    static const int32_t no_args[FN_NUM_STATE];
+    static const int32_t no_args[FASM_MAX_ARGS];
     enum runtime_err err = runtime_call_function(src, strlen(src), no_args, &as, &info);
 
     if (err != RUNTIME_OK) {
@@ -414,7 +414,7 @@ static void test_full(void)
 {
     static const char *const src[] = { COUNTER("f0"), COUNTER("f1"), COUNTER("f2"), COUNTER("f3"),
         COUNTER("f4"), COUNTER("f5"), COUNTER("f6"), COUNTER("f7") };
-    static const int32_t one[FN_NUM_STATE] = { 1 };
+    static const int32_t one[FASM_MAX_ARGS] = { 1 };
     bool ok = true;
 
     for (size_t i = 0; i < ARRAY_SIZE(src); i++) {
@@ -427,7 +427,7 @@ static void test_full(void)
     check("8 functions run at the same time", ok);
     check("a 9th is refused", load(COUNTER("f8")) == RUNTIME_E_FULL);
     check("replacing still works when full", load(src[3]) == RUNTIME_OK);
-    check("so does running once", runtime_call_function(src[0], strlen(src[0]), one, &as, &info) == RUNTIME_OK && info.s[0] == 2);
+    check("so does running once", runtime_call_function(src[0], strlen(src[0]), one, &as, &info) == RUNTIME_OK && info.s[0] == 1);
 
     for (size_t i = 0; i < ARRAY_SIZE(src); i++) {
         char name[] = { 'f', (char)('0' + i), '\0' };

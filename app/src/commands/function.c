@@ -14,8 +14,6 @@
 #include "rule_list.h"
 #include "runtime.h"
 
-#define MAX_ARGS 7 /* of a function of the firmware */
-
 struct fasm command_fasm;
 
 /* "error: line 5 "li a7, 3": ". LLMs are bad at counting lines, so quote it. */
@@ -105,6 +103,12 @@ static int load(const struct shell *sh, const char *source, size_t len)
         shell_print(sh, "error: there is no room for more functions, see status. Delete one with function rm");
         return ret;
     }
+    if (command_fasm.num_args > 0) {
+        shell_print(sh, "ok: function %s is loaded, but not running. It needs %u numbers. To run it once: function call %s "
+            "NUMBER..., also with values such as temp.die_temp. In a rule: rule create NAME every 1 do call %s NUMBER...",
+            name, command_fasm.num_args, name, name);
+        return 0;
+    }
     shell_print(sh, "ok: function %s is loaded, but not running. To run it once: function call %s. To use its result in a "
         "condition: rule create NAME when %s -lt NUMBER do ACTIONS else ACTIONS. To run it again and again: rule create "
         "NAME every 1 do call %s", name, name, name, name);
@@ -117,7 +121,8 @@ static void print_manual(const struct shell *sh)
     shell_print(sh, "A function gets numbers and returns one number. The first line is .func NAME, a verb and what it gives, "
         "such as measure_distance_cm. The result is what is in a0 at ret, a whole number; there is nothing to print. fail N "
         "ends it without a result, for example if a device does not answer. The numbers in function call NAME NUMBER... "
-        "are in ctx.s0, ctx.s1, ... at first.\n"
+        "are in a0, a1, ... at first. A function cannot read sensors, so give it their values like numbers: function call "
+        "NAME temp.die_temp.\n"
         "function load only loads it. function call NAME runs it once. In the condition of a rule, its name is a value "
         "like a sensor, and the rule runs it every second by itself: rule create near when measure_distance_cm -lt 20 do "
         "pin led on else pin led off. Leave limits to the rule.");
@@ -230,6 +235,24 @@ int command_find_builtin(const struct shell *sh, const char *name, size_t num_ar
     return 0;
 }
 
+int command_check_args(const struct shell *sh, size_t num_args)
+{
+    const struct fasm *as = &command_fasm;
+
+    if (num_args == as->num_args) {
+        return 0;
+    }
+    if (as->num_args == 0) {
+        shell_print(sh, "error: %s uses no numbers, but got %u", as->name, (unsigned int)num_args);
+    }
+    else {
+        shell_print(sh, "error: %s needs %u numbers, but got %u: it reads a0 to a%u without writing them before. For example "
+            "function call %s 25, or a sensor value such as temp.die_temp. Conditions give no numbers", as->name, as->num_args,
+            (unsigned int)num_args, as->num_args - 1U, as->name);
+    }
+    return -EINVAL;
+}
+
 static int call_builtin(const struct shell *sh, const struct fasm_builtin *builtin, const int32_t *a, int32_t *result)
 {
     builtins_begin();
@@ -259,7 +282,7 @@ static int print_result(const struct shell *sh, const struct runtime_info *resul
 static int call_function(const struct shell *sh, const char *name, const char *source, size_t len, size_t num_args,
     char **argv)
 {
-    int32_t args[FN_NUM_STATE] = { 0 };
+    int32_t args[FASM_MAX_ARGS] = { 0 };
     struct runtime_info result;
     enum runtime_err err = runtime_check_function(source, len, &command_fasm);
     int ret = parse_numbers(sh, num_args, argv, args);
@@ -268,6 +291,10 @@ static int call_function(const struct shell *sh, const char *name, const char *s
         return ret;
     }
     if (err == RUNTIME_OK) {
+        ret = command_check_args(sh, num_args);
+        if (ret != 0) {
+            return ret;
+        }
         if (!command_confirm_pins(sh, command_fasm.gpio_used)) {
             return -ECANCELED;
         }
@@ -281,7 +308,7 @@ static int cmd_call(const struct shell *sh, size_t argc, char **argv)
     size_t len;
     const char *source = function_list_source(argv[1], &len);
     const struct fasm_builtin *builtin;
-    int32_t a[MAX_ARGS] = { 0 }, result;
+    int32_t a[FASM_MAX_ARGS] = { 0 }, result;
     int ret;
 
     if (source != NULL) {
@@ -296,7 +323,7 @@ static int cmd_call(const struct shell *sh, size_t argc, char **argv)
     return ret;
 }
 SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a loaded function or one of the firmware once. "
-    "Numbers are decimal, hexadecimal with 0x, or values such as temp.die_temp, rounded. Of the firmware: see function manual", cmd_call, 2, MAX_ARGS);
+    "Numbers are decimal, hexadecimal with 0x, or values such as temp.die_temp, rounded. Of the firmware: see function manual", cmd_call, 2, FASM_MAX_ARGS);
 
 /* --- save, rm, list --- */
 

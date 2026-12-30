@@ -130,6 +130,16 @@ static bool reg(struct fasm *as, uint8_t *out)
         "t0-t6", FASM_TOKEN_ARG(t));
 }
 
+/* Whether the next operand looks like one */
+static bool is_reg(struct fasm *as)
+{
+    const char *start = as->p;
+    struct fasm_token t = fasm_ident(as);
+
+    as->p = start;
+    return t.len == 2 && (t.s[0] == 'a' || t.s[0] == 't') && t.s[1] >= '0' && t.s[1] <= '6';
+}
+
 static bool src_reg(struct fasm *as, uint8_t *out)
 {
     struct fasm_token name;
@@ -140,6 +150,13 @@ static bool src_reg(struct fasm *as, uint8_t *out)
         return false;
     }
     name.len = (size_t)(as->p - name.s);
+    if (*out >= REG_A0 && *out < REG_A0 + FASM_MAX_ARGS && (as->init & (1U << *out)) == 0) {
+        /* Not written before: an argument of this function */
+        if (*out - REG_A0 >= as->num_args) {
+            as->num_args = (uint8_t)(*out - REG_A0 + 1);
+        }
+        return true;
+    }
     return fasm_check_read(as, *out, name);
 }
 
@@ -341,7 +358,13 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
         return true;
 
     case FMT_LI:
-        if (!dst_reg(as, &rd) || !fasm_expect(as, ',') || !fasm_value(as, &wide)) {
+        if (!dst_reg(as, &rd) || !fasm_expect(as, ',')) {
+            return false;
+        }
+        if (is_reg(as)) {
+            return FASM_FAIL(as, FASM_E_SYNTAX, "li is only for numbers and pins, to copy a register use mv");
+        }
+        if (!fasm_value(as, &wide)) {
             return false;
         }
         fasm_set_const(as, rd, (uint32_t)wide);

@@ -35,7 +35,7 @@ extern const struct fasm_pin pins[NUM_PINS];
 /* Passed to every function; each function has its own copy */
 struct fn_ctx {
     int32_t time_ms;
-    int32_t s[FN_NUM_STATE]; /* the arguments at first; kept between calls, cleared on load */
+    int32_t s[FN_NUM_STATE]; /* kept between calls, cleared on load */
     int32_t pin[NUM_PINS]; /* 1 if on. ctx.led and so on */
 };
 

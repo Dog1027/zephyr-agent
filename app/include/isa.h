@@ -40,7 +40,7 @@ uint32_t isa_cost(uint32_t word);
 /* --- Simulator: sim.c, only for tests --- */
 
 /* Calls the function once, with ctx at address 0. Returns its status, or -1 if the code
- * does something the assembler should have refused. The result is in sim.
+ * does something the assembler should have refused. The arguments and the result are in sim.
  */
 int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_t *code,
     size_t num_words);
@@ -61,10 +61,10 @@ void isa_write_call(char *buf, size_t cap, const char *name, size_t num_args);
 
 struct arch_esf;
 
-/* Calls an assembled function and returns its status. The result is 0 if it sets none. While it runs, it can
+/* Calls an assembled function and returns its status. While it runs, it can
  * use builtins_dispatch() of builtins.h. When builtins_time_is_up(), it ends at the next jump back.
  */
-int32_t isa_call(uintptr_t code, void *ctx, int32_t *result);
+int32_t isa_call(uintptr_t code, void *ctx, const int32_t args[FASM_MAX_ARGS], int32_t *result);
 
 /* Makes code that was just written visible to instruction fetches */
 void isa_sync_code(void);
