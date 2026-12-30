@@ -5,7 +5,7 @@ description: |
   Everything else is derived from this: the pins the assembler accepts, their
   polarity, the questions to the user and the description for the LLM.
 
-compatible: "agent,pins"
+compatible: "agent-pins"
 
 child-binding:
   description: One pin, an output unless it has the property input

@@ -52,7 +52,7 @@
     };
 
     agent-pins {
-        compatible = "agent,pins";
+        compatible = "agent-pins";
 
         led {
             gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
@@ -72,9 +72,9 @@
         };
     };
 
-    /* Voltages that the LLM may use, see dts/bindings/agent,analog.yaml. Never more than 3.3 V! */
+    /* Voltages that the LLM may use, see dts/bindings/agent-analog.yaml. Never more than 3.3 V! */
     agent-analog {
-        compatible = "agent,analog";
+        compatible = "agent-analog";
 
         analog0 {
             io-channels = <&adc0 0>;

@@ -47,12 +47,17 @@ void board_simulate_temp(int32_t temp);
 
 /* Analog inputs: the child nodes of agent-analog. See inputs.h for their names. */
 #if defined(CONFIG_ADC) && DT_NODE_EXISTS(DT_PATH(agent_analog))
+#if DT_CHILD_NUM_STATUS_OKAY(DT_PATH(agent_analog)) > 0
 #define BOARD_ANALOG DT_PATH(agent_analog)
+#endif
+#endif
+
+#ifdef BOARD_ANALOG
 
 /* int board_read_<name>(int32_t *mv): the average of several samples, 0 or a negative error */
 #define BOARD_READ_ANALOG(node)    _CONCAT(board_read_, DT_NODE_FULL_NAME_TOKEN(node))
 #define BOARD_DECLARE_ANALOG(node) int BOARD_READ_ANALOG(node)(int32_t *mv);
-DT_FOREACH_CHILD(BOARD_ANALOG, BOARD_DECLARE_ANALOG)
+DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, BOARD_DECLARE_ANALOG)
 
 /* A single sample of the analog input at this GPIO, in millivolts, or a negative error */
 int32_t board_sample_analog(uint8_t gpio);

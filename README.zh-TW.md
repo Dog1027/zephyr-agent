@@ -176,7 +176,7 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 
 ```dts
 agent-pins {
-    compatible = "agent,pins";
+    compatible = "agent-pins";
 
     water-pump {                                /* 聊天中的名稱是 water_pump */
         gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
@@ -199,7 +199,7 @@ agent-pins {
 
 ```dts
 agent-analog {
-    compatible = "agent,analog";
+    compatible = "agent-analog";
 
     light {
         io-channels = <&adc0 1>;                /* &adc0 中也要有 channel@1 */

@@ -7,7 +7,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
-#ifdef CONFIG_SNTP
+#if defined(CONFIG_SNTP) && defined(CONFIG_WIFI)
 #include <zephyr/net/sntp.h>
 
 #include "chat_wifi.h"
@@ -117,7 +117,7 @@ int clock_parse(const char *s)
 
 /* --- Network --- */
 
-#ifdef CONFIG_SNTP
+#if defined(CONFIG_SNTP) && defined(CONFIG_WIFI)
 
 #define SERVER      "pool.ntp.org"
 #define TIMEOUT_MS  4000
@@ -153,7 +153,7 @@ void clock_start(void)
     k_thread_name_set(&thread, "clock");
 }
 
-#else /* QEMU */
+#else /* QEMU, hardware test */
 
 void clock_start(void)
 {

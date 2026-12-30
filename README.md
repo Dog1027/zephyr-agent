@@ -194,7 +194,7 @@ and flash:
 
 ```dts
 agent-pins {
-    compatible = "agent,pins";
+    compatible = "agent-pins";
 
     water-pump {                                /* water_pump in the chat */
         gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
@@ -218,7 +218,7 @@ flash and USB.
 
 ```dts
 agent-analog {
-    compatible = "agent,analog";
+    compatible = "agent-analog";
 
     light {
         io-channels = <&adc0 1>;                /* also needs channel@1 in &adc0 */

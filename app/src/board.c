@@ -14,7 +14,7 @@
 
 /* In the same order as pins[] */
 #define SPEC(node) GPIO_DT_SPEC_GET(node, gpios),
-static const struct gpio_dt_spec specs[NUM_PINS] = { DT_FOREACH_CHILD(AGENT_PINS, SPEC) };
+static const struct gpio_dt_spec specs[NUM_PINS] = { DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, SPEC) };
 
 static int init_analog(void);
 
@@ -90,10 +90,21 @@ void board_simulate_input(uint8_t gpio, bool on)
 #define CHECK_ANALOG(node)                                                                        \
     BUILD_ASSERT((PINS_MASK & BIT(PORT_ADC_GPIO(DT_IO_CHANNELS_INPUT(node)))) == 0,               \
         "agent-analog: this GPIO is an agent pin as well");
-DT_FOREACH_CHILD(BOARD_ANALOG, CHECK_ANALOG)
+DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, CHECK_ANALOG)
+
+/* PORT_ADC_GPIO() only knows the channel */
+#define ANALOG_ADC(node) DT_DEP_ORD(DT_IO_CHANNELS_CTLR(node))
+BUILD_ASSERT((DT_FOREACH_CHILD_STATUS_OKAY_SEP(BOARD_ANALOG, ANALOG_ADC, (|)))
+    == (DT_FOREACH_CHILD_STATUS_OKAY_SEP(BOARD_ANALOG, ANALOG_ADC, (&))),
+    "agent-analog: all channels must be of the same ADC");
+
+/* Index in analog[] */
+#define ANALOG_INDEX(node) _CONCAT(ANALOG_INDEX_, DT_NODE_FULL_NAME_TOKEN(node))
+#define ANALOG_INDEX_ITEM(node) ANALOG_INDEX(node),
+enum { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, ANALOG_INDEX_ITEM) };
 
 #define ANALOG_SPEC(node) ADC_DT_SPEC_GET(node),
-static const struct adc_dt_spec analog[] = { DT_FOREACH_CHILD(BOARD_ANALOG, ANALOG_SPEC) };
+static const struct adc_dt_spec analog[] = { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, ANALOG_SPEC) };
 
 static int init_analog(void)
 {
@@ -128,9 +139,9 @@ static int read_analog(const struct adc_dt_spec *spec, size_t samples, int32_t *
 #define DEFINE_ANALOG(node)                                                                       \
     int BOARD_READ_ANALOG(node)(int32_t *mv)                                                      \
     {                                                                                             \
-        return read_analog(&analog[DT_NODE_CHILD_IDX(node)], NUM_SAMPLES, mv);                    \
+        return read_analog(&analog[ANALOG_INDEX(node)], NUM_SAMPLES, mv);                    \
     }
-DT_FOREACH_CHILD(BOARD_ANALOG, DEFINE_ANALOG)
+DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, DEFINE_ANALOG)
 
 int32_t board_sample_analog(uint8_t gpio)
 {
@@ -153,7 +164,7 @@ int32_t board_sample_analog(uint8_t gpio)
 bool board_simulate_analog(const char *name, int32_t mv)
 {
 #define ANALOG_NAME(node) STRINGIFY(DT_NODE_FULL_NAME_TOKEN(node)),
-    static const char *const names[] = { DT_FOREACH_CHILD(BOARD_ANALOG, ANALOG_NAME) };
+    static const char *const names[] = { DT_FOREACH_CHILD_STATUS_OKAY(BOARD_ANALOG, ANALOG_NAME) };
 
     for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
         if (strcmp(names[i], name) == 0) {

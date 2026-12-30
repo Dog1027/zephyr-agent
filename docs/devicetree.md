@@ -75,7 +75,7 @@ Do not connect a pump or motor to a GPIO directly: it needs a transistor, driver
 
 ## Properties
 
-**`agent-pins`**, see [agent,pins.yaml](../app/dts/bindings/agent,pins.yaml):
+**`agent-pins`**, see [agent-pins.yaml](../app/dts/bindings/agent-pins.yaml):
 
 | Property | Meaning |
 | --- | --- |
@@ -85,7 +85,7 @@ Do not connect a pump or motor to a GPIO directly: it needs a transistor, driver
 | `confirm` | The firmware asks the user each time the pin is to be switched on by `pin`, and when a rule or program that uses it is started |
 | `input` | The pin is only read. Without it, the pin is an output that is off at boot |
 
-**`agent-analog`**, see [agent,analog.yaml](../app/dts/bindings/agent,analog.yaml):
+**`agent-analog`**, see [agent-analog.yaml](../app/dts/bindings/agent-analog.yaml):
 
 | Property | Meaning |
 | --- | --- |
@@ -95,13 +95,27 @@ Do not connect a pump or motor to a GPIO directly: it needs a transistor, driver
 
 On the ESP32-C3 and C6, ADC channel N is GPIO N: 0–4 on the C3, 0–6 on the C6. **Never connect more than 3.3 V.**
 
+**`status = "disabled"`** hides a node completely, as usual in Zephyr, for example the button of the board in an overlay of
+your own:
+
+```dts
+/ {
+    agent-pins {
+        button {
+            status = "disabled";
+        };
+    };
+};
+```
+
 **I2C** has no node for each device. The alias `agent-i2c` selects the bus; without it, the firmware has no I2C commands.
 Devices are not listed because the user can connect them at any time: the user names the address and register in the
 chat, and the LLM runs `input`. It can keep them with `remember`.
 
 Pins and analog inputs need different names. The build stops with a message if a GPIO is used twice, is used as a pin and
-as an analog input, or belongs to the flash or USB. It does not check the I2C pins and those that select the
-boot mode: see the comments in the overlays.
+as an analog input, or belongs to the flash or USB. All pins must be of the same GPIO controller, and all
+analog inputs of the same ADC. The build does not check the I2C pins and those that select the boot mode: see the
+comments in the overlays.
 
 ## How to write a description
 

@@ -18,7 +18,7 @@
     INPUTS_ANALOG(X)
 
 #ifdef BOARD_ANALOG
-#define INPUTS_ANALOG(X) DT_FOREACH_CHILD_VARGS(BOARD_ANALOG, INPUT_ANALOG, X)
+#define INPUTS_ANALOG(X) DT_FOREACH_CHILD_STATUS_OKAY_VARGS(BOARD_ANALOG, INPUT_ANALOG, X)
 #define INPUT_ANALOG(node, X)                                                                     \
     INPUT_EXPAND(X, DT_NODE_FULL_NAME_TOKEN(node), "mV", DT_PROP(node, description), BOARD_READ_ANALOG(node))
 #define INPUT_EXPAND(X, ...) X(__VA_ARGS__)

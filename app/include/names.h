@@ -19,10 +19,18 @@
 #error "The devicetree overlay of this board has no agent-pins node"
 #endif
 
+#if DT_CHILD_NUM_STATUS_OKAY(AGENT_PINS) == 0
+#error "agent-pins needs at least one node that is not disabled"
+#endif
+
 #define MAX_PIN_NAME  23
-#define NUM_PINS      DT_CHILD_NUM(AGENT_PINS)
+#define NUM_PINS      DT_CHILD_NUM_STATUS_OKAY(AGENT_PINS)
 #define PIN_BIT(node) BIT(DT_GPIO_PIN(node, gpios))
-#define PINS_MASK     (DT_FOREACH_CHILD_SEP(AGENT_PINS, PIN_BIT, (|)))
+#define PINS_MASK     (DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_BIT, (|)))
+/* Index in pins[]. Not DT_NODE_CHILD_IDX(), which also counts disabled nodes. */
+#define PIN_INDEX(node) _CONCAT(PIN_INDEX_, DT_NODE_FULL_NAME_TOKEN(node))
+#define PIN_INDEX_ITEM(node) PIN_INDEX(node),
+enum { DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, PIN_INDEX_ITEM) };
 extern const struct fasm_pin pins[NUM_PINS];
 
 #define FN_NUM_STATE 8

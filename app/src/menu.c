@@ -142,7 +142,7 @@ static void simulate(const char *arg)
     if (strcmp(name, "time") == 0) {
         clock_set(strtoll(arg + strlen(name), NULL, 10));
     }
-#ifdef CONFIG_ADC_EMUL
+#if defined(BOARD_ANALOG) && defined(CONFIG_ADC_EMUL)
     board_simulate_analog(name, (int32_t)strtol(arg + strlen(name), NULL, 10));
 #endif
     pin = names_find_pin(name);
