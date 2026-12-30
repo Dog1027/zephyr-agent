@@ -78,7 +78,8 @@ void clock_format(char *buf, size_t cap)
     int64_t days, era, doe, yoe, doy, mp;
 
     if (!clock_get(&now)) {
-        snprintf(buf, cap, !known ? "not known yet" : "not known: the user must set the time zone, for example /timezone +8");
+        snprintf(buf, cap, !known ? "not known yet" : "not known: the user must set the time "
+            "zone, for example /timezone +8");
         return;
     }
     /* Date from the number of days, with years that begin in March */
@@ -88,7 +89,8 @@ void clock_format(char *buf, size_t cap)
     yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     mp = (5 * doy + 2) / 153;
-    snprintf(buf, cap, "%d-%02d-%02d %02d:%02d %s", (int)(yoe + era * 400 + (mp >= 10)), (int)(mp < 10 ? mp + 3 : mp - 9),
+    snprintf(buf, cap, "%d-%02d-%02d %02d:%02d %s", (int)(yoe + era * 400 + (mp >= 10)),
+        (int)(mp < 10 ? mp + 3 : mp - 9),
         (int)(doy - (153 * mp + 2) / 5 + 1), now.minute / 60, now.minute % 60, clock_weekdays[now.weekday]);
 }
 

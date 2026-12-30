@@ -317,8 +317,8 @@ static bool jump_back(struct fasm *as, uint32_t word, size_t label)
 
     /* What follows the label was checked with these registers */
     if ((as->init & as->labels[label].init) != as->labels[label].init) {
-        return FASM_FAIL(as, FASM_E_UNINIT, "at the jump back to '%.*s', not all registers are written that were written "
-            "when it was reached first", (int)as->labels[label].len, as->labels[label].name);
+        return FASM_FAIL(as, FASM_E_UNINIT, "at the jump back to '%.*s', not all registers are written that were "
+            "written when it was reached first", (int)as->labels[label].len, as->labels[label].name);
     }
     for (size_t i = start; i < as->num_words; i++) {
         cost += isa_cost(as->code[i]);
@@ -531,7 +531,8 @@ static bool directive(struct fasm *as, struct fasm_token t)
     }
 
     if (fasm_token_is(t, ".period")) { /* a thing that LLMs like to write */
-        return FASM_FAIL(as, FASM_E_DIRECTIVE, "a function has no period, that is given in a rule: rule create %s every 1 do call %s",
+        return FASM_FAIL(as, FASM_E_DIRECTIVE, "a function has no period, that is given in a rule: rule create %s "
+            "every 1 do call %s",
             as->name, as->name);
     }
 

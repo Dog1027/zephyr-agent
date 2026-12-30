@@ -32,13 +32,10 @@ struct command_input {
     const char *line; /* the command as it was written */
     const char *body; /* the lines after the command, including the end mark */
     size_t len;
-    bool knows_manual; /* the LLM still sees the output of "man asm" */
+    bool knows_manual; /* the LLM still sees the output of "help function" */
     char name[16]; /* first word of the command */
 };
 extern struct command_input command_input;
-
-/* Of its subcommands: shell.c */
-void command_print_usage(const struct shell *sh, const char *cmd);
 
 /* All rules, active or saved: rule.c */
 void command_print_rules(const struct shell *sh);
@@ -46,8 +43,8 @@ void command_print_rules(const struct shell *sh);
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);
 
-/* All allowed commands: shell.c */
-void command_print_list(const struct shell *sh);
+/* The allowed commands, all or only those that start with the word name. Returns how many: shell.c */
+size_t command_print_list(const struct shell *sh, const char *name);
 
 /* The assembly manual, starting with this title: help.c */
 #define COMMAND_MANUAL_TITLE "ASSEMBLY MANUAL"

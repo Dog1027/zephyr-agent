@@ -148,7 +148,7 @@ agent-i2c {
 
 Without this node, the firmware has no I2C commands. The pins and the speed belong to the node of the bus, here `&i2c0`.
 Devices are not listed because the user can connect them at any time: the user names the address and register in the
-chat, and the LLM runs `input`. It can keep them with `remember`.
+chat, and the LLM runs `input`. It can keep them with `memory create`.
 
 Pins and analog inputs need different names. The build stops with a message if a GPIO is used twice, is used as a pin and
 as an analog input, or belongs to the flash or USB. All pins must be of the same GPIO controller, and all

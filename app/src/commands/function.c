@@ -106,8 +106,8 @@ static int load(const struct shell *sh, const char *source, size_t len)
         shell_print(sh, "error: there is no room for more functions, see status. Delete one with function rm");
         return ret;
     }
-    shell_print(sh, "ok: function %s is loaded, but not running. Run it with function call %s, or in a rule: rule create %s every 1 do "
-                    "call %s", name, name, name, name);
+    shell_print(sh, "ok: function %s is loaded, but not running. Run it with function call %s, or in a rule: rule "
+        "create %s every 1 do call %s", name, name, name, name);
     return 0;
 }
 
@@ -373,12 +373,9 @@ SHELL_SUBCMD_ADD((function), list, NULL, "lists them", cmd_list, 1, 0);
 
 static int cmd_function(const struct shell *sh, size_t argc, char **argv)
 {
-    if (argc > 1) {
-        shell_print(sh, "error: '%s' must be load, call, save, rm or list", argv[1]);
-        return -EINVAL;
-    }
-    command_print_usage(sh, argv[0]);
-    return SHELL_CMD_HELP_PRINTED;
+    shell_print(sh, "error: '%s' must be load, call, save, rm or list", argv[1]);
+    return -EINVAL;
 }
 SHELL_SUBCMD_SET_CREATE(function_commands, (function));
-SHELL_CMD_REGISTER(function, &function_commands, "loaded and built-in functions", cmd_function);
+SHELL_CMD_ARG_REGISTER(function, &function_commands, "loaded and built-in "
+    "functions", cmd_function, 2, COMMAND_MAX_ARGS);

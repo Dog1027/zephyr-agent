@@ -91,17 +91,19 @@ and U-Boot, because LLMs know them.
 | `function save NAME`, `function rm NAME` | Keep a loaded one over a restart, delete it. Rules keep what they call by themselves |
 | `function list` | All functions |
 | `sleep SECONDS` | Wait up to 60 s |
-| `remember [NAME TEXT]`, `forget NAME` | Long-term memory; `remember` alone lists it |
-| `help`, `help rule`, `man asm` | List of commands, more about rules, assembly manual |
+| `memory create NAME TEXT`, `memory rm NAME`, `memory list` | Long-term memory |
+| `help`, `help COMMAND` | All commands, or only one. `help rule` explains all of its language, `help function` is the assembly manual |
+
+A command that needs arguments shows how to use it if you enter it alone, for example `! rule`.
 
 These are for you. The LLM is not told about them, because with several commands for the same thing, it often takes
 the wrong one:
 
 | Command | Purpose |
 | --- | --- |
-| `i2c scan`, `i2c read ADDR REG [COUNT]` | List the connected devices, read up to 32 bytes |
-| `i2c write ADDR REG [BYTE...]` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
-| `i2c direct_read ADDR [COUNT]` | Read without sending a register first |
+| `i2c scan`, `i2c read DEVICE REG [COUNT]` | List the connected devices, read up to 32 bytes |
+| `i2c write DEVICE REG [BYTE...]` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
+| `i2c direct_read DEVICE [COUNT]` | Read without sending a register first |
 
 * All numbers in `i2c` commands are hexadecimal. In `function call` and `input`, they are decimal, or hexadecimal with `0x`.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. The help and the
@@ -183,7 +185,7 @@ Keeps how to use a device, so that the LLM need not find out again. Enter it you
 remember it; it does not do so unasked.
 
 ```
-! remember sht31 at 44: i2c write 44 2400, sleep 0.02, i2c direct_read 44 6. temp = -45 + 175 * raw / 65535
+! memory create sht31 at 44: i2c write 44 2400, sleep 0.02, i2c direct_read 44 6. temp = -45 + 175 * raw / 65535
 ```
 
 Up to 8 entries of 200 bytes, stored in flash and part of every request. If it is full, the oldest entry is

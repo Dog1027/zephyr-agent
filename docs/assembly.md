@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-The LLM writes a function in assembly if no other command can do the job. The board checks and assembles it. The LLM reads the complete manual with `man asm`; you can do so with `! man asm`.
+The LLM writes a function in assembly if no other command can do the job. The board checks and assembles it. The LLM reads the complete manual with `help function`; you can do so with `! help function`.
 
 ## Commands
 

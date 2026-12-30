@@ -91,7 +91,7 @@ def test(b):
     assert "Inputs that are always there: temp (chip temperature, degrees Celsius), analog0 (voltage at pin D0 (GPIO0) in mV, 0 to 3300, only useful if something is connected), clock (time of the day, for example 18:30)." in system, system
     tool = body["tools"][0]["function"]
     assert tool["name"] == "shell" and tool["parameters"]["required"] == ["command"], tool
-    assert "\nfunction load <<EOF - " in tool["description"] and "\nman asm  - " in tool["description"], tool
+    assert "\nfunction load <<EOF - " in tool["description"] and "\nhelp function  - " in tool["description"], tool
     assert "t0-t6" not in json.dumps(body), body
     yield "request format, model selection"
 
@@ -136,7 +136,7 @@ def test(b):
 
     cases = [
         ("ls -la", "error: ls: command not found. This is not Linux"), ("", "error: "),
-        ("devmem 0", "error: "), ("man", "error: man: command"), ("help pin", "status  - inputs"), ("helpx", "error: "),
+        ("devmem 0", "error: "), ("man asm", "error: man: command not found"), ("help memory", "memory create NAME TEXT - only"), ("help nope", "status  - inputs"), ("help pin", "pin PIN on|off|toggle - "), ("helpx", "error: "),
         ("status", "temp: 25 C"), ("status  # look", "temp: 25 C"), ("help", "status  - inputs"),
         ("pin led", "error: pin: wrong parameter count\nusage: pin PIN on|off|toggle"), ("pin nope on", "error: there is no pin 'nope', only led water_pump button\nusage: pin PIN on|off|toggle"),
         ("pin led maybe", "error: 'maybe' must be on, off, toggle or blink MS\nusage: pin PIN on|off|toggle\nusage: pin PIN blink MS"), ('pin "led" off', "ok: led is off"),
@@ -146,10 +146,12 @@ def test(b):
         ("pin led blink fast", "error: 'fast' must be the milliseconds for blink"), ("pin led blink 15", "error: '15' must be"),
         ("pin led toggle", "ok: led is o"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
         ("rm hot", "error: rm: command not found. Did you mean:\nrule rm NAME\nfunction rm NAME"), ("call adc_read 0", "error: call: command not found. Did you mean:\nfunction call NAME"),
+        ("pin", "pin PIN on|off|toggle\npin PIN blink MS"), ("sleep  ", "sleep SECONDS"), ("i2c", "i2c scan\ni2c read DEVICE"), ("memory rm", "error: "),
+        ("memory", "memory create NAME TEXT\nmemory rm NAME\nmemory list"), ("memory x", "error: 'x' must be"), ("rule", "rule create NAME when"), ("input", "input NAME "), ("function call", "error: "),
         ("function", "function load <<EOF\nfunction call NAME [NUMBER...]\nfunction save NAME\nfunction rm NAME\nfunction list"),
         ("function run x", "error: 'run' must be load, call, save, rm or list"), ("function rm", "error: "), ("function list", "Of the firmware:\npin_get - "),
         ("rule rm hot", "ok: rule hot is deleted, its pins are off"), ("rule rm hot", "error: there is no rule 'hot', only"), ("rule create x when", "error: "), ("rule test x at", "error: "),
-        ("help rule", "CONDITION: INPUT -gt"), ("kill hot", "error: kill: command not found"),
+        ("help rule", r"rule create NAME when [\s\S]*\nCONDITION: INPUT -gt"), ("kill hot", "error: kill: command not found"),
     ]
     for i in range(0, len(cases), 5):
         part = cases[i:i + 5]
@@ -157,6 +159,8 @@ def test(b):
         out, req = b.say("try this", [call(*(c for c, _ in part))] + [reply("fine")] * (1 + failed))
         for (c, e), x in zip(part, outputs(req[1]), strict=True):
             assert x.startswith(e) or re.match(e, x), (c, e, x)
+    out = b.say("! help function")[0]
+    assert "function rm NAME - " in out and "ASSEMBLY MANUAL" in out and "function call name" in out, out
     assert "temp: 25 C" in b.say("! status")[0] and "command not found" in b.say("! ls")[0]
     # Several lines in one call, up to the first error
     out, req = b.say("try this", [call("# off\n$ pin led on\npin led off\n", "pin led on\nls\nstatus", "help"), reply("fine")])
@@ -213,7 +217,7 @@ def test(b):
     b.say("! rule rm warm")
     # A function that reports all the time does not flood the screen
     b.say("/clear")
-    b.say("! man asm")
+    b.say("! help function")
     before = b.log.count("[notify]")
     b.say("keep talking", [call(load(".func noisy\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify\nret") + "\nrule create noisy every 10ms do call noisy"),
                     call(load(".func broken\nfail 7") + "\nrule create broken every 100ms do call broken"), reply("fine")], ["y", "y"])
@@ -239,7 +243,7 @@ def test(b):
     assert "Not loaded yet" in outputs(req[1])[0] and outputs(req[1])[1].startswith("Not run"), req[1]
     assert "hot5" not in out and "did not change the board" in out, out
     b.say("/clear")
-    out, req = b.say("explain", [call("man asm"), reply("It is loaded"), reply("fine")])
+    out, req = b.say("explain", [call("help function"), reply("It is loaded"), reply("fine")])
     assert "No function was loaded" in req[2]["messages"][-1]["content"] and "loaded no function" in out, out
     manual = outputs(req[1])[0]
     assert "\ncall pin_set - a0 = pin" in manual and "\ncall i2c_read - a0 = device address" in manual, manual
@@ -288,7 +292,7 @@ def test(b):
     # call: runs once and returns a result
     b.say("/clear")
     once = "function load <<EOF\n.func read\nlw t1, ctx.s0\nlw t0, ctx.temp\nadd t0, t0, t1\nsw t0, ctx.s1\nli a0, led\nli a1, 1\ncall pin_set\nret\nEOF"
-    out, req = b.say("read", [call("man asm"), call(once + "\nfunction call read"), reply("25")], ["y"])
+    out, req = b.say("read", [call("help function"), call(once + "\nfunction call read"), reply("25")], ["y"])
     assert outputs(req[2])[0].endswith("\nok: read returned s0=0 s1=25"), req[2]
     out = b.say("/status")[0]
     assert "led (GPIO8): on" in out and "no rules are active" in out and "function read: not saved" in out, out
@@ -303,7 +307,7 @@ def test(b):
     # Loops, and one without an end
     pulses = manual.split("20 short pulses on this pin:\n")[1].split("\n\n")[0].strip()
     b.say("/clear")
-    out, req = b.say("pulses", [call("man asm"), call(load(pulses) + "\nfunction call pulses\nfunction rm pulses"),
+    out, req = b.say("pulses", [call("help function"), call(load(pulses) + "\nfunction call pulses\nfunction rm pulses"),
                                 call(load(".func forever\na: j a") + "\nfunction call forever"), call("rule create forever every 10ms do call forever"), reply("fine")], ["y", "y"])
     assert "\nok: pulses returned s0=0\n" in outputs(req[2])[0], req[2]
     assert "forever was stopped because it ran longer than about 100 ms. Is there an endless loop?" in outputs(req[3])[0], req[3]
@@ -345,7 +349,7 @@ def test(b):
     many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
     assert f"\n{many}" in b.say(f"! i2c write 50 40 {many}")[0] + b.say("! i2c read 50 40 8")[0]
     b.say("! i2c write 50 4 " + "0 " * 32)  # the longest one
-    out, req = b.say("write", [call("man asm"), call(load(EEPROM) + "\nfunction call eeprom\nfunction rm eeprom"), reply("fine")], ["y"])
+    out, req = b.say("write", [call("help function"), call(load(EEPROM) + "\nfunction call eeprom\nfunction rm eeprom"), reply("fine")], ["y"])
     assert f"\nok: eeprom returned s0=0 s1={0x923456} s2={0x3456} s3=-1 s4=-1 s5=-1\n" in outputs(req[2])[0], req[2]
     b.say("! i2c write 50 40 01 2c ff fe 85")
     for args, expected in {
@@ -377,7 +381,7 @@ def test(b):
               "sw a0, ctx.humidity\nret\nbad:\nfail 1")
     fan = "rule create fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off"
     b.say("! i2c write 50 20 41")
-    out, req = b.say("fan", [call("man asm"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}\nsleep 0.5\nstatus"),
+    out, req = b.say("fan", [call("help function"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}\nsleep 0.5\nstatus"),
                              reply("fine")], ["y"])
     assert "no input 'humidity', only temp analog0 clock led water_pump button. Others are provided with the command input" in outputs(req[2])[0], req[2]
     out = outputs(req[3])[0]
@@ -391,7 +395,7 @@ def test(b):
     b.say("! sleep 0.3")
     out = b.say("/status")[0]
     assert "led (GPIO8): off" in out and "humidity: no value, nothing provides it now" in out and "It waits for a value or the time, its pins are off" in out, out
-    assert "has no value yet" in b.say("once", [call("man asm"), call("function load <<EOF\n.func x\nlw t0, ctx.humidity\nsw t0, ctx.s0\nret\nEOF\nfunction call x"),
+    assert "has no value yet" in b.say("once", [call("help function"), call("function load <<EOF\n.func x\nlw t0, ctx.humidity\nsw t0, ctx.s0\nret\nEOF\nfunction call x"),
                                                 reply("no"), reply("no")], ["y"])[0]
     b.say("! rule rm fan")
     b.say("! function rm x")
@@ -426,7 +430,7 @@ def test(b):
 
     # The same mistake again: not tried, then stopped, but remembered for a hint of the user
     b.say("/clear")
-    b.say("! man asm")
+    b.say("! help function")
     out, req = b.say("count", [call(load(BAD)), call(load(BAD)), call(load(BAD), "pin led on")])
     assert "exactly the same" in outputs(req[2])[0] and "keeps coming back" in out, out
     assert "led is on" not in out and "did not change the board" in out, out
@@ -437,7 +441,7 @@ def test(b):
     assert outputs(req[2])[1].startswith("ok: rule r is deleted"), req[2]
     # Announced, but not done: reminded, and again after the next command, but not twice in a row
     b.say("/clear")
-    out, req = b.say("count", [call("man asm"), reply("It is loaded"), call(load(BAD)), reply("I corrected it"), call(load(COUNTER) + "\nrule create count every 10ms do call count"), reply("It is finished")], ["y"])
+    out, req = b.say("count", [call("help function"), reply("It is loaded"), call(load(BAD)), reply("I corrected it"), call(load(COUNTER) + "\nrule create count every 10ms do call count"), reply("It is finished")], ["y"])
     assert "loaded no function" in out and "did not try again" in out and "count is active" in outputs(req[5])[0], out
     b.say("! rule rm count")
     b.say("! function rm count")
@@ -533,7 +537,7 @@ def test(b):
     # Functions that are kept. Restarting is tested on the board, as QEMU has no flash. Rules: see rules.py
     b.say("/clear")
     long = ".func long\nli t0, 1\n" + "sltiu t0, t0, -2048\n" * 120 + "ret"
-    out, req = b.say("load", [call("man asm"), call(load(COUNTER) + "\nfunction save cout\nstatus"), call("function save count"), call(load(long)),
+    out, req = b.say("load", [call("help function"), call(load(COUNTER) + "\nfunction save cout\nstatus"), call("function save count"), call(load(long)),
                               reply("fine"), reply("fine")], ["y"] * 2)
     assert "error: there is no function 'cout', only count" in outputs(req[2])[0], req[2]
     assert outputs(req[3]) == ["ok: function count is saved, it is still there after a restart"], req[3]
@@ -541,7 +545,7 @@ def test(b):
     out = b.say("/status")[0]
     assert "function count: saved" in out and "no rules are active" in out, out
     b.say("/clear")
-    b.say("again", [call("man asm"), call(load(COUNTER)), call(load(COUNTER.replace("1", "2"))), reply("fine")], ["y"] * 2)
+    b.say("again", [call("help function"), call(load(COUNTER)), call(load(COUNTER.replace("1", "2"))), reply("fine")], ["y"] * 2)
     assert "function count: an older version is saved" in b.say("/status")[0]
     # A rule saves its function as well, a test does not
     b.say("! rule test tick every 1 do call count")
@@ -557,40 +561,40 @@ def test(b):
 
     # What is remembered is part of every request, also after /clear
     b.say("/clear")
-    _, req = b.say("remember this", [call("remember", "forget nope"),
-                            call("remember x"), call('remember "two words"'), call("remember much " + "x" * 201),
-                            call("remember " + "n" * 16 + " x"),
-                            call("remember sht31 at 0x44, it's 2400 then \"direct_read\" 6",
-                                 'remember EE: "at 50"', "remember"), reply("fine")])
+    _, req = b.say("remember this", [call("memory list", "memory rm nope"),
+                            call("memory create x"), call('memory create "two words"'), call("memory create much " + "x" * 201),
+                            call("memory create " + "n" * 16 + " x"),
+                            call("memory create sht31 at 0x44, it's 2400 then \"direct_read\" 6",
+                                 'memory create EE: "at 50"', "memory list"), reply("fine")])
     out = [o for r in req[1:] for o in outputs(r)]
     assert out[0] == "nothing is remembered" and out[1].startswith("error: there is no nope"), out
-    assert "0 bytes" in out[2] and "usage: remember [NAME TEXT]" in out[2], out
+    assert "0 bytes" in out[2] and "usage: memory create NAME TEXT" in out[2], out
     assert "not a name" in out[3] and "201 bytes" in out[4] and "not a name" in out[5], out
     assert out[6] == "ok: remembered sht31: at 0x44, it's 2400 then \"direct_read\" 6", out
     assert out[7] == "ok: remembered EE: at 50" and out[8].endswith("6\nEE: at 50"), out
     assert "wanted you to remember" not in req[0]["messages"][0]["content"]
     b.say("/clear")
-    b.say("! remember ee \u4f4d\u5740 50")
+    b.say("! memory create ee \u4f4d\u5740 50")
     system = b.say("howdy", [reply("howdy")])[1][0]["messages"][0]["content"]
     assert "- ee: \u4f4d\u5740 50\n" in system and "EE" not in system and "- sht31: at 0x44" in system, system
     # The oldest is forgotten; remembering it again makes it new
     for i in range(6):
-        assert "forgotten" not in b.say(f"! remember n{i} x{i}")[0]
-    assert "forgotten" not in b.say("! remember SHT31 y")[0]
-    assert "forgotten. Tell the user: ee: \u4f4d\u5740 50" in b.say("! remember n6 x")[0]
-    assert "n0: x0" in b.say("! remember n7 x")[0]
-    assert "ok: forgot n3" in b.say("! forget n3")[0]
-    assert "forgotten" not in b.say("! remember n8 x")[0]
-    out = b.say("! remember")[0]
+        assert "forgotten" not in b.say(f"! memory create n{i} x{i}")[0]
+    assert "forgotten" not in b.say("! memory create SHT31 y")[0]
+    assert "forgotten. Tell the user: ee: \u4f4d\u5740 50" in b.say("! memory create n6 x")[0]
+    assert "n0: x0" in b.say("! memory create n7 x")[0]
+    assert "ok: forgot n3" in b.say("! memory rm n3")[0]
+    assert "forgotten" not in b.say("! memory create n8 x")[0]
+    out = b.say("! memory list")[0]
     assert re.findall(r"^(\w+): ", out, re.M) == ["SHT31", "n6", "n7", "n1", "n2", "n8", "n4", "n5"], out
     for name in ["sht31", "n1", "n2", "n4", "n5", "n6", "n7", "n8"]:
-        assert f"ok: forgot {name}" in b.say(f"! forget {name}")[0]
-    assert "nothing is remembered" in b.say("! remember")[0]
-    yield "remember, forget"
+        assert f"ok: forgot {name}" in b.say(f"! memory rm {name}")[0]
+    assert "nothing is remembered" in b.say("! memory list")[0]
+    yield "memory"
 
     # One turn that does not fit: no call may be left without a result
     b.say("/clear")
-    out, _ = b.say("too much", [call("pin led on"), call("man asm"), call(*["man asm"] * 12)])
+    out, _ = b.say("too much", [call("pin led on"), call("help function"), call(*["help function"] * 12)])
     assert "does not fit" in out and "What was done before still applies" in out, out
     messages = b.say("howdy", [reply("howdy")])[1][0]["messages"]
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"], messages

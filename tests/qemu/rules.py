@@ -77,6 +77,7 @@ ERRORS = {
     "rule create x when temp -gt 4 do pin led on until temp -lt 2 do pin led off else pin led on": "'else' is not expected",
     "rule create x every 2 do pin led on; sleep 2.1": "at least as long as all sleep", "rule create x every 0 do pin led on": "at least 10ms", "rule create x every do pin led on": "'do' must be a time",
     "rule create x after 8000000 do pin led on": "must be a time", "rule create x after 5 do sleep 99999999999": "must be a time for sleep",
+    "rule create x every 1 do pin led on; sleep 500us": "must be a time for sleep", "rule create x every 1 do pin led on; sleep 0.0005; pin led off": "write a function",
     "rule create x when " + "temp -gt 1 and " * 13 + "temp -gt 1 do pin led on": "more than 12 comparisons",
     "rule create x when temp -gt 4 do " + "notify " + "x" * 100: "longer than",
     "rule create x when " + "temp -gt 1 do pin led on else when " * 6 + "temp -gt 1 do pin led on": "more than 6 cases",

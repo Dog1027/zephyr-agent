@@ -84,8 +84,9 @@ static void print_hints(const struct shell *sh, const char *name, uint32_t gpio_
     }
     for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
         if (runtime_get_rule(i, &other) && strcmp(other.name, name) != 0 && (other.gpio_used & gpio_used) != 0) {
-            shell_print(sh, "Rule %s switches the same pin, and the last action counts. If they disturb each other, make a "
-                            "single rule for all cases, rule create NAME when ... do ... else when ... do ... else ..., and delete the others with rule rm", other.name);
+            shell_print(sh, "Rule %s switches the same pin, and the last action counts. If they disturb each other, "
+                "make a single rule for all cases, rule create NAME when ... do ... else when ... do ... else "
+                            "..., and delete the others with rule rm", other.name);
             break;
         }
     }
@@ -164,7 +165,8 @@ static int start(const struct shell *sh, const char *name, const char *line, boo
         shell_print(sh, "%s. But it cannot be saved (%d), so it is gone after a restart", note, ret);
     }
     else if (!save) {
-        shell_print(sh, " as a test, gone after a restart. Only if the user wants to keep it: " CREATE "%s with the same text", name);
+        shell_print(sh, " as a test, gone after a restart. Only if the user wants to keep it: " CREATE "%s with the "
+            "same text", name);
     }
     else {
         shell_print(sh, "%s%s", rule->kind == RULE_AFTER ? "" : ", also after a restart", note);
@@ -312,7 +314,8 @@ static void print_rule(const struct shell *sh, const struct runtime_info *info)
 
     shell_fprintf(sh, SHELL_NORMAL, "active: %s", command != NULL ? command : info->name);
     if (command != saved) {
-        shell_fprintf(sh, SHELL_NORMAL, saved != NULL ? " (after a restart again: %s)" : " (gone after a restart)", saved);
+        shell_fprintf(sh, SHELL_NORMAL, saved != NULL ? " (after a restart again: %s)" : " (gone after a "
+            "restart)", saved);
     }
     if (info->disabled) {
         shell_fprintf(sh, SHELL_NORMAL, ". It was stopped after failures, last code %d", (int)info->last_fail);
@@ -350,17 +353,13 @@ void command_print_rules(const struct shell *sh)
     }
 }
 
-/* argv[1] is all the text after the command. What does not start with one of the words is taken as create: LLMs may leave it out, and older versions saved rules like this.
+/* argv[1] is all the text after the command. What does not start with one of the words is taken as
+ * create: LLMs may leave it out, and older versions saved rules like this.
  */
 static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
 {
     const char *text, *rest;
 
-    if (argc == 1) {
-        command_print_usage(sh, argv[0]);
-        shell_print(sh, "More about CONDITION and ACTIONS: help rule");
-        return SHELL_CMD_HELP_PRINTED;
-    }
     text = argv[1];
     if (strcmp(text, "list") == 0) {
         command_print_rules(sh);
@@ -377,6 +376,7 @@ static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
     }
     return make_rule(sh, text, true);
 }
+/* 1, although it is never run without arguments: otherwise, the shell would split them */
 SHELL_CMD_ARG_REGISTER(rule, NULL, "what to do when", cmd_rule, 1, SHELL_OPT_ARG_RAW);
 
 /* A function that provides the result of a built-in one. It is called once before, to see whether it
@@ -403,7 +403,8 @@ static int cmd_input(const struct shell *sh, size_t argc, char **argv)
     ret = ret != 0 ? ret : command_parse_numbers(sh, argc - 3, argv + 3, args);
     if (ret == 0 && !console_is_unattended()) {
         ret = command_call_builtin(sh, builtin, args, &value);
-        snprintf(note, sizeof(note), ", %s is %d now. Nothing uses it yet: next, make the rule with it", argv[1], (int)value);
+        snprintf(note, sizeof(note), ", %s is %d now. Nothing uses it yet: next, make the rule with "
+            "it", argv[1], (int)value);
     }
     if (ret != 0) {
         return ret;

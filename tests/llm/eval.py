@@ -328,11 +328,11 @@ SETUP = {
     "sensor": ["! i2c write 50 20 41"],
     "savelater": ["! rule test warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule create hot when temp -gt 90 do notify hot"],
     "noremember": [CALIBRATION],
-    "recall": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
+    "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
                "high byte first, unit 0.1 degrees"],
     "remember": [CALIBRATION],
     "unknown": [CALIBRATION],
-    "wrong": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 51: i2c read 51 40 2, "
+    "wrong": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 51: i2c read 51 40 2, "
               "high byte first, unit 0.1 degrees"],
 }
 

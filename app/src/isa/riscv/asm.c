@@ -126,7 +126,8 @@ static bool reg(struct fasm *as, uint8_t *out)
     if (t.len == 0) {
         return FASM_FAIL(as, FASM_E_SYNTAX, "expected a register");
     }
-    return FASM_FAIL(as, FASM_E_REG, "'" FASM_TOKEN_FMT "' does not exist here, use only a0-a6 or t0-t6", FASM_TOKEN_ARG(t));
+    return FASM_FAIL(as, FASM_E_REG, "'" FASM_TOKEN_FMT "' does not exist here, use only a0-a6 or "
+        "t0-t6", FASM_TOKEN_ARG(t));
 }
 
 static bool src_reg(struct fasm *as, uint8_t *out)

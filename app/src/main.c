@@ -15,7 +15,7 @@
 #include "function_list.h"
 #include "hwtest.h"
 #include "inputs.h"
-#include "memory_store.h"
+#include "memory_list.h"
 #include "menu.h"
 #include "rule_list.h"
 #include "runtime.h"
@@ -53,7 +53,7 @@ int main(void)
     ret = chat_config_load();
     clock_set_zone(chat_config.timezone);
     clock_start();
-    memory_load();
+    memory_list_load();
     function_list_load();
     has_rules = rule_list_load();
     console_on_idle(rule_list_forget_finished);

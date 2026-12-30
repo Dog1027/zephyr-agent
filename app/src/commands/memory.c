@@ -2,14 +2,14 @@
 #include <string.h>
 
 #include "commands.h"
-#include "memory_store.h"
+#include "memory_list.h"
 
-static int print_all(const struct shell *sh)
+static void print_all(const struct shell *sh)
 {
     size_t n = 0;
 
     for (size_t i = 0; i < MEMORY_MAX; i++) {
-        const struct memory *m = memory_get(i);
+        const struct memory *m = memory_list_get(i);
 
         if (m != NULL) {
             shell_print(sh, "%s: %s", m->name, m->text);
@@ -19,11 +19,10 @@ static int print_all(const struct shell *sh)
     if (n == 0) {
         shell_print(sh, "nothing is remembered");
     }
-    return SHELL_CMD_HELP_PRINTED;
 }
 
 /* argv[1] is the rest of the line as it was written, so that the text may contain a single ' or " */
-static int cmd_remember(const struct shell *sh, size_t argc, char **argv)
+static int cmd_create(const struct shell *sh, size_t argc, char **argv)
 {
     struct memory forgotten;
     char *name, *text;
@@ -31,7 +30,7 @@ static int cmd_remember(const struct shell *sh, size_t argc, char **argv)
     int ret;
 
     if (argc < 2) {
-        return print_all(sh);
+        return -EINVAL; /* the usage follows */
     }
     name = argv[1] + strspn(argv[1], " \t");
     name_len = strcspn(name, " \t");
@@ -59,7 +58,7 @@ static int cmd_remember(const struct shell *sh, size_t argc, char **argv)
             (unsigned int)len, MEMORY_MAX_TEXT);
         return -EINVAL;
     }
-    ret = memory_add(name, text, &forgotten);
+    ret = memory_list_add(name, text, &forgotten);
     if (ret != 0) {
         shell_print(sh, "error: cannot write to the flash (%d)", ret);
         return ret;
@@ -71,11 +70,10 @@ static int cmd_remember(const struct shell *sh, size_t argc, char **argv)
     }
     return 0;
 }
-SHELL_CMD_ARG_REGISTER(remember, NULL, "remember", cmd_remember, 1, SHELL_OPT_ARG_RAW);
 
-static int cmd_forget(const struct shell *sh, size_t argc, char **argv)
+static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
 {
-    int ret = memory_remove(argv[1]);
+    int ret = memory_list_remove(argv[1]);
 
     if (ret == -ENOENT) {
         shell_print(sh, "error: there is no %s. There is:", argv[1]);
@@ -89,4 +87,23 @@ static int cmd_forget(const struct shell *sh, size_t argc, char **argv)
     }
     return ret;
 }
-SHELL_CMD_ARG_REGISTER(forget, NULL, "forget", cmd_forget, 2, 0);
+
+static int cmd_list(const struct shell *sh, size_t argc, char **argv)
+{
+    print_all(sh);
+    return 0;
+}
+
+static int cmd_memory(const struct shell *sh, size_t argc, char **argv)
+{
+    shell_print(sh, "error: '%s' must be create, rm or list", argv[1]);
+    return -EINVAL;
+}
+
+SHELL_STATIC_SUBCMD_SET_CREATE(memory_commands,
+    /* 1 is the command itself. With 2, the shell would split the text. */
+    SHELL_CMD_ARG(create, NULL, "remember a text", cmd_create, 1, SHELL_OPT_ARG_RAW),
+    SHELL_CMD_ARG(rm, NULL, "forget it", cmd_rm, 2, 0),
+    SHELL_CMD_ARG(list, NULL, "everything that is remembered", cmd_list, 1, 0),
+    SHELL_SUBCMD_SET_END);
+SHELL_CMD_ARG_REGISTER(memory, &memory_commands, "what the LLM remembers", cmd_memory, 2, COMMAND_MAX_ARGS);

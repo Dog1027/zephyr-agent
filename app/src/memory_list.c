@@ -1,4 +1,4 @@
-#include "memory_store.h"
+#include "memory_list.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -29,7 +29,7 @@ static int save(size_t i, const struct memory *m)
     return ret;
 }
 
-void memory_load(void)
+void memory_list_load(void)
 {
     for (size_t i = 0; IS_ENABLED(CONFIG_SETTINGS) && i < MEMORY_MAX; i++) {
         struct memory m = { 0 };
@@ -44,7 +44,7 @@ void memory_load(void)
     }
 }
 
-const struct memory *memory_get(size_t i)
+const struct memory *memory_list_get(size_t i)
 {
     return memories[i].name[0] != '\0' ? &memories[i] : NULL;
 }
@@ -60,7 +60,7 @@ static size_t find(const char *name)
     return i;
 }
 
-int memory_add(const char *name, const char *text, struct memory *forgotten)
+int memory_list_add(const char *name, const char *text, struct memory *forgotten)
 {
     struct memory m = { 0 };
     size_t i = find(name), oldest = 0;
@@ -84,7 +84,7 @@ int memory_add(const char *name, const char *text, struct memory *forgotten)
     return save(i, &m);
 }
 
-int memory_remove(const char *name)
+int memory_list_remove(const char *name)
 {
     static const struct memory unused;
     size_t i = find(name);

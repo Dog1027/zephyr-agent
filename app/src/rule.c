@@ -349,6 +349,10 @@ static bool actions(struct parser *ps, size_t branch)
             if (!duration(ps, "sleep", &step->arg)) {
                 return false;
             }
+            if (step->arg < RUNTIME_ROUND_MS) {
+                return fail(ps, "rules are not that fast, sleep needs at least %dms. For shorter signals, write a "
+                    "function with delay_us, see help function", RUNTIME_ROUND_MS);
+            }
         }
         else if (accept(ps, "notify")) {
             step->action = RULE_NOTIFY;
@@ -362,8 +366,8 @@ static bool actions(struct parser *ps, size_t branch)
             }
         }
         else if (is(ps, "when")) {
-            return fail(ps, "a rule with when is checked all the time, so do not use '%s' after do: rule create NAME when CONDITION "
-                            "[for SECONDS] do ACTIONS [else ACTIONS]", ps->word);
+            return fail(ps, "a rule with when is checked all the time, so do not use '%s' after do: rule create NAME "
+                "when CONDITION [for SECONDS] do ACTIONS [else ACTIONS]", ps->word);
         }
         else {
             return fail(ps, "'%s' is not possible here. The actions are pin PIN on|off|toggle, pin PIN blink MS, sleep "
@@ -433,8 +437,8 @@ static bool parse_timed(struct parser *ps)
         total += rule->step[i].action == RULE_SLEEP ? rule->step[i].arg : 0;
     }
     if (rule->kind == RULE_EVERY && (rule->period_ms < 10 || total > rule->period_ms)) {
-        return fail(ps, "the time for every must be at least as long as all sleep together, and at least 10ms. For something "
-                        "that happens only once, use after instead of every");
+        return fail(ps, "the time for every must be at least as long as all sleep together, and at least 10ms. For "
+            "something that happens only once, use after instead of every");
     }
     return true;
 }
@@ -523,10 +527,12 @@ bool rule_parse(struct rule *rule, struct rule_calls *calls, const char *text, c
         ok = parse_timed(&ps);
     }
     else {
-        return fail(&ps, "NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not '%s'", ps.word);
+        return fail(&ps, "NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after "
+            "SECONDS, not '%s'", ps.word);
     }
     if (ok && rule->kind != RULE_WHEN && rule->kind != RULE_UNTIL && (is(&ps, "else") || is(&ps, "when"))) {
-        return fail(&ps, "'%s' is only possible in a rule with when: rule create NAME when CONDITION do ACTIONS else ACTIONS", ps.word);
+        return fail(&ps, "'%s' is only possible in a rule with when: rule create NAME when CONDITION do ACTIONS else "
+            "ACTIONS", ps.word);
     }
     return ok && (ps.word[0] == '\0' || fail(&ps, "'%s' is not expected there. Actions are separated by ;", ps.word));
 }

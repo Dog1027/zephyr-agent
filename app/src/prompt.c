@@ -5,7 +5,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
-#include "memory_store.h"
+#include "memory_list.h"
 #include "names.h"
 
 static const char rules[] =
@@ -23,25 +23,27 @@ static const char rules[] =
     "cases, also for blinking at different speeds: use a single rule for one pin. If something is to happen now and "
     "something else later, first do the part for now with pin, then make a rule with after for the rest. "
     "\"3 times in a row, checked every second\" is the same as for 3. Never leave out a condition to make it "
-    "fit; if you do not know how to write it, see help rule. The inputs and pins below, such as temp, are always there: "
-    "use them directly. "
+    "fit; if you do not know how to write it, see help rule. The inputs and pins below, such as temp, are always "
+    "there: use them directly. "
 #ifdef BOARD_I2C
-    "Only if the user talks about a connected device, first run input for its value, then use its NAME. "
+    "Only for a rule about a connected I2C device, first run input for its value, then use its NAME. To read it now, "
+    "use i2c read. "
 #endif
     "Rules of rule create go on after a restart or a power failure. To change a rule, use rule create with its name "
-    "again. Only if the user's message says test or try, use rule test instead, for a new rule and for a change. If the "
-    "user then wants to keep it, use rule create.\n"
+    "again. Only if the user's message says test or try, also \"as a test\", use rule test instead, for a new rule and for a change. If "
+    "the user then wants to keep it, use rule create.\n"
     "4. Only for calculations, and for signals that are faster than 10 ms, write an assembly function, never for "
-    "what a rule can do: load it with function load, then run it with function call. Run man asm before you write the first one.\n"
-    "5. Only when the user asks you to remember something, run remember. For a device: address, commands "
+    "what a rule can do: load it with function load, then run it with function call. Run help function before you write the "
+    "first one.\n"
+    "5. Only when the user asks you to remember something, run memory create. For a device: address, commands "
     "and how to calculate the value, but no measured values. If something you remember turns out to be "
     "wrong, tell the user.\n"
     "Never ask for permission to run a command and do not show code to the user: run it at once. "
     "The firmware shows what is needed and asks the user itself. If the user agrees to something "
     "you proposed, you still have to run the command.\n"
     "Only calls of the tool are executed, not commands in your text, so never say something was done before you saw "
-    "ok. After ok do not repeat the command. Compare what is done with every part of the user's message: run the commands "
-    "for what is missing, and only then tell the user in one sentence. If a command returned an "
+    "ok. After ok do not repeat the command. Compare what is done with every part of the user's message: run the "
+    "commands for what is missing, and only then tell the user in one sentence. If a command returned an "
     "error, fix the cause and try again, or tell the user.\n"
     "Every message of the user starts with the state of the board in [brackets], added by the "
     "firmware. Use its values, but never repeat the block. Lines with new: are what happened since the "
@@ -80,14 +82,14 @@ static void write_memory(struct mj_out *out)
     bool first = true;
 
     for (size_t i = 0; i < MEMORY_MAX; i++) {
-        const struct memory *m = memory_get(i);
+        const struct memory *m = memory_list_get(i);
 
         if (m == NULL) {
             continue;
         }
         if (first) {
             mj_text(out, "What the user wanted you to remember, for example how to use a connected device. "
-                "These are no current values, so run the commands in it to get a value:\n");
+                "These are no current values: if the user asks for one, first run the command in it, then answer:\n");
             first = false;
         }
         mj_text(out, "- ");
@@ -101,8 +103,9 @@ static void write_memory(struct mj_out *out)
 /* At the very end, where it has the most effect: LLMs like to claim to have done something */
 static const char reminder[] =
     "\nMost important: if something is to be done, always call the tool shell first, then answer. Never "
-    "state a value that you have not read. If the user, in any language, wants "
-    "you to remember or note something for later, your first command must be remember, with what they "
+    "state a value that you have not read: if the user asks for one that you remember how to read, run that command "
+    "first. If the user, in any language, wants "
+    "you to remember or note something for later, your first command must be memory create, with what they "
     "said. Do not run the commands in it instead. Your answer alone saves nothing.";
 
 void prompt_write(struct mj_out *out)
