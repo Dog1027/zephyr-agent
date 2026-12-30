@@ -2,7 +2,6 @@
 
 / {
     aliases {
-        led0 = &led; /* hardware test */
         sw0 = &button; /* hardware test */
         agent-i2c = &i2c0; /* for the LLM. Without this line there is no I2C */
     };
@@ -15,8 +14,8 @@
     agent-pins {
         compatible = "agent-pins";
 
-        led: led {
-            gpios = <&gpio0 15 GPIO_ACTIVE_LOW>;
+        led {
+            device = <&yellow_led>; /* from the board */
             description = "On-board LED";
         };
 

@@ -34,7 +34,7 @@
         };
 
         button {
-            gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+            device = <&user_button1>; /* from the board */
             description = "BOOT button, on while it is pressed";
             input;
         };

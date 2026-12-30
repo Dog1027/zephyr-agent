@@ -80,10 +80,25 @@ Do not connect a pump or motor to a GPIO directly: it needs a transistor, driver
 | Property | Meaning |
 | --- | --- |
 | Node name | The name everywhere else. `-` becomes `_`: `water-pump` is `water_pump`. Up to 23 characters |
-| `gpios` | The GPIO, and the level that means on: `GPIO_ACTIVE_HIGH` or `GPIO_ACTIVE_LOW`. For inputs, also `GPIO_PULL_UP` or `GPIO_PULL_DOWN` if nothing outside sets the level |
+| `gpios` | The pin: the GPIO, and the level that means on: `GPIO_ACTIVE_HIGH` or `GPIO_ACTIVE_LOW`. For inputs, also `GPIO_PULL_UP` or `GPIO_PULL_DOWN` if nothing outside sets the level |
+| `device` | Instead of `gpios`: a node that already describes the pin, see below |
 | `description` | For the LLM, see below |
 | `confirm` | The firmware asks the user each time the pin is to be switched on by `pin`, and when a rule or program that uses it is started |
 | `input` | The pin is only read. Without it, the pin is an output that is off at boot |
+
+**What the board already describes** is only pointed to, so the GPIO and its polarity are written once. This is the LED of
+the XIAO ESP32C6, whose node `yellow_led` comes from Zephyr:
+
+```dts
+led {
+    device = <&yellow_led>;
+    description = "On-board LED";
+};
+```
+
+This works for every node with the property `gpios`, such as the children of `gpio-leds` and `gpio-keys`. If it has several
+GPIOs, the first one is used. A pin needs either `device` or `gpios`. Nodes of the board that `agent-pins` does not mention
+stay hidden from the LLM, for example the antenna switch of the XIAO.
 
 **`agent-analog`**, see [agent-analog.yaml](../app/dts/bindings/agent-analog.yaml):
 

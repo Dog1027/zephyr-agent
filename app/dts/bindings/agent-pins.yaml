@@ -11,9 +11,14 @@ child-binding:
   description: One pin, an output unless it has the property input
 
   properties:
+    device:
+      type: phandle
+      description: |
+        A node that already describes the pin with its property gpios, for example an
+        LED or button of the board. Either this or gpios.
+
     gpios:
       type: phandle-array
-      required: true
       description: |
         GPIO and polarity. The pin is switched off (GPIO_ACTIVE_LOW: high) at boot
         and whenever nothing uses it. For an input, on is the active level; add

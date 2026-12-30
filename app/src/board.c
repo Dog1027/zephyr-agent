@@ -13,7 +13,7 @@
 /* --- Pins --- */
 
 /* In the same order as pins[] */
-#define SPEC(node) GPIO_DT_SPEC_GET(node, gpios),
+#define SPEC(node) GPIO_DT_SPEC_GET(PIN_NODE(node), gpios),
 static const struct gpio_dt_spec specs[NUM_PINS] = { DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, SPEC) };
 
 static int init_analog(void);

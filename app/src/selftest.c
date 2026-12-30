@@ -16,7 +16,7 @@
 #include "isa.h"
 
 #define STAGE_MAGIC 0x54455354U
-#define LED         DT_GPIO_PIN(DT_CHILD(AGENT_PINS, led), gpios)
+#define LED         PIN_GPIO(DT_CHILD(AGENT_PINS, led))
 
 enum stage {
     STAGE_START,

@@ -25,7 +25,10 @@
 
 #define MAX_PIN_NAME  23
 #define NUM_PINS      DT_CHILD_NUM_STATUS_OKAY(AGENT_PINS)
-#define PIN_BIT(node) BIT(DT_GPIO_PIN(node, gpios))
+/* The node with the property gpios: the pin itself, or what device points to */
+#define PIN_NODE(node) COND_CODE_1(DT_NODE_HAS_PROP(node, device), (DT_PHANDLE(node, device)), (node))
+#define PIN_GPIO(node) DT_GPIO_PIN(PIN_NODE(node), gpios)
+#define PIN_BIT(node)  BIT(PIN_GPIO(node))
 #define PINS_MASK     (DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_BIT, (|)))
 /* Index in pins[]. Not DT_NODE_CHILD_IDX(), which also counts disabled nodes. */
 #define PIN_INDEX(node) _CONCAT(PIN_INDEX_, DT_NODE_FULL_NAME_TOKEN(node))

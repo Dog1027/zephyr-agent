@@ -17,7 +17,7 @@
     {                                                                                             \
         .name = PIN_NAME(node),                                                                   \
         .description = DT_PROP(node, description),                                                \
-        .gpio = DT_GPIO_PIN(node, gpios),                                                         \
+        .gpio = PIN_GPIO(node),                                                         \
         .confirm = DT_PROP(node, confirm),                                                        \
         .input = DT_PROP(node, input),                                                            \
     },
@@ -25,13 +25,17 @@
 const struct fasm_pin pins[NUM_PINS] = { DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, PIN) };
 
 #define CHECK_PIN(node)                                                                           \
-    BUILD_ASSERT(PORT_GPIO_USABLE(DT_GPIO_PIN(node, gpios)),                                      \
+    BUILD_ASSERT(DT_NODE_HAS_PROP(node, device) + DT_NODE_HAS_PROP(node, gpios) == 1,             \
+        "agent-pins: each pin needs either device or gpios");                                     \
+    BUILD_ASSERT(DT_NODE_HAS_STATUS(PIN_NODE(node), okay),                                        \
+        "agent-pins: device points to a disabled node");                                          \
+    BUILD_ASSERT(PORT_GPIO_USABLE(PIN_GPIO(node)),                                      \
         "agent-pins: this GPIO is not usable, see port.h of the board");                          \
     BUILD_ASSERT(sizeof(PIN_NAME(node)) <= MAX_PIN_NAME + 1, "agent-pins: name is too long");
 DT_FOREACH_CHILD_STATUS_OKAY(AGENT_PINS, CHECK_PIN)
 
 /* Pins are identified by the number alone. All are equal if OR and AND are the same. */
-#define PIN_PORT(node) DT_DEP_ORD(DT_GPIO_CTLR(node, gpios))
+#define PIN_PORT(node) DT_DEP_ORD(DT_GPIO_CTLR(PIN_NODE(node), gpios))
 BUILD_ASSERT((DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_PORT, (|)))
     == (DT_FOREACH_CHILD_STATUS_OKAY_SEP(AGENT_PINS, PIN_PORT, (&))),
     "agent-pins: all GPIOs must be of the same controller");
