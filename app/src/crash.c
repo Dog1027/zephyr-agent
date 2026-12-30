@@ -10,8 +10,8 @@
 #include <zephyr/sys/reboot.h>
 
 #include "board.h"
-#include "runtime.h"
 #include "isa.h"
+#include "runtime.h"
 
 #define CRASH_MAGIC 0x43525348U
 

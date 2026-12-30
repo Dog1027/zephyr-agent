@@ -1,10 +1,10 @@
 #include <zephyr/arch/cpu.h>
 #include <zephyr/sys/util.h>
 
-#include "calls.h"
+#include "builtins.h"
 #include "isa.h"
 
-/* Programs use these registers, see asm.c:
+/* Functions use these registers, see asm.c:
  *   s2  ctx
  *   s3  where to return to
  *   s4  isa_service, called with the index of a function in a7
@@ -31,19 +31,19 @@ int32_t isa_call(uintptr_t code, void *ctx)
     return result;
 }
 
-/* The result, and in the upper half whether the program must end */
+/* The result, and in the upper half whether the function must end */
 uint64_t isa_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5, int32_t a6,
     uint32_t index);
 
 uint64_t isa_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5, int32_t a6,
     uint32_t index)
 {
-    uint32_t result = (uint32_t)calls_dispatch(a0, a1, a2, a3, a4, a5, a6, index);
+    uint32_t result = (uint32_t)builtins_dispatch(a0, a1, a2, a3, a4, a5, a6, index);
 
-    return ((uint64_t)calls_time_is_up() << 32) | result;
+    return ((uint64_t)builtins_time_is_up() << 32) | result;
 }
 
-/* For the program, a call only changes a0: easier to write than the usual convention, where
+/* For the function, a call only changes a0: easier to write than the usual convention, where
  * most registers are lost.
  */
 __asm__(".text\n"

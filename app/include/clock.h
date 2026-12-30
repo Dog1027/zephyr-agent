@@ -23,9 +23,9 @@ void clock_start(void);
 bool clock_get(struct clock_time *time);
 
 /* "2026-12-30 07:05 Wed", or why it is not known */
-void clock_print(char *buf, size_t cap);
+void clock_format(char *buf, size_t cap);
 /* "07:05 ", or nothing */
-void clock_print_short(char *buf, size_t cap);
+void clock_format_short(char *buf, size_t cap);
 
 /* "+8", "-3" or "+5:30". False if it is wrong. An empty text means that it is not known. */
 bool clock_set_zone(const char *zone);

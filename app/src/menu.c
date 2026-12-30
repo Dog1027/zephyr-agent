@@ -86,7 +86,7 @@ static void timezone(const char *arg)
     else if (copy_argument(chat_config.timezone, sizeof(chat_config.timezone), arg)) {
         save_config();
     }
-    clock_print(text, sizeof(text));
+    clock_format(text, sizeof(text));
     printk("Time: %s\n", text);
 }
 

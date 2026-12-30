@@ -10,9 +10,10 @@
 
 #include "board.h"
 #include "commands/commands.h"
+#include "rule_list.h"
 
 #ifdef BOARD_I2C
-#define HELP_CALL_I2C ", for example call i2c_read 0x50 0x40 2"
+#define HELP_CALL_I2C ", for example function call i2c_read 0x50 0x40 2"
 #define HELP_I2C "i2c_read DEVICE REGISTER BYTES, i2c_direct_read DEVICE SKIP BYTES, others "
 #else
 #define HELP_CALL_I2C ""
@@ -32,42 +33,50 @@ static const struct allowed {
      */
     bool for_user;
 } allowed[] = {
-    { "status", "", "inputs, pins, rules and programs" },
+    { "status", "", "inputs, pins, rules and functions" },
     { "pin", "PIN on|off|toggle", "switch an output pin once, right now", true },
     { "pin", "PIN blink MS", "flash: toggle the pin every MS milliseconds until it is switched again, so blink 500 flashes once per "
         "second", true },
-    { "rule", "NAME when CONDITION [for SECONDS] do ACTIONS [else ACTIONS]", "from now on, each time CONDITION gets true. "
+    { "rule create", "NAME when CONDITION [for SECONDS] do ACTIONS [else ACTIONS]", "from now on, each time CONDITION gets true. "
         "ACTIONS are pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the user) and call, "
-        "separated by ;. Examples: rule fan when temp -gt 40 and button off for 10 do pin led on else pin led off. With "
-        "another limit for off: rule warm when temp -gt 45 do pin led on else when temp -lt 42 do pin led off. From one time to "
-        "another: rule night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off. for means: only after "
-        "CONDITION was true for so long. To switch something on for some time, use sleep: rule door when button on do pin "
+        "separated by ;. Examples: rule create fan when temp -gt 40 and button off for 10 do pin led on else pin led off. With "
+        "another limit for off: rule create warm when temp -gt 45 do pin led on else when temp -lt 42 do pin led off. From one time to "
+        "another: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off. for means: only after "
+        "CONDITION was true for so long. To switch something on for some time, use sleep: rule create door when button on do pin "
         "led on; sleep 5; pin led off", true },
-    { "rule", "NAME every SECONDS do ACTIONS", "from now on, again and again, for example: rule flash every 10 do pin led on; "
+    { "rule create", "NAME every SECONDS do ACTIONS", "from now on, again and again, for example: rule create flash every 10 do pin led on; "
         "sleep 2; pin led off", true },
-    { "rule", "NAME at HH:MM [once|DAYS] do ACTIONS", "at a time of the day. Every day, only once, or on some days, for example: "
-        "rule water at 07:00 mon,wed,fri do pin led on; sleep 30; pin led off, or: rule lunch at 12:00 once do notify time "
+    { "rule create", "NAME at HH:MM [once|DAYS] do ACTIONS", "at a time of the day. Every day, only once, or on some days, for example: "
+        "rule create water at 07:00 mon,wed,fri do pin led on; sleep 30; pin led off, or: rule create lunch at 12:00 once do notify time "
         "for lunch", true },
-    { "rule", "NAME after SECONDS do ACTIONS", "only once, for everything that is to happen in some time, for example in 10 "
-        "minutes: rule bye after 10m do pin led off. What is to happen now is not part of the rule: do it with a command first", true },
+    { "rule create", "NAME after SECONDS do ACTIONS", "only once, for everything that is to happen in some time, for example in 10 "
+        "minutes: rule create bye after 10m do pin led off. What is to happen now is not part of the rule: do it with a command first", true },
+    { "rule test", "NAME when|every|at|after ... do ACTIONS", "only if the user wants to test or try a rule: the same as rule "
+        "create, but it is gone after a restart", true },
+    { "rule rm", "NAME", "end and delete a rule, its pins are switched off", true },
+    { "rule list", "", "all rules. The LLM is told them with every message", false, true },
+    { "rule", "create|test|rm|list ...", "without arguments: how to use it", true, true },
     { "help rule", "", "all ACTIONS and more about rules: several cases, another limit for the way back" },
-    { "rm", "NAME", "end and delete a rule, its pins are switched off. Also deletes programs", true },
 #ifdef BOARD_I2C
     { "input", "NAME FUNCTION NUMBER...", "only for connected devices: provide a value for conditions, read every second, for "
-        "example: input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in call", true },
+        "example: input humidity i2c_read 0x50 0x20 1. FUNCTION and NUMBER as in function call", true },
 #else
     { "input", "NAME FUNCTION NUMBER...", "provide a value for conditions, read every second", true, true },
 #endif
-    { "call", "NAME [NUMBER...]", "run a program or a function of the firmware once" HELP_CALL_I2C ". Numbers are decimal, or "
-        "hexadecimal with 0x. Functions: " HELP_I2C "see man asm", true },
     { "sleep", "SECONDS", "wait, up to 60 seconds" },
-    { "load", "<<EOF", "only for calculations and very fast signals: load the assembly program in the next lines, up to "
-        "EOF. It only runs with call, here or in a rule", true },
-    { "save", "NAME", "only if the user asks for it to go on after a restart or power failure: keep a rule or program", true },
+    { "function load", "<<EOF", "only for calculations and very fast signals: load the assembly function in the next lines, up to "
+        "EOF. It only runs with function call, or with call in a rule", true },
+    { "function call", "NAME [NUMBER...]", "run a loaded function or one of the firmware once" HELP_CALL_I2C ". Numbers are "
+        "decimal, or hexadecimal with 0x. Of the firmware: " HELP_I2C "see man asm", true },
+    { "function save", "NAME", "only if the user asks: keep a loaded function over a restart. Those that rules call are kept "
+        "anyway", true },
+    { "function rm", "NAME", "delete a loaded function", true },
+    { "function list", "", "all functions", false, true },
+    { "function", "load|call|save|rm|list ...", "without arguments: how to use it", true, true },
     { "remember", "[NAME TEXT]", "only if the user asks: remember TEXT for later conversations, in one line. "
         "Replaces what has the same NAME. Without arguments: show everything", true },
     { "forget", "NAME", "the opposite of remember", true },
-    { "man asm", "", "the assembly manual, read it before load" },
+    { "man asm", "", "the assembly manual, read it before function load" },
     { "help", "", "this list" },
 #ifdef BOARD_I2C
     { "i2c scan", "", "list the addresses of the connected I2C devices", false, true },
@@ -146,17 +155,6 @@ void command_print_list(const struct shell *sh)
     }
 }
 
-static int cmd_unknown(const struct shell *sh, size_t argc, char **argv)
-{
-    shell_print(sh, "error: %s: command not found. This is not Linux, there are only:",
-        command_input.name);
-    command_print_list(sh);
-    return -ENOEXEC;
-}
-
-/* Not in the list above, so only shell_run() can use it */
-SHELL_CMD_REGISTER(unknown, NULL, NULL, cmd_unknown);
-
 /* Whether the first words of line are those of cmd */
 static bool matches(const char *line, const char *cmd)
 {
@@ -174,6 +172,42 @@ static bool matches(const char *line, const char *cmd)
         cmd += n + 1;
     }
 }
+
+void command_print_usage(const struct shell *sh, const char *cmd)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
+        if (strcmp(allowed[i].cmd, cmd) != 0 && matches(allowed[i].cmd, cmd)) {
+            shell_print(sh, "%s %s", allowed[i].cmd, allowed[i].args);
+        }
+    }
+}
+
+static int cmd_unknown(const struct shell *sh, size_t argc, char **argv)
+{
+    const char *name = command_input.name;
+    bool found = false;
+
+    /* The most likely mistake: without the first word */
+    for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
+        const char *second = strchr(allowed[i].cmd, ' ');
+
+        if (second != NULL && strcmp(second + 1, name) == 0 && !allowed[i].for_user) {
+            if (!found) {
+                shell_print(sh, "error: %s: command not found. Did you mean:", name);
+            }
+            shell_print(sh, "%s %s", allowed[i].cmd, allowed[i].args);
+            found = true;
+        }
+    }
+    if (!found) {
+        shell_print(sh, "error: %s: command not found. This is not Linux, there are only:", name);
+        command_print_list(sh);
+    }
+    return -ENOEXEC;
+}
+
+/* Not in the list above, so only shell_run() can use it */
+SHELL_CMD_REGISTER(unknown, NULL, NULL, cmd_unknown);
 
 static const struct allowed *find_allowed(const char *line)
 {
@@ -258,12 +292,13 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     };
     snprintf(command_input.name, sizeof(command_input.name), "%.*s", (int)strcspn(line, " \t"), line);
     entry = find_allowed(line);
+    rule_list_forget_finished();
     shell_backend_dummy_clear_output(sh);
     ret = shell_execute_cmd(sh, entry != NULL ? line : "unknown");
     result.refused = ret == -ECANCELED;
     result.failed = ret < 0 && !result.refused;
     result.temporary = ret == -EIO;
-    /* Without arguments, rule and remember only show a list */
+    /* Without arguments, remember only shows a list */
     result.changed = ret == 0 && entry->changes && strchr(line, ' ') != NULL;
     /* The shell itself also returns -EINVAL for a wrong number of arguments */
     result.output = output(sh, result.failed, ret == -EINVAL ? line : NULL);

@@ -16,6 +16,9 @@ uint8_t console_getc(void);
  */
 bool console_cancelled(void);
 
+/* Called again and again while console_read_line() waits for the user */
+void console_on_idle(void (*handler)(void));
+
 /* Reads a line of UTF-8 text with echo and backspace. Returns its length, or -1
  * if it was cancelled with Ctrl-C. With hidden, shows * instead of the text.
  */

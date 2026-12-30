@@ -18,7 +18,7 @@ HEAD = ".func f\n\n"  # the code under test starts at line 3
 REGS = [f"a{i}" for i in range(7)] + [f"t{i}" for i in range(7)]
 FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
 PINS = {"fan": 10, "led": 8}
-CALLS = ["pin_set", "pin_get", "four"]
+BUILTINS = ["pin_set", "pin_get", "four"]
 R_OPS = "add sub and or xor sll srl sra slt sltu mul div divu rem remu".split()
 I_OPS = "addi andi ori xori slti sltiu".split()
 S_OPS = "slli srli srai".split()
@@ -67,7 +67,7 @@ REJECT = [
     ("j 8\nret", 3, "SYNTAX"),
     ("j " + "x" * 32 + "\nret", 3, "LABEL"),
     ("\n".join(f"l{i}:" for i in range(33)) + "\nret", 35, "LABEL"),
-    # end of the program
+    # end of the function
     ("li t0, 1", 3, "NO_RET"),
     ("", 1, "NO_RET"),  # the empty line is not sent
     ("j end\nend:", 4, "NO_RET"),
@@ -137,7 +137,7 @@ REJECT = [
     (".test ctx.temp=1 -> led=on\nret", 3, "DIRECTIVE"),
 ]
 
-# Complete programs, including the header
+# Complete functions, including the header
 REJECT_WHOLE = [
     ("", 0, "DIRECTIVE"),
     ("ret", 1, "DIRECTIVE"),
@@ -169,11 +169,11 @@ off:
 """
 
 
-def assemble(cli, programs):
-    data = "".join(p + "\n%%\n" for p in programs).encode()
+def assemble(cli, functions):
+    data = "".join(p + "\n%%\n" for p in functions).encode()
     out = subprocess.run([cli], input=data, stdout=subprocess.PIPE, check=True).stdout
     lines = out.decode().splitlines()
-    assert len(lines) == len(programs), (len(lines), len(programs))
+    assert len(lines) == len(functions), (len(lines), len(functions))
     return lines
 
 
@@ -190,7 +190,7 @@ def to_gnu(line):
     if op == "fail":
         return f"li a0, {rest}\njr s3"
     if op == "call":
-        return f"li a7, {CALLS.index(rest)}\njalr ra, 0(s4)"
+        return f"li a7, {BUILTINS.index(rest)}\njalr ra, 0(s4)"
     if op in ("lw", "sw"):
         r, name = rest.split(", ")
         return f"{op} {r}, {FIELDS[name[4:]]}(s2)"
@@ -211,7 +211,7 @@ def gnu_words(prefix, lines, tmp):
     return [int.from_bytes(data[i:i + 4], "little") for i in range(0, len(data), 4)]
 
 
-def random_program(rng, tag):
+def random_function(rng, tag):
     init = [f"li {r}, {rng.choice(LI_EDGES + [rng.randint(-2**31, 2**32 - 1)])}" for r in REGS]
     body, labels, used = [], 0, set()
     reg = lambda: rng.choice(REGS)
@@ -253,7 +253,7 @@ def random_program(rng, tag):
 
 
 def test_encoding(cli, prefix, tmp):
-    programs = []
+    functions = []
     # Every instruction with every register in every position
     singles = [f"{op} {a}, {b}, {c}" for op in R_OPS for a, b, c in
                zip(REGS, REGS[3:] + REGS[:3], REGS[7:] + REGS[:7])]
@@ -264,22 +264,22 @@ def test_encoding(cli, prefix, tmp):
     singles += [f"sw {r}, ctx.s{i}" for r in REGS for i in range(8)]
     init = [f"li {r}, 0" for r in REGS]
     for i in range(0, len(singles), 50):
-        programs.append(init + singles[i:i + 50] + ["ret"])
+        functions.append(init + singles[i:i + 50] + ["ret"])
     # Every branch at every distance up to the size limit
     for op in B_OPS + Z_OPS + ["j"]:
         for n in range(0, 124, 1 if op in ("beq", "j") else 9):
             tag = f"d_{op}_{n}"
             jump = (f"j {tag}" if op == "j" else f"{op} t0, {tag}" if op in Z_OPS
                     else f"{op} t0, t1, {tag}")
-            programs.append(["li t0, 1", "li t1, 2", jump] + ["mv t2, t0"] * n
+            functions.append(["li t0, 1", "li t1, 2", jump] + ["mv t2, t0"] * n
                             + [f"{tag}:", "ret"] if n <= 123 else [])
     rng = random.Random(1)
-    programs += [random_program(rng, f"r{i}") for i in range(3000)]
+    functions += [random_function(rng, f"r{i}") for i in range(3000)]
 
-    ours = assemble(cli, [HEAD + "\n".join(p) for p in programs])
-    # Random programs may exceed 128 words; those must be rejected for exactly that
-    kept = [(p, o) for p, o in zip(programs, ours) if not o.startswith("ERR")]
-    for p, o in zip(programs, ours):
+    ours = assemble(cli, [HEAD + "\n".join(p) for p in functions])
+    # Random functions may exceed 128 words; those must be rejected for exactly that
+    kept = [(p, o) for p, o in zip(functions, ours) if not o.startswith("ERR")]
+    for p, o in zip(functions, ours):
         assert o.startswith("OK") or "TOO_LARGE" in o, (o, p)
     expected = gnu_words(prefix, [to_gnu(line) for p, _ in kept for line in p], tmp)
     pos = 0
@@ -289,7 +289,7 @@ def test_encoding(cli, prefix, tmp):
         pos += len(got)
     assert pos == len(expected)
     assert len(kept) > 2500, len(kept)
-    return f"{len(kept)} programs, {pos} instructions identical to GNU as"
+    return f"{len(kept)} functions, {pos} instructions identical to GNU as"
 
 
 def test_loops(cli, prefix, tmp):
@@ -298,10 +298,10 @@ def test_loops(cli, prefix, tmp):
     n = 0
     for size in (0, 1, 7, 100):
         for jump in bodies:
-            program = ["li t0, 1", "li t1, 2", "back:"] + ["div t2, t0, t1"] + ["mv t2, t0"] * size + jump + ["ret"]
-            gnu = program[:-2] + [f"addi s5, s5, -{10 + size + 4}", "bgez s5, .+8", "jr s6"] + program[-2:]
-            got = words(assemble(cli, [HEAD + "\n".join(program)])[0])
-            assert got == gnu_words(prefix, [to_gnu(line) for line in gnu], tmp), program
+            function = ["li t0, 1", "li t1, 2", "back:"] + ["div t2, t0, t1"] + ["mv t2, t0"] * size + jump + ["ret"]
+            gnu = function[:-2] + [f"addi s5, s5, -{10 + size + 4}", "bgez s5, .+8", "jr s6"] + function[-2:]
+            got = words(assemble(cli, [HEAD + "\n".join(function)])[0])
+            assert got == gnu_words(prefix, [to_gnu(line) for line in gnu], tmp), function
             n += 1
     return f"{n} loops identical to GNU as"
 
@@ -310,7 +310,7 @@ def test_reject(cli):
     cases = [(HEAD + c, line, code) for c, line, code in REJECT] + REJECT_WHOLE
     for (src, line, code), out in zip(cases, assemble(cli, [c[0].rstrip("\n") for c in cases])):
         assert out.startswith(f"ERR {line} {code} "), f"{src!r}\n expected {line} {code}, got {out}"
-    return f"{len(cases)} invalid programs rejected with the right line and code"
+    return f"{len(cases)} invalid functions rejected with the right line and code"
 
 
 def test_accept(cli):
@@ -380,8 +380,8 @@ SIMULATE = [
 THRESHOLD_STEPS = (["temp=60", "temp=61", "temp=55 x100", "temp=54"], ["off", "on", "on", "off"])
 
 
-def with_steps(program, steps):
-    return program.rstrip("\n") + "".join(f"\n%step {s}" for s in steps)
+def with_steps(function, steps):
+    return function.rstrip("\n") + "".join(f"\n%step {s}" for s in steps)
 
 
 def results(line):
@@ -394,7 +394,7 @@ def test_simulate(cli):
     for (src, steps, expected), line in zip(SIMULATE, out):
         assert results(line) == expected, f"{src}\n{steps}\n{expected}: {line}"
     assert [r.split()[2] for r in results(out[-1])] == THRESHOLD_STEPS[1], out[-1]
-    return f"{len(out)} programs"
+    return f"{len(out)} functions"
 
 
 def main():

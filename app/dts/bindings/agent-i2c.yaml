@@ -1,5 +1,5 @@
 description: |
-  The I2C bus that the LLM and its programs may use. Without this node, or with
+  The I2C bus that the LLM and its functions may use. Without this node, or with
   status = "disabled", the firmware has no I2C commands.
 
   The devices on the bus need no nodes: the user names them in the chat.

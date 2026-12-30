@@ -72,7 +72,7 @@ bool clock_get(struct clock_time *time)
     return ok;
 }
 
-void clock_print(char *buf, size_t cap)
+void clock_format(char *buf, size_t cap)
 {
     struct clock_time now;
     int64_t days, era, doe, yoe, doy, mp;
@@ -92,7 +92,7 @@ void clock_print(char *buf, size_t cap)
         (int)(doy - (153 * mp + 2) / 5 + 1), now.minute / 60, now.minute % 60, clock_weekdays[now.weekday]);
 }
 
-void clock_print_short(char *buf, size_t cap)
+void clock_format_short(char *buf, size_t cap)
 {
     struct clock_time now;
 

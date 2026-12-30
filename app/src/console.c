@@ -94,6 +94,13 @@ static void show_events(const char *prompt, const char *buf, size_t n)
     printk("%s%.*s", prompt, (int)n, buf);
 }
 
+static void (*idle)(void);
+
+void console_on_idle(void (*handler)(void))
+{
+    idle = handler;
+}
+
 static int read_line(const char *prompt, char *buf, size_t cap, bool hidden, bool events)
 {
     static bool last_was_cr;
@@ -107,6 +114,9 @@ static int read_line(const char *prompt, char *buf, size_t cap, bool hidden, boo
         while (events && !has_input()) {
             if (events_pending()) {
                 show_events(prompt, buf, n);
+            }
+            if (idle != NULL) {
+                idle();
             }
             k_msleep(2);
         }

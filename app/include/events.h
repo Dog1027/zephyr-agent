@@ -1,4 +1,4 @@
-/* What programs on the board report by themselves, while nobody asks. The user sees it at
+/* What rules on the board report by themselves, while nobody asks. The user sees it at
  * once, the LLM with the next message of the user.
  */
 #ifndef EVENTS_H
@@ -10,19 +10,19 @@
 #include "minijson.h"
 
 enum event_kind {
-    EVENT_NOTIFY, /* value: what the program reports */
+    EVENT_NOTIFY, /* value: what the rule reports */
     EVENT_TEXT, /* events_add_text() */
     EVENT_STOPPED, /* after too many failures; value: the last code */
 };
 
 /* For any thread, does not wait. The same event again only increases a counter. */
-void events_add(enum event_kind kind, const char *program, int32_t value);
-void events_add_text(const char *program, const char *text);
+void events_add(enum event_kind kind, const char *rule, int32_t value);
+void events_add_text(const char *rule, const char *text);
 
-/* The program was removed or replaced: what was not shown yet is not shown any more, and
+/* The rule was removed or replaced: what was not shown yet is not shown any more, and
  * a new one with this name is shown at once
  */
-void events_forget(const char *program);
+void events_forget(const char *rule);
 
 /* Whether there is something new for the user. The same event at most every 10 s. */
 bool events_pending(void);

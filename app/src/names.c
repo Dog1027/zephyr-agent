@@ -6,7 +6,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
-#include "calls.h"
+#include "builtins.h"
 
 /* Node names may contain characters that are not allowed in assembly: water-pump
  * becomes water_pump
@@ -71,8 +71,8 @@ static const struct fasm_field fields[] = {
 const struct fasm_env names_env = {
     .fields = fields,
     .num_fields = ARRAY_SIZE(fields),
-    .calls = calls,
-    .num_calls = NUM_CALLS,
+    .builtins = builtins,
+    .num_builtins = NUM_BUILTINS,
     .pins = pins,
     .num_pins = ARRAY_SIZE(pins),
     .vars_offset = offsetof(struct fn_ctx, var),

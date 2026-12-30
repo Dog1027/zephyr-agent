@@ -20,73 +20,73 @@ ZONE = "/timezone +8"
 # the LED. The temperature is only read once per second.
 HOT, COLD = "/sim temp 45", "/sim temp 25"
 SCENARIOS = {
-    "for, else": ["rule x when temp -gt 40 for 2 do pin led on else pin led off",
+    "for, else": ["rule create x when temp -gt 40 for 2 do pin led on else pin led off",
                   "off", HOT, 1.5, "off", 2.2, "on", COLD, 1.3, "off", HOT, 1.5, COLD, 1.5, HOT, 1.5, "off", 2, "on"],
-    "until": ["rule x when temp -gt 40 for 1 do pin led on until temp -lt 30 for 2 do pin led off",
+    "until": ["rule create x when temp -gt 40 for 1 do pin led on until temp -lt 30 for 2 do pin led off",
               "off", HOT, 2.5, "on", "/sim temp 35", 3.5, "on", COLD, 1.5, "on", 2.2, "off", HOT, 2.5, "on"],
-    "and": ["rule x when temp -gt 40 and button -eq 1 do pin led on else pin led off",
+    "and": ["rule create x when temp -gt 40 and button -eq 1 do pin led on else pin led off",
             "/sim button on", 0.2, "off", HOT, 1.3, "on", "/sim button off", 0.2, "off"],
-    "or binds less than and": ["rule x when button on or temp -ge 20 && temp <= 22 do pin led on else pin led off",
+    "or binds less than and": ["rule create x when button on or temp -ge 20 && temp <= 22 do pin led on else pin led off",
                                "off", "/sim button on", 0.2, "on", "/sim button off", 0.2, "off", "/sim temp 21", 1.3, "on"],
-    "range, inverted": ['rule x when "temp -ge 20" -a "temp -lt 30" do { pin led off; } else { pin led on; }',
+    "range, inverted": ['rule create x when "temp -ge 20" -a "temp -lt 30" do { pin led off; } else { pin led on; }',
                         0.1, "off", HOT, 1.3, "on", "/sim temp 10", 1.3, "on", COLD, 1.3, "off"],
-    "cases": ["rule x when temp -gt 60 do pin led on else when temp -gt 40 do pin led blink 1000 else pin led off",
+    "cases": ["rule create x when temp -gt 60 do pin led on else when temp -gt 40 do pin led blink 1000 else pin led off",
               "off", "/sim temp 70", 1.3, "on", 1.1, "on", HOT, 1.2, "blink 1000", COLD, 1.3, "off"],
-    "the actions go on": ["rule x when button do pin led on; sleep 1.5; pin led off",
+    "the actions go on": ["rule create x when button do pin led on; sleep 1.5; pin led off",
                           "/sim button on", 0.2, "on", "/sim button off", 0.5, "on", 1.2, "off",
                           # again before the end: starts from the beginning
                           "/sim button on", 0.2, "/sim button off", 1, "/sim button on", 0.2, "/sim button off", 1, "on", 1, "off"],
-    "every": ["rule x every 2 do pin led on; sleep 500ms; pin led off", 0.2, "on", 0.6, "off", 1.4, "on", 0.6, "off", 1.4, "on"],
-    "when every, with full sleeps": ["rule x every 2 do pin led on; sleep 0.5; pin led off; sleep 1.5", 0.2, "on", 0.6, "off", 1.4, "on", 0.6, "off", 1.4, "on"],
-    "when after": ["rule x after 1 do pin led on", 0.3, "off", 1, "on", "idle"],
-    "after": ["rule x after 1.5s do pin led on", "! pin led on", 0.1, "on", "! pin led off", 0.1, "off", 1.6, "on", "idle"],
-    "after, with steps": ["rule x after 1 do pin led on; sleep 1; pin led off; notify all is done", 1.3, "on", 1.1, "off", "idle",
+    "every": ["rule create x every 2 do pin led on; sleep 500ms; pin led off", 0.2, "on", 0.6, "off", 1.4, "on", 0.6, "off", 1.4, "on"],
+    "when every, with full sleeps": ["rule create x every 2 do pin led on; sleep 0.5; pin led off; sleep 1.5", 0.2, "on", 0.6, "off", 1.4, "on", 0.6, "off", 1.4, "on"],
+    "when after": ["rule create x after 1 do pin led on", 0.3, "off", 1, "on", "idle"],
+    "after": ["rule create x after 1.5s do pin led on", "! pin led on", 0.1, "on", "! pin led off", 0.1, "off", 1.6, "on", "idle"],
+    "after, with steps": ["rule create x after 1 do pin led on; sleep 1; pin led off; notify all is done", 1.3, "on", 1.1, "off", "idle",
                           "notify: all is done"],
-    "stop in between": ["rule x after 0.2 do pin led on; sleep 30; pin led off", 0.5, "on", "! rm x", 0.1, "off", "idle"],
-    "a value that gets lost": ["rule x when level -lt 100 do pin led on else pin led off", 0.3, "on", "! rm read_level", 0.2, "off",
+    "stop in between": ["rule create x after 0.2 do pin led on; sleep 30; pin led off", 0.5, "on", "! rule rm x", 0.1, "off", "idle"],
+    "a value that gets lost": ["rule create x when level -lt 100 do pin led on else pin led off", 0.3, "on", "! rule rm read_level", 0.2, "off",
                                "! input level pin_get button", 0.3, "on"],
-    "at": ["rule x at 07:00 do pin led on; sleep 1; pin led off", "waits", ZONE, "waits", at("2026-12-30 06:59:58"), 0.2, "off", 2, "on", 1.2, "off",
+    "at": ["rule create x at 07:00 do pin led on; sleep 1; pin led off", "waits", ZONE, "waits", at("2026-12-30 06:59:58"), 0.2, "off", 2, "on", 1.2, "off",
            at("2026-12-31 06:59:59"), 1.3, "on"],
-    "at, days": ["rule x at 7:00, 19:30 mon-wed,sat do pin led toggle", ZONE, at("2026-12-30 19:29:59"), 1.3, "on",  # a Wednesday
+    "at, days": ["rule create x at 7:00, 19:30 mon-wed,sat do pin led toggle", ZONE, at("2026-12-30 19:29:59"), 1.3, "on",  # a Wednesday
                  at("2026-12-31 06:59:59"), 1.3, "on", at("2027-01-01 19:29:59"), 1.3, "on", at("2027-01-02 06:59:59"), 1.3, "off"],
-    "at, not in the same minute": ["rule y after 9h do pin led off", ZONE, at("2026-12-30 07:00:10"), "! rule x at 07:00 do pin led on", 0.5, "off"],
-    "at, once": ["rule x at 07:00 once do pin led on; sleep 1; pin led off", ZONE, at("2026-12-30 06:59:59"), 1.3, "on", 1.2, "off", "idle"],
-    "clock": ["rule x when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off", ZONE, at("2026-12-30 21:59:59"), 0.2, "off", 1.3, "on",
+    "at, not in the same minute": ["rule create y after 9h do pin led off", ZONE, at("2026-12-30 07:00:10"), "! rule create x at 07:00 do pin led on", 0.5, "off"],
+    "at, once": ["rule create x at 07:00 once do pin led on; sleep 1; pin led off", ZONE, at("2026-12-30 06:59:59"), 1.3, "on", 1.2, "off", "idle"],
+    "clock": ["rule create x when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off", ZONE, at("2026-12-30 21:59:59"), 0.2, "off", 1.3, "on",
               at("2026-12-31 05:59:59"), 0.2, "on", 1.3, "off"],
-    "clock and a pin": ["rule x when clock -ge 18:00 and button on do pin led on; sleep 1; pin led off", ZONE, "/sim button on", at("2026-12-30 17:00:00"),
+    "clock and a pin": ["rule create x when clock -ge 18:00 and button on do pin led on; sleep 1; pin led off", ZONE, "/sim button on", at("2026-12-30 17:00:00"),
                         0.3, "off", at("2026-12-30 18:30:00"), 0.3, "on"],
-    "analog": ["rule x when analog0 -gt 2000 do pin led on else when analog0 -lt 1500 do pin led off", "/sim analog0 1000", 0.4, "off",
+    "analog": ["rule create x when analog0 -gt 2000 do pin led on else when analog0 -lt 1500 do pin led off", "/sim analog0 1000", 0.4, "off",
                "/sim analog0 2100", 0.4, "on", "/sim analog0 1700", 0.4, "on", "/sim analog0 1400", 0.4, "off"],
-    "toggle": ["rule x when button do pin led toggle", "off", "/sim button on", 0.1, "on", 0.3, "on", "/sim button off", 0.1, "on",
+    "toggle": ["rule create x when button do pin led toggle", "off", "/sim button on", 0.1, "on", 0.3, "on", "/sim button off", 0.1, "on",
                "/sim button on", 0.1, "off", "/sim button off", 0.1, "off"],
-    "two rules for one pin": ["rule x when button do pin led on", "! rule y when temp -gt 40 do pin led off", "/sim button on", 0.1, "on",
+    "two rules for one pin": ["rule create x when button do pin led on", "! rule create y when temp -gt 40 do pin led off", "/sim button on", 0.1, "on",
                               HOT, 1.3, "off", "/sim button off", 0.1, "/sim button on", 0.1, "on"],
-    "call": ["rule x when button do call i2c_write 0x50 0x30 7 1; pin led on; call i2c_read 0x51 0 1; pin led off", "! i2c write 50 30 0",
+    "call": ["rule create x when button do function call i2c_write 0x50 0x30 7 1; pin led on; call i2c_read 0x51 0 1; pin led off", "! i2c write 50 30 0",
              "/sim button on", 0.2, "on", "! i2c read 50 30", "log: 07\ndecimal: 7"],
 }
 SETUP = {"a value that gets lost": ["! input level pin_get button"]}
 
 ERRORS = {
-    "rule x when": "there is no input ''", "rule x when temp": "after temp, '' must be -gt", "rule x when temp do pin led on": "after temp, 'do' must be -gt", "rule x when temp -gt": "'' must be a whole number",
-    "rule x when temp -gt 4x do pin led on": "'4x' must be a whole number", "rule x when hum -gt 4 do pin led on": "there is no input 'hum', only temp analog0 clock led",
-    "rule x when temp -gt 4 pin led on": "'pin' comes where do", "rule x when temp -gt 4 for x do pin led on": "'x' must be a time for for",
-    "rule x when temp -gt 4 do pin lamp on": "there is no pin 'lamp'", "rule x when temp -gt 4 do pin button on": "button is an input",
-    "rule x when temp -gt 4 do pin led maybe": "'maybe' must be on, off, toggle or blink", "rule x when temp -gt 4 do pin led blink 5": "at least 20",
-    "rule x when temp -gt 4 do i2c scan": "'i2c' is not possible here. The actions are pin PIN on|off|toggle", "rule x when temp -gt 4 do": "'' is not possible",
-    "rule x when temp -gt 4 do pin led on pin led off": "'pin' is not expected there", "rule x when temp -gt 4 do notify": "notify needs a text",
-    "rule x when temp -gt 4 do pin led on until temp -lt 2 do pin led off else pin led on": "'else' is not expected",
-    "rule x every 2 do pin led on; sleep 2.1": "at least as long as all sleep", "rule x every 0 do pin led on": "at least 10ms", "rule x every do pin led on": "'do' must be a time",
-    "rule x after 8000000 do pin led on": "must be a time", "rule x after 5 do sleep 99999999999": "must be a time for sleep",
-    "rule x when " + "temp -gt 1 and " * 13 + "temp -gt 1 do pin led on": "more than 12 comparisons",
-    "rule x when temp -gt 4 do " + "notify " + "x" * 100: "longer than",
-    "rule x when " + "temp -gt 1 do pin led on else when " * 6 + "temp -gt 1 do pin led on": "more than 6 cases",
-    "rule when temp -gt 4 do pin led on": "the name is missing before 'when'", "rule led on temp -gt 45 off temp -lt 42": "After it comes when",
-    "rule x": "After it comes when CONDITION", "rule a.b every 1 do pin led on": "may only have letters", "rule " + "x" * 32 + " every 1 do pin led on": "1 to 31",
-    "rule x at": "'' must be a time of the day", "rule x at 7 do pin led on": "'7' must be a time", "rule x at 24:00 do pin led on": "'24:00' must be",
-    "rule x at 07:00,08:00 once do pin led on": "once needs a single time", "rule x at 07:00 foo do pin led on": "'foo' comes where do", "rule x at 07:00 1:00 2:00 3:00 4:00 do pin led on": "more than 4 times",
-    "rule x every 1 do when temp -gt 30 do pin led on": "a rule with when is checked all the time",
-    "rule x every 1 do call": "call needs the name", "rule x every 1 do call nope": "there is no 'nope' to call", "rule x every 1 do call i2c_read 1": "needs 3 numbers",
-    "rule x every 1 do call i2c_read a 1 2": "'a' is not a number", "rule x every 1 do call pin_get led; call pin_get led; call pin_get led": "more than 2 call",
+    "rule create x when": "there is no input ''", "rule create x when temp": "after temp, '' must be -gt", "rule create x when temp do pin led on": "after temp, 'do' must be -gt", "rule create x when temp -gt": "'' must be a whole number",
+    "rule create x when temp -gt 4x do pin led on": "'4x' must be a whole number", "rule create x when hum -gt 4 do pin led on": "there is no input 'hum', only temp analog0 clock led",
+    "rule create x when temp -gt 4 pin led on": "'pin' comes where do", "rule create x when temp -gt 4 for x do pin led on": "'x' must be a time for for",
+    "rule create x when temp -gt 4 do pin lamp on": "there is no pin 'lamp'", "rule create x when temp -gt 4 do pin button on": "button is an input",
+    "rule create x when temp -gt 4 do pin led maybe": "'maybe' must be on, off, toggle or blink", "rule create x when temp -gt 4 do pin led blink 5": "at least 20",
+    "rule create x when temp -gt 4 do i2c scan": "'i2c' is not possible here. The actions are pin PIN on|off|toggle", "rule create x when temp -gt 4 do": "'' is not possible",
+    "rule create x when temp -gt 4 do pin led on pin led off": "'pin' is not expected there", "rule create x when temp -gt 4 do notify": "notify needs a text",
+    "rule create x when temp -gt 4 do pin led on until temp -lt 2 do pin led off else pin led on": "'else' is not expected",
+    "rule create x every 2 do pin led on; sleep 2.1": "at least as long as all sleep", "rule create x every 0 do pin led on": "at least 10ms", "rule create x every do pin led on": "'do' must be a time",
+    "rule create x after 8000000 do pin led on": "must be a time", "rule create x after 5 do sleep 99999999999": "must be a time for sleep",
+    "rule create x when " + "temp -gt 1 and " * 13 + "temp -gt 1 do pin led on": "more than 12 comparisons",
+    "rule create x when temp -gt 4 do " + "notify " + "x" * 100: "longer than",
+    "rule create x when " + "temp -gt 1 do pin led on else when " * 6 + "temp -gt 1 do pin led on": "more than 6 cases",
+    "rule create when temp -gt 4 do pin led on": "the name is missing before 'when'", "rule create led on temp -gt 45 off temp -lt 42": "After it comes when",
+    "rule create x": "After it comes when CONDITION", "rule create a.b every 1 do pin led on": "may only have letters", "rule create " + "x" * 32 + " every 1 do pin led on": "1 to 31",
+    "rule create x at": "'' must be a time of the day", "rule create x at 7 do pin led on": "'7' must be a time", "rule create x at 24:00 do pin led on": "'24:00' must be",
+    "rule create x at 07:00,08:00 once do pin led on": "once needs a single time", "rule create x at 07:00 foo do pin led on": "'foo' comes where do", "rule create x at 07:00 1:00 2:00 3:00 4:00 do pin led on": "more than 4 times",
+    "rule create x every 1 do when temp -gt 30 do pin led on": "a rule with when is checked all the time",
+    "rule create x every 1 do call": "call needs the name", "rule create x every 1 do call nope": "there is no 'nope' to call", "rule create x every 1 do call i2c_read 1": "needs 3 numbers",
+    "rule create x every 1 do call i2c_read a 1 2": "'a' is not a number", "rule create x every 1 do call pin_get led; call pin_get led; call pin_get led": "more than 2 call",
 }
 
 
@@ -151,32 +151,39 @@ def errors():
             assert expected in out and "error: " in out, (command, out)
         assert "no rules are active" in board.say("/status")[0]
         # Replacing, and what status shows
-        assert "ok: a is active" in board.say("! rule a when temp -gt 4 do pin led on")[0]
-        assert "ok: a is active" in board.say("! rule a every 5 do pin led on; sleep 1; pin led off")[0]
+        assert "ok: a is active" in board.say("! rule create a when temp -gt 4 do pin led on")[0]
+        assert "ok: a is active" in board.say("! rule create a every 5 do pin led on; sleep 1; pin led off")[0]
         out = board.say("/status")[0]
-        assert "\nactive: rule a every 5 do pin led on; sleep 1; pin led off" in out and "temp -gt 4" not in out, out
-        listed = board.say("! rule")[0]
-        assert "active: rule a every 5 do pin led on; sleep 1; pin led off" in listed and "temp:" not in listed, listed
-        assert "there is no rule or program 'b', only a" in board.say("! rm b")[0]
-        assert "ok: rule a is deleted, its pins are off" in board.say("! rm a")[0]
-        # Names of several words, and the word rule after save and rm
-        assert "ok: light_on is waiting" in board.say("! rule light on after 2h do notify x")[0]
-        assert "ok: light_on is waiting" in board.say("! rule \"light on\" after 2h do notify x")[0]
-        assert "active: rule light_on after 2h do notify x" in board.say("/status")[0]
-        assert "light_on happens only once" in board.say("! save rule light_on")[0] and "ok: rule light_on is deleted" in board.say("! rm rule light_on")[0]
+        assert "\nactive: rule create a every 5 do pin led on; sleep 1; pin led off" in out and "temp -gt 4" not in out, out
+        listed = board.say("! rule list")[0]
+        assert "active: rule create a every 5 do pin led on; sleep 1; pin led off" in listed and "temp:" not in listed, listed
+        assert "there is no rule 'b', only a" in board.say("! rule rm b")[0]
+        assert "a is a rule, not a function. To delete it: rule rm a" in board.say("! function rm a")[0]
+        assert "ok: rule a is deleted, its pins are off" in board.say("! rule rm a")[0]
+        out = board.say("! rule")[0]
+        assert "\nrule create NAME every SECONDS do ACTIONS\n" in out and "\nrule rm NAME\nrule list" in out and "error" not in out and "active" not in out, out
+        # Without create, or with add. Names of several words.
+        assert "ok: a is active, also" in board.say("! rule a every 5 do pin led on")[0]
+        assert "ok: a is active, also" in board.say("! rule add a every 6 do pin led on")[0]
+        assert "active: rule create a every 6 do pin led on\n" in board.say("! rule list")[0] + "\n" and "ok: rule a is" in board.say("! rule rm a")[0]
+        assert "ok: light_on is waiting" in board.say("! rule create light on after 2h do notify x")[0]
+        assert "ok: light_on is waiting" in board.say("! rule create \"light on\" after 2h do notify x")[0]
+        assert "active: rule create light_on after 2h do notify x" in board.say("/status")[0]
+        assert "Rules of rule create are always saved" in board.say("! function save light_on")[0]
+        assert "ok: rule light_on is deleted" in board.say("! rule rm light on")[0]
         # Hints
-        assert "Rule a switches" not in board.say("! rule b after 2h do notify x")[0]
-        assert "Rule c switches" not in board.say("! rule c every 5 do pin led on")[0]
-        out = board.say("! rule d after 100 do pin led off")[0]
-        assert "Rule c switches the same pin" in out and "It ends when" not in out, out
+        assert "Rule a switches" not in board.say("! rule create b after 2h do notify x")[0]
+        assert "Rule c switches" not in board.say("! rule create c every 5 do pin led on")[0]
+        out = board.say("! rule create d after 100 do pin led off")[0]
+        assert "Rule c switches the same pin" in out and "after a restart" not in out, out
         for name in "bcd":
-            board.say(f"! rm {name}")
+            board.say(f"! rule rm {name}")
         # pins with confirm, once for all actions
-        out = board.say("! rule p when temp -gt 80 do pin water_pump on; sleep 1; pin water_pump off", user=["n"])[0]
+        out = board.say("! rule create p when temp -gt 80 do pin water_pump on; sleep 1; pin water_pump off", user=["n"])[0]
         assert "About to use water_pump" in out and "no rules are active" in board.say("/status")[0], out
         # blink is a rule that ends when the pin is switched
         assert "ok: led_blink is active, led toggles every 100 ms" in board.say("! pin led blink 100")[0]
-        assert "active: pin led blink 100" in board.say("/status")[0] and "ok: led is on" in board.say("! pin led on")[0]
+        assert "active: pin led blink 100 (gone after a restart)" in board.say("/status")[0] and "ok: led is on" in board.say("! pin led on")[0]
         assert "no rules are active" in board.say("/status")[0] and "ok: led is off" in board.say("! pin led toggle")[0]
         # Time zones and dates
         assert "time: not known yet" in board.say("/status")[0]
@@ -193,36 +200,58 @@ def errors():
         board.say("/timezone +8")
         board.say(at("2026-12-30 07:05:00"))
         # Notifications, now with the time
-        board.say("! rule warm when temp -gt 20 do notify it's warm; notify \"second text\"")
+        board.say("! rule create warm when temp -gt 20 do notify it's warm; notify \"second text\"")
         board.wait(r"\[notify\] 07:05 warm: second text\n> ")
         assert "[notify] 07:05 warm: it's warm" in board.log, board.log[-500:]
         text = board.say("hello", [reply("hello")])[1][0]["messages"][-1]["content"]
         assert "new: warm notified the user: second text, 1 times" in text, text
-        # save, with everything that it needs
-        assert "happens only once" in board.say("! rule c after 100 do pin led on")[0] + board.say("! save c")[0]
-        board.say("! rm c")
-        assert "happens only once" in board.say("! rule c at 07:00 once do pin led on")[0] + board.say("! save c")[0]
-        board.say("! rm c")
-        board.say("! input level pin_get button")
-        board.say("! rule low when level -lt 100 do pin led on")
-        assert "ok: low is saved, it is still there after a restart" in board.say("! save low")[0]
-        out = board.say("/status")[0]
-        assert "active: rule low when level -lt 100 do pin led on (saved)" in out and "active: input level pin_get button (saved)" in out, out
-        assert "notify it's warm; notify \"second text\"" in out, out
-        board.say("! rule low when level -lt 50 do pin led on")
-        assert "-lt 50 do pin led on (an older version is saved)" in board.say("/status")[0]
-        assert "there is no rule or program 'nope', only warm read_level low" in board.say("! save nope")[0]
-        board.say("! rm low")
-        assert "rule low" not in board.say("/status")[0]
+        # What is kept over a restart, with everything that it needs
+        assert "also after" not in board.say("! rule create c after 100 do pin led on")[0]
+        assert "do pin led on (gone after a restart)" in board.say("! rule list")[0] + "\n"
+        assert "ok: c is waiting for its time, also after a restart" in board.say("! rule create c at 07:06 once do pin led on")[0]
+        assert "07:06 once do pin led on\n" in board.say("! rule list")[0] + "\n"
+        board.say(at("2026-12-30 07:05:59"))
+        board.say("! sleep 1.5")
+        assert "07:06" not in board.say("! rule list")[0] + "\n"
+        assert "ok: read_level is active, also after a restart, level is 0 now" in board.say("! input level pin_get button")[0]
+        # Tests, also of what is there already. The rule from before comes back.
+        first, second = "rule create low when level -lt 100 do pin led on", "rule test low when level -lt 50 do pin led off"
+        assert "ok: low is active, also after a restart" in board.say("! " + first)[0]
+        out = board.say("! " + second)[0]
+        assert "ok: low is active as a test, gone after a restart. Only if the user wants to keep it: rule create low" in out, out
+        out = board.say("! rule list")[0] + "\n"
+        assert f"active: {second} (after a restart again: {first})" in out and out.count(first) == 1 and "not active" not in out, out
+        assert "Rules of rule create are always" in board.say("! function save low")[0]
+        out = board.say("! rule rm low")[0]
+        assert "the test is over, now the rule from before is back:\nok: low is active, also" in out, out
+        assert f"active: {first}\n" in board.say("! rule list")[0] + "\n"
+        board.say("! " + second)
+        assert "ok: low is active, also" in board.say("! " + second.replace("test", "create"))[0]
+        assert f"active: {second.replace('test', 'create')}\n" in board.say("! rule list")[0] + "\n" and "-lt 100" not in board.say("! rule list")[0] + "\n"
+        # A test that ends by itself
+        board.say("! rule test low after 0.1 do pin led off")
+        board.say("! sleep 0.3")
+        assert "saved, but not active: rule create low when level -lt 50" in board.say("! rule list")[0] + "\n"
+        assert "ok: rule low is deleted" in board.say("! rule rm low")[0] and " low " not in board.say("! rule list")[0] + "\n"
+        # Replacing it with one that cannot be kept
+        board.say("! " + first)
+        board.say("! rule create low after 0.1 do pin led off")
+        board.say("! sleep 0.3")
+        assert " low " not in board.say("! rule list")[0] + "\n"
+        out = board.say("! rule test t every 9 do pin led off")[0]
+        assert "ok: t is active as a test" in out and "every 9 do pin led off (gone after a restart)" in board.say("! rule list")[0] + "\n", out
+        assert "ok: rule t is deleted" in board.say("! rule rm t")[0]
+        assert "there is no function 'nope', only" in board.say("! function save nope")[0]
+        assert "the rule is too long" in board.say("! rule long every 1 do " + "pin led on; " * 18 + "pin led off")[0]
         # Too many
         for i in range(10):
-            board.say(f"! rule r{i} every 1 do call pin_get led" if i < 7 else f"! rule r{i} every 1 do pin led off")
-        assert "too many rules or programs" in board.say("! rule more every 1 do call pin_get led")[0]
-        assert "ok: r1 is active" in board.say("! rule r1 every 2 do call pin_get led")[0]
-        assert "too many rules" in board.say("! rule more every 1 do pin led on")[0]
+            board.say(f"! rule create r{i} every 1 do call pin_get led" if i < 7 else f"! rule create r{i} every 1 do pin led off")
+        assert "too many rules or functions" in board.say("! rule create more every 1 do call pin_get led")[0]
+        assert "ok: r1 is active" in board.say("! rule create r1 every 2 do call pin_get led")[0]
+        assert "too many rules" in board.say("! rule create more every 1 do pin led on")[0]
     finally:
         board.proc.kill()
-    return "errors, status, notifications, save"
+    return "errors, status, notifications, tests, what is kept"
 
 
 def main():

@@ -27,16 +27,16 @@ struct fasm_field {
     uint8_t perm;
 };
 
-/* Function of the firmware: call <name>, with the arguments in the first argument registers */
-struct fasm_call {
+/* Built-in function of the firmware: call <name>, with the arguments in the first argument registers */
+struct fasm_builtin {
     const char *name;
     const char *help;
     uint8_t num_args;
     uint8_t flags;
 };
-#define FASM_CALL_USES_PIN  0x1U /* drives the pin in the first argument, a constant */
-#define FASM_CALL_NO_RESULT 0x2U /* changes no register */
-#define FASM_CALL_PROGRAM_ONLY 0x4U /* makes no sense in the shell */
+#define FASM_BUILTIN_USES_PIN  0x1U /* drives the pin in the first argument, a constant */
+#define FASM_BUILTIN_NO_RESULT 0x2U /* changes no register */
+#define FASM_BUILTIN_NOT_IN_SHELL 0x4U /* makes no sense in the shell */
 
 /* Its name can be used as a number: li a0, led */
 struct fasm_pin {
@@ -47,7 +47,7 @@ struct fasm_pin {
     bool input; /* cannot be switched */
 };
 
-/* Values shared by all programs: they write ctx.<name> after .out <name>, others read it. An
+/* Values shared by all functions: they write ctx.<name> after .out <name>, others read it. An
  * empty name is not used.
  */
 typedef char fasm_vars[FASM_MAX_VARS][FASM_MAX_VAR + 1];
@@ -56,8 +56,8 @@ typedef char fasm_vars[FASM_MAX_VARS][FASM_MAX_VAR + 1];
 struct fasm_env {
     const struct fasm_field *fields;
     size_t num_fields;
-    const struct fasm_call *calls;
-    size_t num_calls;
+    const struct fasm_builtin *builtins;
+    size_t num_builtins;
     const struct fasm_pin *pins;
     size_t num_pins;
     const fasm_vars *vars; /* optional */
@@ -91,7 +91,7 @@ struct fasm {
     uint32_t code[FASM_MAX_WORDS];
     size_t num_words;
 
-    /* Valid on failure; line 0 means the program as a whole */
+    /* Valid on failure; line 0 means the function as a whole */
     unsigned int err_line;
     char err_msg[96];
 

@@ -10,7 +10,7 @@
 | Input that is always there | A read function and a line in `INPUTS` in `inputs.h` |
 | Command | A file in `app/src/commands/` and a line in `allowed[]`; see `commands/commands.h` |
 | Zephyr's own shell command | Its `CONFIG_` option and a line in `allowed[]` |
-| Function for programs, `call`, `input` and rules | `calls.c` and a line in `CALLS` in `calls.h`: numbers only, and it must not wait |
+| Built-in function, for `function call`, `input` and rules | `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
 | Other CPU | A folder in `app/src/isa/` that implements `isa.h`, selected in `app/CMakeLists.txt` |
 
@@ -56,9 +56,9 @@ Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just
 
 | Command | Tests | Board |
 | --- | --- | --- |
-| `just test-asm` | Assembler: compared with GNU as, invalid and random programs | no |
+| `just test-asm` | Assembler: compared with GNU as, invalid and random functions | no |
 | `just test-json` | JSON code | no |
 | `just test-http` | HTTP client with a fake server | no |
-| `just test-qemu` | Program loop, and whole conversations with a scripted LLM | no |
-| `just board-test selftest` | Program loop on the chip, including crashes | yes |
+| `just test-qemu` | Rules, and whole conversations with a scripted LLM | no |
+| `just board-test selftest` | Rules and functions on the chip, including crashes | yes |
 | `just board-test hwtest` | RAM, flash, temperature, BLE | yes |

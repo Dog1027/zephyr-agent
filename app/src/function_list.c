@@ -1,4 +1,4 @@
-#include "programs.h"
+#include "function_list.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -12,32 +12,32 @@
 
 #define NO_SLOT -1
 
-/* The sources, one after the other in the order of programs[] */
+/* The sources, one after the other in the order of functions[] */
 static char pool[6144];
 static size_t pool_used;
-static struct program {
+static struct function {
     char name[FASM_MAX_NAME + 1];
     size_t len;
     int slot; /* in flash, or NO_SLOT */
     bool changed; /* since it was saved */
-} programs[PROGRAMS_MAX];
-static size_t num_programs;
+} functions[FUNCTION_LIST_MAX];
+static size_t num_functions;
 
 /* As it is stored in flash */
 static struct {
     char name[FASM_MAX_NAME + 1];
-    char source[PROGRAMS_MAX_SOURCE];
+    char source[FUNCTION_LIST_MAX_SOURCE];
 } record;
 
 /* start: where its source begins in the pool */
-static struct program *find(const char *name, size_t *start)
+static struct function *find(const char *name, size_t *start)
 {
     *start = 0;
-    for (size_t i = 0; i < num_programs; i++) {
-        if (strcmp(programs[i].name, name) == 0) {
-            return &programs[i];
+    for (size_t i = 0; i < num_functions; i++) {
+        if (strcmp(functions[i].name, name) == 0) {
+            return &functions[i];
         }
-        *start += programs[i].len;
+        *start += functions[i].len;
     }
     return NULL;
 }
@@ -75,25 +75,25 @@ static size_t copy_source(char *dst, size_t cap, const char *source, size_t len)
     return n;
 }
 
-static void drop(struct program *p, size_t start)
+static void drop(struct function *p, size_t start)
 {
     pool_used -= p->len;
     memmove(pool + start, pool + start + p->len, pool_used - start);
-    num_programs--;
-    memmove(p, p + 1, (size_t)(&programs[num_programs] - p) * sizeof(*p));
+    num_functions--;
+    memmove(p, p + 1, (size_t)(&functions[num_functions] - p) * sizeof(*p));
 }
 
-int programs_add(const char *name, const char *source, size_t len)
+int function_list_add(const char *name, const char *source, size_t len)
 {
-    struct program new = { .slot = NO_SLOT };
+    struct function new = { .slot = NO_SLOT };
     size_t start;
-    struct program *old = find(name, &start);
+    struct function *old = find(name, &start);
 
     new.len = copy_source(record.source, sizeof(record.source), source, len);
     if (new.len == 0) {
         return -E2BIG;
     }
-    if ((old == NULL && num_programs == PROGRAMS_MAX)
+    if ((old == NULL && num_functions == FUNCTION_LIST_MAX)
         || pool_used - (old != NULL ? old->len : 0) + new.len > sizeof(pool)) {
         return -ENOSPC;
     }
@@ -106,14 +106,14 @@ int programs_add(const char *name, const char *source, size_t len)
     }
     memcpy(pool + pool_used, record.source, new.len);
     pool_used += new.len;
-    programs[num_programs++] = new;
+    functions[num_functions++] = new;
     return 0;
 }
 
-const char *programs_source(const char *name, size_t *len)
+const char *function_list_source(const char *name, size_t *len)
 {
     size_t start;
-    const struct program *p = find(name, &start);
+    const struct function *p = find(name, &start);
 
     if (p == NULL) {
         return NULL;
@@ -122,23 +122,26 @@ const char *programs_source(const char *name, size_t *len)
     return pool + start;
 }
 
-enum program_state programs_state(const char *name)
+enum function_state function_list_state(const char *name)
 {
     size_t start;
-    const struct program *p = find(name, &start);
+    const struct function *p = find(name, &start);
 
     if (p == NULL) {
-        return PROGRAM_NONE;
+        return FUNCTION_NONE;
     }
-    return p->slot == NO_SLOT ? PROGRAM_LOADED : p->changed ? PROGRAM_CHANGED : PROGRAM_SAVED;
+    return p->slot == NO_SLOT ? FUNCTION_LOADED : p->changed ? FUNCTION_CHANGED : FUNCTION_SAVED;
 }
 
-const char *programs_name(size_t i)
+const char *function_list_name(size_t i)
 {
-    return i < num_programs ? programs[i].name : NULL;
+    return i < num_functions ? functions[i].name : NULL;
 }
 
 /* --- In flash --- */
+
+/* program/0 and so on: the name from older versions, so that what they saved is still found */
+#define KEY "program/%d"
 
 /* len 0 deletes it */
 static int store(int slot, size_t len)
@@ -148,18 +151,18 @@ static int store(int slot, size_t len)
     if (!IS_ENABLED(CONFIG_SETTINGS)) { /* QEMU */
         return 0;
     }
-    snprintf(key, sizeof(key), "program/%d", slot);
+    snprintf(key, sizeof(key), KEY, slot);
     return len > 0 ? settings_save_one(key, &record, len) : settings_delete(key);
 }
 
-/* There are as many slots as programs, so one is free */
+/* There are as many slots as functions, so one is free */
 static int free_slot(void)
 {
     uint32_t used = 0;
     int slot = 0;
 
-    for (size_t i = 0; i < num_programs; i++) {
-        used |= programs[i].slot != NO_SLOT ? BIT(programs[i].slot) : 0;
+    for (size_t i = 0; i < num_functions; i++) {
+        used |= functions[i].slot != NO_SLOT ? BIT(functions[i].slot) : 0;
     }
     while ((used & BIT(slot)) != 0) {
         slot++;
@@ -167,10 +170,10 @@ static int free_slot(void)
     return slot;
 }
 
-int programs_save(const char *name)
+int function_list_save(const char *name)
 {
     size_t start;
-    struct program *p = find(name, &start);
+    struct function *p = find(name, &start);
     int slot, ret;
 
     if (p == NULL) {
@@ -187,10 +190,10 @@ int programs_save(const char *name)
     return ret;
 }
 
-int programs_remove(const char *name)
+int function_list_remove(const char *name)
 {
     size_t start;
-    struct program *p = find(name, &start);
+    struct function *p = find(name, &start);
     int ret;
 
     if (p == NULL) {
@@ -203,14 +206,14 @@ int programs_remove(const char *name)
     return ret;
 }
 
-void programs_restore(void)
+void function_list_load(void)
 {
-    for (int slot = 0; IS_ENABLED(CONFIG_SETTINGS) && slot < PROGRAMS_MAX; slot++) {
-        struct program p = { .slot = slot };
+    for (int slot = 0; IS_ENABLED(CONFIG_SETTINGS) && slot < FUNCTION_LIST_MAX; slot++) {
+        struct function p = { .slot = slot };
         ssize_t len;
         char key[16];
 
-        snprintf(key, sizeof(key), "program/%d", slot);
+        snprintf(key, sizeof(key), KEY, slot);
         len = settings_load_one(key, &record, sizeof(record)) - (ssize_t)offsetof(__typeof__(record), source);
         if (len <= 0 || pool_used + (size_t)len > sizeof(pool)) {
             continue;
@@ -219,6 +222,6 @@ void programs_restore(void)
         memcpy(p.name, record.name, sizeof(p.name) - 1);
         memcpy(pool + pool_used, record.source, p.len);
         pool_used += p.len;
-        programs[num_programs++] = p;
+        functions[num_functions++] = p;
     }
 }

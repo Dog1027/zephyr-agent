@@ -1,12 +1,12 @@
-/* Functions of the firmware for programs, and for the shell command call: call <name>
+/* Functions of the firmware, for loaded functions, rules and the shell command function call
  *
- * To add one, write call_<name>() in calls.c and add a line here; everything else, including
+ * To add one, write builtin_<name>() in builtins.c and add a line here; everything else, including
  * what the LLM is told, follows from that. Arguments and result are numbers, -1 is an error. It
  * should not wait for long: nothing else runs in the meantime.
  * The watchdog resets the chip if a single call takes about a second.
  */
-#ifndef CALLS_H
-#define CALLS_H
+#ifndef BUILTINS_H
+#define BUILTINS_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,7 +15,7 @@
 #include "fasm.h"
 
 #ifdef BOARD_I2C
-#define CALLS_I2C(X)                                                                              \
+#define BUILTINS_I2C(X)                                                                              \
     X(i2c_read, 3, 0,                                                                             \
         "a0 = device address, a1 = register, a2 = number of bytes 1-3; result: the bytes as one " \
         "number, first byte highest, or -1 if the device does not answer")                        \
@@ -27,46 +27,46 @@
         "reads without a register, for example the answer to a command: a0 = device address, "    \
         "a1 = number of bytes to skip, a2 = number of bytes after them 1-3; result as i2c_read")
 #else
-#define CALLS_I2C(X)
+#define BUILTINS_I2C(X)
 #endif
 
 #ifdef BOARD_ANALOG
-#define CALLS_ANALOG(X)                                                                           \
+#define BUILTINS_ANALOG(X)                                                                           \
     X(adc_read, 1, 0,                                                                             \
         "for signals that change fast: a0 = GPIO number of an analog input; result: its voltage " \
         "right now in mV, or -1")
 #else
-#define CALLS_ANALOG(X)
+#define BUILTINS_ANALOG(X)
 #endif
 
 /* X(name, number of arguments, flags, help). Up to 7 arguments, in a0, a1, ... */
-#define CALLS(X)                                                                                  \
-    X(pin_set, 2, FASM_CALL_USES_PIN | FASM_CALL_NO_RESULT, "a0 = pin, a1 = 1 on or 0 off")       \
+#define BUILTINS(X)                                                                                  \
+    X(pin_set, 2, FASM_BUILTIN_USES_PIN | FASM_BUILTIN_NO_RESULT, "a0 = pin, a1 = 1 on or 0 off")       \
     X(pin_get, 1, 0, "a0 = pin; result: 1 on, 0 off")                                             \
-    X(notify, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                                             \
+    X(notify, 1, FASM_BUILTIN_NO_RESULT | FASM_BUILTIN_NOT_IN_SHELL,                                                             \
         "a0 = number, which is shown to the user at once, and to you with the next message. Call " \
         "it when something happens, not in every run")                                            \
     X(pulse_us, 3, 0,                                                                             \
         "a0 = pin, a1 = 1 or 0, a2 = longest time to wait in microseconds; result: how many "    \
         "microseconds the next pulse is on (a1 = 1) or off (a1 = 0), or -1 if there is none")    \
-    X(delay_us, 1, FASM_CALL_NO_RESULT | FASM_CALL_PROGRAM_ONLY,                                  \
+    X(delay_us, 1, FASM_BUILTIN_NO_RESULT | FASM_BUILTIN_NOT_IN_SHELL,                                  \
         "waits: a0 = microseconds. A run may take 100 ms in all")                                 \
     X(time_us, 0, 0, "result: time in microseconds, to measure a duration as the difference of two")  \
-    CALLS_ANALOG(X)                                                                               \
-    CALLS_I2C(X)
+    BUILTINS_ANALOG(X)                                                                               \
+    BUILTINS_I2C(X)
 
-#define CALL_INDEX(_name, _args, _flags, _help) CALL_##_name,
-enum { CALLS(CALL_INDEX) NUM_CALLS };
+#define BUILTIN_INDEX(_name, _args, _flags, _help) BUILTIN_##_name,
+enum { BUILTINS(BUILTIN_INDEX) NUM_BUILTINS };
 
-extern const struct fasm_call calls[NUM_CALLS];
+extern const struct fasm_builtin builtins[NUM_BUILTINS];
 
-/* Time for one run of a program: call calls_begin() before */
-#define CALLS_MAX_MS 100
-void calls_begin(void);
-bool calls_time_is_up(void);
+/* Time for one run of a function: call builtins_begin() before */
+#define BUILTINS_MAX_MS 100
+void builtins_begin(void);
+bool builtins_time_is_up(void);
 
-/* Called by the program through isa_call(): arguments and index of the function */
-int32_t calls_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5,
+/* Called by a loaded function through isa_call(): arguments and index of the built-in one */
+int32_t builtins_dispatch(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5,
     int32_t a6, uint32_t index);
 
 #endif

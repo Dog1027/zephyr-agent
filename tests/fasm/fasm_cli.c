@@ -1,9 +1,9 @@
-/* Assembles programs from stdin, each followed by a line "%%", and simulates them.
+/* Assembles functions from stdin, each followed by a line "%%", and simulates them.
  *
- * After the program, "%step temp=60 s0=1 x5" sets ctx fields and then calls the function
+ * After the function, "%step temp=60 s0=1 x5" sets ctx fields and then calls the function
  * 5 times (default 1), 10 ms apart, or 100 ms from every=100 on. Values and pins are kept from step to step.
  *
- * Prints one line per program:
+ * Prints one line per function:
  *   OK <name> <gpio_used> <word> <word> ...|<step>|<step> ...
  *      step: <0 or number of fail> <led> <fan> <s0> <s1>, afterwards; with "count" also the
  *      number of pin changes and the microseconds of delay_us since the start

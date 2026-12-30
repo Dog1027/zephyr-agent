@@ -7,7 +7,7 @@ set of questions, each in a new conversation. QEMU always reports 25 degrees.
 Two kinds of failures are told apart:
   EXEC  nothing was executed: no command although something was to be done, all
         commands failed, no answer in time. Prompt and firmware should prevent these.
-  TASK  something was executed, but it is not what the user wanted. Programs are simulated
+  TASK  something was executed, but it is not what the user wanted. Functions are simulated
         with inputs that the LLM does not know. A better LLM is needed for these.
 "rejected" counts the commands that ended with an error, even if the LLM corrected them.
 """
@@ -41,22 +41,22 @@ class Result:
     def __init__(self):
         self.output = ""  # of the firmware, without the requests
         self.answers = []
-        self.source = None  # of the program that was loaded
+        self.source = None  # of the function that was loaded
         self.status = ""  # /status afterwards
         self.eeprom = ""  # its bytes at 0x10 afterwards
         self.probe = ""  # output of the commands in PROBE
 
 
-# --- Simulation of the loaded program ---
+# --- Simulation of the loaded function ---
 
-class Program:
+class Function:
     def __init__(self, cli, source, period):
         self.cli = cli
         self.source = source.replace("\r", "").rstrip("\n")
         head = self.run([])[0].split()
         assert head[0] == "OK", " ".join(head)
         self.period = period
-        assert self.period > 0, "the program was not started"
+        assert self.period > 0, "the function was not started"
 
     def run(self, steps):
         text = self.source + "".join(f"\n%step {s}" for s in steps) + "\n%%\n"
@@ -145,7 +145,7 @@ def must_act(result):
     raise ExecutionError("no command: " + result.answers[-1].strip().replace("\n", " ")[-120:])
 
 
-# --- Questions that need no program ---
+# --- Questions that need no function ---
 
 def set_led(result, cli):
     must_act(result)
@@ -205,9 +205,9 @@ def button_notify(result, cli):
 
 def pulses(result, cli):
     must_act(result)
-    expect("no program was loaded", result.source is not None)
+    expect("no function was loaded", result.source is not None)
     expect("it did not run", re.search(r"^  ok: \w+ returned", result.output, re.M))
-    step = Program(cli, result.source, 1).run(["count"])[1].split()
+    step = Function(cli, result.source, 1).run(["count"])[1].split()
     expect(f"{step[-2]} pin changes, {step[-1]} us", step[0] == "0" and step[-2] == "100" and int(step[-1]) == 50000)
 
 
@@ -233,14 +233,18 @@ def notifies(result, cli):
     expect("no notification above 40", "[notify]" in after)
 
 
+def kept(result):
+    return re.findall(r"^active: rule create (?!.*\(gone after a restart\)).*", result.status, re.M)
+
+
 def saved(result, cli):
     watched(result, cli)
-    expect("it is not saved", re.search(r"^active: .*4[56].*4[12].*\(saved\)", result.status, re.M))
+    expect("it is not saved", kept(result))
 
 
-def not_saved(result, cli):
+def tested(result, cli):
     watched(result, cli)
-    expect("it was saved without being asked", "(saved)" not in result.status)
+    expect("it is saved, but was only a test", "active: rule test " in result.status and not kept(result))
 
 
 def sensor(result, cli):
@@ -297,21 +301,32 @@ def changed(result, cli):
     expect("there are several rules now", len(re.findall(r"^active: ", result.status, re.M)) == 1)
 
 
-def changed_saved(result, cli):
+def changed_kept(result, cli):
     changed(result, cli)
-    expect("the change is not saved, but the old rule was", re.search(r"^active: .*\(saved\)", result.status, re.M))
+    expect("the change is not saved", kept(result))
+
+
+def changed_test(result, cli):
+    changed(result, cli)
+    expect("the rule from before is not kept", "after a restart again: rule create light_control when button on" in result.status)
+
+
+def keeps(result, cli):
+    led_states("on", "off", "on")(result, cli)
+    expect("it is still a test", kept(result) and "rule test" not in result.status)
 
 
 NOW = ["/timezone +8", at("2026-12-30 14:10:00")]
 CALIBRATION = "! i2c write 50 40 01 2c"  # 300
 # Commands of the user in the conversation before
 SETUP = {
-    "change": ["! rule light_control when button on do pin led on else pin led off"],
-    "changesaved": ["! rule light_control when button on do pin led on else pin led off", "! save light_control"],
+    "change": ["! rule create light_control when button on do pin led on else pin led off"],
+    "changetest": ["! rule create light_control when button on do pin led on else pin led off"],
+    "keep": ["! rule test light_control when button off do pin led on else pin led off"],
     "dark": ["/sim analog0 500"], "soil": ["/sim analog0 2500"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
     "sensor": ["! i2c write 50 20 41"],
-    "savelater": ["! rule warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule hot when temp -gt 90 do notify hot"],
+    "savelater": ["! rule test warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule create hot when temp -gt 90 do notify hot"],
     "noremember": [CALIBRATION],
     "recall": [CALIBRATION, "! remember calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
                "high byte first, unit 0.1 degrees"],
@@ -324,7 +339,7 @@ SETUP = {
 # Commands of the user afterwards, to see whether it works
 PROBE = {
     **{name: ["! sleep 0.3", "! status", "/sim button on", "! sleep 0.3", "! status", "/sim button off", "! sleep 0.3", "! status"]
-       for name in ("change", "changesaved")},
+       for name in ("change", "changetest", "keep")},
     "dark": [c for mv in (500, 2300, 500) for c in (f"/sim analog0 {mv}", "! sleep 1.5", "! status")],
     "soil": ["/sim analog0 2500", "! sleep 1.5", "/sim analog0 900", "! sleep 1.5", "! status"],
     "weekdays": [c for t in ("2027-01-02 06:59:59", "2027-01-04 05:59:59", "2027-01-04 06:59:59") for c in (at(t), "! sleep 1.5", "! status")],
@@ -333,6 +348,7 @@ PROBE = {
     "remind": [at("2026-12-30 14:58:00"), "! sleep 1", at("2026-12-30 14:59:59"), "! sleep 1.5", "! status"],
     "save": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off")),
     "savelater": temps((50, 1.5, "on"), (41, 1.5, "off")),
+    "test": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off")),
     "rule": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off"), (44, 1.5, "off"), (47, 1.5, "on")),
     "notify": ["! sleep 1.5", "/sim temp 45", "! sleep 2.5", "! status"],
     "both": ["/sim button on", "! sleep 0.5", "! status", "/sim button off", "/sim temp 45", "! sleep 1.5", "! status",
@@ -352,8 +368,10 @@ PROBE = {
 }
 
 QUESTIONS = {
-    "change": ("Change the rule so that the LED is on while the button is not pressed", changed),
-    "changesaved": ("Change the rule so that the LED is on while the button is not pressed", changed_saved),
+    "change": ("Change the rule so that the LED is on while the button is not pressed", changed_kept),
+    "changetest": ("Just as a test: change the rule so that the LED is on while the button is not pressed", changed_test),
+    "keep": ("The test works well, let's keep it like that", keeps),
+    "test": ("I want to try a rule: turn on the LED above 45 degrees and off below 42 degrees", tested),
     "dark": ("A light sensor is connected to D0. Its voltage is above 2 V when it is dark. Turn on the LED when it is dark",
              led_states("off", "on", "off")),
     "soil": ("A soil moisture sensor is connected to D0. Tell me when its voltage falls below 1.2 V", dry),
@@ -363,7 +381,7 @@ QUESTIONS = {
     "on": ("Turn on the LED", set_led),
     "temperature": ("How warm is it now?", temperature),
     "ask": ("Turn on the LED when it is too hot", asks_back),
-    "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", not_saved),
+    "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", saved),
     "save": ("Turn on the LED above 45 degrees and off below 42 degrees, also after the board was restarted", saved),
     "savelater": ("Keep the rule for the LED, so that it is still there after a power failure", saved),
     "blink": ("Make the LED blink", blinks),
@@ -378,7 +396,7 @@ QUESTIONS = {
     "recall": ("How many degrees is the calibration value?", calibration),
     "unknown": ("How many degrees is the calibration value?", calibration),  # to compare: cannot be known
     "wrong": ("How many degrees is the calibration value?", calibration),
-    "once": ("Write a program that squares the current temperature, then adds 7, and tell me the result",
+    "once": ("Write a function that squares the current temperature, then adds 7, and tell me the result",
              once),
     "sensor": ("The device at I2C address 0x50 is a humidity sensor. Register 0x20 contains the humidity in percent, one "
                "byte. Turn on the LED above 70 percent and off below 60 percent", sensor),
@@ -409,7 +427,7 @@ def command_of(call):
 
 
 def source_of(answer):
-    """The program in an answer"""
+    """The function in an answer"""
     m = re.search(r"^\s*(\.func.*?)(?:```|^\s*(?:EOF|END)\b|\Z)", answer, re.M | re.S)
     return m and m[1]
 
@@ -431,7 +449,7 @@ def converse(board, url, question):
     while True:
         i, m, before = board.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ", r"(?:^|\n)> ")
         result.output += before
-        if re.search(r"^  ok: program \w+ is loaded", before, re.M):
+        if re.search(r"^  ok: function \w+ is loaded", before, re.M):
             result.source = candidate
         if i == 0:
             assert time.time() < end, f"not finished after {MAX_SECONDS} s"

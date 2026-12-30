@@ -1,8 +1,8 @@
-/* Feeds random and mutated programs to the assembler (build with ASan/UBSan).
+/* Feeds random and mutated functions to the assembler (build with ASan/UBSan).
  *
- * Every accepted program is decoded and executed by a small interpreter that is
+ * Every accepted function is decoded and executed by a small interpreter that is
  * independent of the assembler and enforces the safety rules: only fields of ctx,
- * only calls of existing functions with all arguments and free pins, no jumps out of the program, no use of registers that
+ * only calls of existing functions with all arguments and free pins, no jumps out of the code, no use of registers that
  * were never written, and termination: every jump back must be limited by a check in front of it.
  */
 #include <stdio.h>
@@ -16,7 +16,7 @@
 #define CHECK(c)                                                                                  \
     do {                                                                                          \
         if (!(c)) {                                                                               \
-            printf("FAIL %s at word %u (0x%08x), seed %llu\nprogram:\n%.*s\n", #c, pc, w,         \
+            printf("FAIL %s at word %u (0x%08x), seed %llu\nfunction:\n%.*s\n", #c, pc, w,         \
                 seed_now, (int)src_len, src_now);                                                 \
             exit(1);                                                                              \
         }                                                                                         \
@@ -41,7 +41,7 @@ static int32_t sext(uint32_t v, int bits)
     return (int32_t)(v << (32 - bits)) >> (32 - bits);
 }
 
-/* Jumps stay in the program, and those back come after: addi s5, s5, -n; bgez s5, 8; jr s6 */
+/* Jumps stay in the function, and those back come after: addi s5, s5, -n; bgez s5, 8; jr s6 */
 static void check_jump(uint32_t off, uint32_t pc, uint32_t w)
 {
     int32_t target = (int32_t)pc + (int32_t)off / 4;
@@ -91,18 +91,18 @@ static void execute(void)
             return;
         }
         if (w == 0x000A00E7U) { /* jalr s4 */
-            const struct fasm_call *call;
+            const struct fasm_builtin *call;
 
-            CHECK(as.code[pc - 1] >> 20 == x[17] && x[17] < test_env.num_calls);
-            call = &test_env.calls[x[17]];
+            CHECK(as.code[pc - 1] >> 20 == x[17] && x[17] < test_env.num_builtins);
+            call = &test_env.builtins[x[17]];
             for (int i = 0; i < call->num_args; i++) {
                 CHECK((written >> (10 + i)) & 1);
             }
-            if ((call->flags & FASM_CALL_USES_PIN) != 0) {
+            if ((call->flags & FASM_BUILTIN_USES_PIN) != 0) {
                 CHECK(x[10] == 5 || x[10] == 8 || x[10] == 10); /* an output */
                 CHECK((as.gpio_used >> x[10]) & 1);
             }
-            if ((call->flags & FASM_CALL_NO_RESULT) == 0) {
+            if ((call->flags & FASM_BUILTIN_NO_RESULT) == 0) {
                 x[10] = rnd();
                 written |= 1U << 10;
             }
@@ -230,7 +230,7 @@ static int pick_label(int next)
     return next > 0 && rnd() % 3 == 0 ? (int)(rnd() % (uint32_t)next) : next + (int)(rnd() % 3);
 }
 
-/* Mostly valid program, so that many are accepted and executed */
+/* Mostly valid function, so that many are accepted and executed */
 static size_t generate(char *buf, size_t cap)
 {
     static const char *const r[] = { "a1", "a2", "a0", "t0", "t3", "t6" };
@@ -338,7 +338,7 @@ int main(int argc, char **argv)
             fsim_init(&sim);
             sim.budget = 1000;
             if (isa_sim_call(&sim, &test_env, as.code, as.num_words) < 0) {
-                printf("FAIL simulator refused a program, seed %llu:\n%.*s\n", seed_now, (int)n,
+                printf("FAIL simulator refused a function, seed %llu:\n%.*s\n", seed_now, (int)n,
                     exact);
                 return 1;
             }
@@ -350,7 +350,7 @@ int main(int argc, char **argv)
         free(exact);
     }
 
-    printf("fuzz seed %llu: %llu programs, %llu accepted and executed\n", seed, iterations,
+    printf("fuzz seed %llu: %llu functions, %llu accepted and executed\n", seed, iterations,
         accepted);
     return accepted == 0;
 }

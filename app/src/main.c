@@ -12,11 +12,11 @@
 #include "clock.h"
 #include "console.h"
 #include "crash.h"
+#include "function_list.h"
 #include "hwtest.h"
 #include "inputs.h"
 #include "memory_store.h"
 #include "menu.h"
-#include "programs.h"
 #include "rule_list.h"
 #include "runtime.h"
 #include "selftest.h"
@@ -54,8 +54,9 @@ int main(void)
     clock_set_zone(chat_config.timezone);
     clock_start();
     memory_load();
-    programs_restore();
+    function_list_load();
     has_rules = rule_list_load();
+    console_on_idle(rule_list_forget_finished);
     if (IS_ENABLED(CONFIG_WIFI)) {
         chat_wifi_init();
         chat_wifi_connect();

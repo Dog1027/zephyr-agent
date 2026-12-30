@@ -7,7 +7,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
-#include "calls.h"
+#include "builtins.h"
 #include "clock.h"
 #include "crash.h"
 #include "events.h"
@@ -15,40 +15,40 @@
 
 #define LOOP_STACK_SIZE 3072 /* the called firmware functions use it as well */
 #define LOOP_PRIORITY   K_PRIO_PREEMPT(1)
-#define RUN_PRIORITY    K_PRIO_COOP(0) /* while a program runs, for exact times. Interrupts still come. */
+#define RUN_PRIORITY    K_PRIO_COOP(0) /* while a function runs, for exact times. Interrupts still come. */
 
 BUILD_ASSERT(RUNTIME_TIMEOUT == ISA_TIMEOUT);
 
 /* volatile: every store must reach RAM before the code is executed */
 static volatile uint32_t code[RUNTIME_ENTRIES][FASM_MAX_WORDS] __aligned(16);
 
-struct program {
+struct function {
     bool used;
     uint32_t gpio_used;
     uint32_t vars_in;
     uint32_t vars_out;
     struct fn_ctx ctx;
 };
-static struct program programs[RUNTIME_ENTRIES];
-#define ONCE (RUNTIME_ENTRIES - 1) /* for runtime_call() */
+static struct function functions[RUNTIME_ENTRIES];
+#define ONCE (RUNTIME_ENTRIES - 1) /* for runtime_call_function() */
 
-struct rule {
+struct active_rule {
     bool used;
     bool disabled;
     bool waiting;
     char name[FASM_MAX_NAME + 1];
-    uint32_t gpio_used; /* with those of its programs, as the following */
+    uint32_t gpio_used; /* with those of its functions, as the following */
     uint32_t vars_in;
     uint32_t vars_out;
     uint8_t fails_in_a_row;
     uint32_t runs;
     uint32_t fails;
     int32_t last_fail;
-    struct task task;
-    struct task_state state;
+    struct rule rule;
+    struct rule_state state;
 };
-static struct rule rules[RUNTIME_MAX_RULES];
-static struct rule *running;
+static struct active_rule rules[RUNTIME_MAX_RULES];
+static struct active_rule *running;
 
 /* Shared values. A name stays as long as a rule uses it, even without one that writes it. */
 static fasm_vars var_names;
@@ -63,12 +63,12 @@ static K_MUTEX_DEFINE(lock);
 static K_THREAD_STACK_DEFINE(loop_stack, LOOP_STACK_SIZE);
 static struct k_thread loop_thread;
 
-/* --- Running a program --- */
+/* --- Running a function --- */
 
 /* Returns 0, the N of fail or RUNTIME_TIMEOUT */
 static int32_t run(int index)
 {
-    struct program *p = &programs[index];
+    struct function *p = &functions[index];
     int priority = k_thread_priority_get(k_current_get());
     int32_t ret;
 
@@ -85,7 +85,7 @@ static int32_t run(int index)
 
     crash_enter((size_t)index);
     k_thread_priority_set(k_current_get(), RUN_PRIORITY);
-    calls_begin();
+    builtins_begin();
     ret = isa_call(PORT_EXEC_ADDR(code[index]), &p->ctx);
     k_thread_priority_set(k_current_get(), priority);
     board_watchdog_feed();
@@ -93,9 +93,9 @@ static int32_t run(int index)
     return ret;
 }
 
-bool runtime_run_program(int index)
+bool runtime_run_function(int index)
 {
-    const struct program *p = &programs[index];
+    const struct function *p = &functions[index];
     int32_t ret = run(index);
 
     running->runs++;
@@ -117,7 +117,7 @@ bool runtime_run_program(int index)
 
 /* --- Rules --- */
 
-static struct rule *find(const char *name)
+static struct active_rule *find(const char *name)
 {
     for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
         if (rules[i].used && strcmp(rules[i].name, name) == 0) {
@@ -146,19 +146,19 @@ static void update_vars(void)
     }
 }
 
-static void free_programs(const struct task *task)
+static void free_functions(const struct rule *rule)
 {
-    for (size_t i = 0; i < TASK_MAX_STEPS; i++) {
-        if (task->step[i].action == TASK_CALL) {
-            programs[task->step[i].arg].used = false;
+    for (size_t i = 0; i < RULE_MAX_STEPS; i++) {
+        if (rule->step[i].action == RULE_CALL) {
+            functions[rule->step[i].arg].used = false;
         }
     }
 }
 
-static void end(struct rule *r)
+static void end(struct active_rule *r)
 {
     board_pins_off(r->gpio_used);
-    free_programs(&r->task);
+    free_functions(&r->rule);
     events_forget(r->name);
     r->used = false;
 }
@@ -166,14 +166,14 @@ static void end(struct rule *r)
 /* Whether everything that it reads has a value. If not, its pins must not stay on because of an
  * old one.
  */
-static bool has_values(struct rule *r)
+static bool has_values(struct active_rule *r)
 {
     struct clock_time now;
-    bool missing = (r->vars_in & ~vars_valid) != 0 || (r->task.needs_clock && !clock_get(&now));
+    bool missing = (r->vars_in & ~vars_valid) != 0 || (r->rule.needs_clock && !clock_get(&now));
 
     if (missing && !r->waiting) {
         board_pins_off(r->gpio_used);
-        task_init(&r->task, &r->state, k_uptime_get_32());
+        rule_state_init(&r->rule, &r->state, k_uptime_get_32());
     }
     r->waiting = missing;
     return !missing;
@@ -182,14 +182,14 @@ static bool has_values(struct rule *r)
 static void run_round(void)
 {
     for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
-        struct rule *r = &rules[i];
+        struct active_rule *r = &rules[i];
 
         if (!r->used || r->disabled || !has_values(r)) {
             continue;
         }
         running = r;
-        if (!task_run(&r->task, &r->state, k_uptime_get_32(), r->name)) {
-            free_programs(&r->task); /* finished: its pins stay as they are */
+        if (!rule_run(&r->rule, &r->state, k_uptime_get_32(), r->name)) {
+            free_functions(&r->rule); /* finished: its pins stay as they are */
             r->used = false;
             update_vars();
         }
@@ -220,7 +220,7 @@ static void loop(void *p1, void *p2, void *p3)
         k_mutex_unlock(&lock);
         board_watchdog_feed();
 
-        /* After a long round, a pause of the same length: otherwise, programs with long loops
+        /* After a long round, a pause of the same length: otherwise, functions with long loops
          * would leave no time for the console
          */
         end = k_uptime_get();
@@ -241,7 +241,7 @@ static enum fasm_err assemble(const char *src, size_t len, struct fasm *as)
 
 static void install(size_t index, const struct fasm *as)
 {
-    struct program *p = &programs[index];
+    struct function *p = &functions[index];
 
     for (size_t i = 0; i < as->num_words; i++) {
         code[index][i] = as->code[i];
@@ -255,15 +255,15 @@ static void install(size_t index, const struct fasm *as)
     crash_set_name(index, as->name);
 }
 
-enum runtime_err runtime_check(const char *src, size_t len, struct fasm *as)
+enum runtime_err runtime_check_function(const char *src, size_t len, struct fasm *as)
 {
     return assemble(src, len, as) == FASM_OK ? RUNTIME_OK : RUNTIME_E_ASM;
 }
 
-enum runtime_err runtime_call(const char *src, size_t len, const int32_t args[FN_NUM_STATE], struct fasm *as,
+enum runtime_err runtime_call_function(const char *src, size_t len, const int32_t args[FN_NUM_STATE], struct fasm *as,
     struct runtime_info *result)
 {
-    struct program *p = &programs[ONCE];
+    struct function *p = &functions[ONCE];
     enum runtime_err err = RUNTIME_E_NO_VALUE;
 
     if (assemble(src, len, as) != FASM_OK) {
@@ -286,11 +286,11 @@ enum runtime_err runtime_call(const char *src, size_t len, const int32_t args[FN
 }
 
 /* Assembles one and puts it into a free place. The loop does not see it before a rule uses it. */
-static enum runtime_err add_program(const struct runtime_source *src, struct fasm *as, uint8_t *index)
+static enum runtime_err add_function(const struct runtime_source *src, struct fasm *as, uint8_t *index)
 {
     size_t i = 0;
 
-    while (i < ONCE && programs[i].used) {
+    while (i < ONCE && functions[i].used) {
         i++;
     }
     if (i == ONCE) {
@@ -305,12 +305,12 @@ static enum runtime_err add_program(const struct runtime_source *src, struct fas
     return RUNTIME_OK;
 }
 
-enum runtime_err runtime_start_rule(const char *name, const struct task *task, const struct runtime_source *calls,
+enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, const struct runtime_source *calls,
     size_t num_calls, struct fasm *as, size_t *failed)
 {
-    uint8_t index[TASK_MAX_CALLS];
+    uint8_t index[RULE_MAX_CALLS];
     enum runtime_err err = RUNTIME_OK;
-    struct rule *r;
+    struct active_rule *r;
     size_t n = 0, in_use = 0;
 
     k_mutex_lock(&lock, K_FOREVER);
@@ -326,7 +326,7 @@ enum runtime_err runtime_start_rule(const char *name, const struct task *task, c
     }
 
     for (n = 0; n < num_calls; n++) {
-        err = add_program(&calls[n], as, &index[n]);
+        err = add_function(&calls[n], as, &index[n]);
         if (err != RUNTIME_OK) {
             *failed = n;
             break;
@@ -335,12 +335,12 @@ enum runtime_err runtime_start_rule(const char *name, const struct task *task, c
 
     k_mutex_lock(&lock, K_FOREVER);
     for (size_t i = 0; i < ONCE; i++) {
-        in_use += programs[i].used;
+        in_use += functions[i].used;
     }
-    for (size_t i = 0; r->used && i < TASK_MAX_STEPS; i++) {
-        in_use -= r->task.step[i].action == TASK_CALL;
+    for (size_t i = 0; r->used && i < RULE_MAX_STEPS; i++) {
+        in_use -= r->rule.step[i].action == RULE_CALL;
     }
-    if (err == RUNTIME_OK && in_use > RUNTIME_MAX_PROGRAMS) {
+    if (err == RUNTIME_OK && in_use > RUNTIME_MAX_FUNCTIONS) {
         err = RUNTIME_E_FULL;
     }
     if (err == RUNTIME_OK) {
@@ -349,28 +349,28 @@ enum runtime_err runtime_start_rule(const char *name, const struct task *task, c
         }
         memset(r, 0, sizeof(*r));
         strncpy(r->name, name, sizeof(r->name) - 1);
-        r->task = *task;
-        r->gpio_used = task->gpio_used;
-        r->vars_in = task->vars_in;
+        r->rule = *rule;
+        r->gpio_used = rule->gpio_used;
+        r->vars_in = rule->vars_in;
         for (size_t i = 0; i < num_calls; i++) {
-            const struct program *p = &programs[index[i]];
+            const struct function *p = &functions[index[i]];
 
             r->gpio_used |= p->gpio_used;
             r->vars_in |= p->vars_in;
             r->vars_out |= p->vars_out;
         }
         r->vars_in &= ~r->vars_out;
-        for (size_t i = 0; i < TASK_MAX_STEPS; i++) {
-            if (r->task.step[i].action == TASK_CALL) {
-                r->task.step[i].arg = index[r->task.step[i].arg];
+        for (size_t i = 0; i < RULE_MAX_STEPS; i++) {
+            if (r->rule.step[i].action == RULE_CALL) {
+                r->rule.step[i].arg = index[r->rule.step[i].arg];
             }
         }
-        task_init(&r->task, &r->state, k_uptime_get_32());
+        rule_state_init(&r->rule, &r->state, k_uptime_get_32());
         r->used = true;
     }
     else {
         while (n > 0) {
-            programs[index[--n]].used = false;
+            functions[index[--n]].used = false;
         }
     }
     update_vars();
@@ -378,9 +378,9 @@ enum runtime_err runtime_start_rule(const char *name, const struct task *task, c
     return err;
 }
 
-enum runtime_err runtime_stop(const char *name)
+enum runtime_err runtime_stop_rule(const char *name)
 {
-    struct rule *r;
+    struct active_rule *r;
 
     k_mutex_lock(&lock, K_FOREVER);
     r = find(name);
@@ -396,7 +396,7 @@ enum runtime_err runtime_stop(const char *name)
 
 enum { INPUT_TIME_MS = NUM_INPUTS, INPUT_CLOCK, INPUT_PINS, INPUT_VARS = INPUT_PINS + NUM_PINS };
 
-int runtime_input(const char *name)
+int runtime_find_input(const char *name)
 {
     for (int i = 0; i < NUM_INPUTS; i++) {
         if (strcmp(name, inputs[i].name) == 0) {
@@ -475,9 +475,9 @@ const char *runtime_running(void)
     return running != NULL ? running->name : "call";
 }
 
-bool runtime_get(size_t i, struct runtime_info *info)
+bool runtime_get_rule(size_t i, struct runtime_info *info)
 {
-    const struct rule *r = &rules[i];
+    const struct active_rule *r = &rules[i];
     bool used;
 
     k_mutex_lock(&lock, K_FOREVER);
@@ -485,9 +485,9 @@ bool runtime_get(size_t i, struct runtime_info *info)
     if (used) {
         memset(info, 0, sizeof(*info));
         memcpy(info->name, r->name, sizeof(info->name));
-        info->kind = r->task.kind;
-        info->period_ms = r->task.period_ms;
-        info->once = r->task.once || (r->task.kind == TASK_AFTER && r->task.period_ms > 0);
+        info->kind = r->rule.kind;
+        info->period_ms = r->rule.period_ms;
+        info->once = r->rule.once || (r->rule.kind == RULE_AFTER && r->rule.period_ms > 0);
         info->disabled = r->disabled;
         info->waiting = r->waiting && !r->disabled;
         info->vars_in = r->vars_in;
@@ -495,9 +495,9 @@ bool runtime_get(size_t i, struct runtime_info *info)
         info->runs = r->runs;
         info->fails = r->fails;
         info->last_fail = r->last_fail;
-        for (size_t k = 0; k < TASK_MAX_STEPS; k++) {
-            if (r->task.step[k].action == TASK_CALL) {
-                memcpy(info->s, programs[r->task.step[k].arg].ctx.s, sizeof(info->s));
+        for (size_t k = 0; k < RULE_MAX_STEPS; k++) {
+            if (r->rule.step[k].action == RULE_CALL) {
+                memcpy(info->s, functions[r->rule.step[k].arg].ctx.s, sizeof(info->s));
                 break;
             }
         }
@@ -506,10 +506,10 @@ bool runtime_get(size_t i, struct runtime_info *info)
     return used;
 }
 
-bool runtime_find(const char *name, struct runtime_info *info)
+bool runtime_find_rule(const char *name, struct runtime_info *info)
 {
     for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
-        if (runtime_get(i, info) && strcmp(info->name, name) == 0) {
+        if (runtime_get_rule(i, info) && strcmp(info->name, name) == 0) {
             return true;
         }
     }
@@ -550,13 +550,13 @@ int runtime_init(void)
 
 #ifdef CONFIG_APP_SELFTEST
 
-size_t runtime_programs_used(void)
+size_t runtime_functions_used(void)
 {
     size_t n = 0;
 
     k_mutex_lock(&lock, K_FOREVER);
-    for (size_t i = 0; i < ARRAY_SIZE(programs); i++) {
-        n += programs[i].used;
+    for (size_t i = 0; i < ARRAY_SIZE(functions); i++) {
+        n += functions[i].used;
     }
     k_mutex_unlock(&lock);
     return n;
@@ -565,8 +565,8 @@ size_t runtime_programs_used(void)
 void runtime_inject(const char *name, const uint32_t *words, size_t num_words)
 {
     static struct fasm as;
-    static struct task task = {
-        .kind = TASK_EVERY, .period_ms = 10, .num_branches = 1, .branch[0].num_steps = 1, .step[0].action = TASK_CALL,
+    static struct rule rule = {
+        .kind = RULE_EVERY, .period_ms = 10, .num_branches = 1, .branch[0].num_steps = 1, .step[0].action = RULE_CALL,
     };
 
     memset(&as, 0, sizeof(as));
@@ -577,8 +577,8 @@ void runtime_inject(const char *name, const uint32_t *words, size_t num_words)
     install(0, &as);
     memset(&rules[0], 0, sizeof(rules[0]));
     strncpy(rules[0].name, name, sizeof(rules[0].name) - 1);
-    rules[0].task = task;
-    task_init(&rules[0].task, &rules[0].state, k_uptime_get_32());
+    rules[0].rule = rule;
+    rule_state_init(&rules[0].rule, &rules[0].state, k_uptime_get_32());
     rules[0].used = true;
     k_mutex_unlock(&lock);
 }

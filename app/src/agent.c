@@ -20,7 +20,7 @@
 
 #define RESPONSE_SIZE 40960 /* FLM lists all its models: 32 KB */
 #define TEXT_SIZE     16384
-#define MAX_TOKENS    2048 /* per answer; the longest program needs about 1500 */
+#define MAX_TOKENS    2048 /* per answer; the longest function needs about 1500 */
 #define MAX_ROUNDS    20 /* LLM requests per message of the user */
 #define MAX_BAD       2 /* answers without effect in a row: empty, cut off, ... */
 #define MAX_REPEATED  2 /* times a failed command is run again unchanged */
@@ -340,7 +340,7 @@ static int handle_response(struct turn *turn, size_t len, bool last)
         && strcmp(reason, "tool_calls") != 0) {
         return reject_answer(turn, "The answer was cut off because it was too long, nothing in it was run",
             "Your answer was cut off at the length limit and nothing of it was executed. Think "
-            "less and answer shorter, with short comments in programs.");
+            "less and answer shorter, with short comments in functions.");
     }
     mj_string(mj_get(message, "content"), text, sizeof(text));
     content = without_thinking(text);
@@ -369,9 +369,9 @@ static int handle_response(struct turn *turn, size_t len, bool last)
         if (ret == 0 && !last && !turn->reminded && (turn->manual || turn->failed_last)) {
             turn->reminded = true;
             return turn->manual
-                ? reject_answer(turn, "The LLM read the manual, but loaded no program",
-                    "No program was loaded: you only read the manual. Call the tool shell now with load "
-                    "<<EOF and the complete program, or tell the user that it is not done.")
+                ? reject_answer(turn, "The LLM read the manual, but loaded no function",
+                    "No function was loaded: you only read the manual. Call the tool shell now with "
+                    "function load <<EOF and the complete function, or tell the user that it is not done.")
                 : reject_answer(turn, "The last command failed and the LLM did not try again",
                     "Your last command failed, so it is not done. Call the tool shell now with the "
                     "corrected command, or tell the user what is not done and why.");

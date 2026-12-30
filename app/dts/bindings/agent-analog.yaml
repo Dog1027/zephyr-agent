@@ -1,6 +1,6 @@
 description: |
   Analog inputs. Each child node is one; the node name is the name of the value in
-  conditions, in programs (ctx.<name>) and in the chat. The value is in millivolts.
+  conditions, in functions (ctx.<name>) and in the chat. The value is in millivolts.
 
 compatible: "agent-analog"
 

@@ -37,8 +37,14 @@ struct command_input {
 };
 extern struct command_input command_input;
 
-/* All rules, active or saved: status.c */
+/* Of its subcommands: shell.c */
+void command_print_usage(const struct shell *sh, const char *cmd);
+
+/* All rules, active or saved: rule.c */
 void command_print_rules(const struct shell *sh);
+
+/* The loaded ones: function.c */
+void command_print_functions(const struct shell *sh);
 
 /* All allowed commands: shell.c */
 void command_print_list(const struct shell *sh);
@@ -53,25 +59,25 @@ const struct fasm_pin *command_find_output(const struct shell *sh, const char *n
 /* Asks the user if one of the pins in mask requires it. False if refused: pin.c */
 bool command_confirm_pins(const struct shell *sh, uint32_t mask);
 
-/* Whether a new rule or program can have this name. Prints an error and returns it otherwise: rule.c */
+/* Whether a new rule or function can have this name. Prints an error and returns it otherwise: rule.c */
 int command_check_name(const struct shell *sh, const char *name);
 
 /* The rule behind pin PIN blink: rule.c */
 int command_blink(const struct shell *sh, const struct fasm_pin *pin, uint32_t ms);
 void command_end_blink(const struct fasm_pin *pin);
 
-/* Working memory of the assembler for all commands: program.c */
+/* Working memory of the assembler for all commands: function.c */
 extern struct fasm command_fasm;
 
-/* Prints an error and returns a negative number: program.c */
+/* Prints an error and returns a negative number: function.c */
 int command_print_error(const struct shell *sh, enum runtime_err err, const char *source, size_t len);
 
-/* Functions of calls.h that the shell may use. These print an error and return it like a command:
- * program.c
+/* Functions of builtins.h that the shell may use. These print an error and return it like a command:
+ * function.c
  */
 #define COMMAND_MAX_ARGS 7
-int command_find_call(const struct shell *sh, const char *name, size_t num_args, const struct fasm_call **call);
+int command_find_builtin(const struct shell *sh, const char *name, size_t num_args, const struct fasm_builtin **builtin);
 int command_parse_numbers(const struct shell *sh, size_t argc, char **argv, int32_t *out);
-int command_call_function(const struct shell *sh, const struct fasm_call *call, const int32_t *args, int32_t *result);
+int command_call_builtin(const struct shell *sh, const struct fasm_builtin *builtin, const int32_t *args, int32_t *result);
 
 #endif

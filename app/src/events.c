@@ -9,19 +9,19 @@
 
 #include "clock.h"
 #include "fasm.h"
-#include "task.h"
+#include "rule.h"
 
 #define MAX_EVENTS  8
 #define SHOW_PERIOD 10000 /* ms */
 
-/* One entry per program, kind and text, so a program that reports all the time fills neither the
+/* One entry per rule, kind and text, so a rule that reports all the time fills neither the
  * screen nor the memory
  */
 struct event {
-    char program[FASM_MAX_NAME + 1]; /* empty: unused */
+    char rule[FASM_MAX_NAME + 1]; /* empty: unused */
     enum event_kind kind;
     int32_t value; /* the last one */
-    char text[TASK_MAX_TEXT]; /* of EVENT_TEXT */
+    char text[RULE_MAX_TEXT]; /* of EVENT_TEXT */
     int64_t time;
     int64_t shown_at; /* 0: never */
     uint32_t to_show; /* how often since it was shown */
@@ -32,7 +32,7 @@ static struct event events[MAX_EVENTS];
 static struct k_spinlock lock;
 
 /* An existing entry, or the oldest one, preferably without news */
-static struct event *entry_for(enum event_kind kind, const char *program, const char *text)
+static struct event *entry_for(enum event_kind kind, const char *rule, const char *text)
 {
     struct event *best = &events[0];
 
@@ -40,7 +40,7 @@ static struct event *entry_for(enum event_kind kind, const char *program, const 
         struct event *e = &events[i];
         bool news = e->to_show + e->to_tell > 0, best_news = best->to_show + best->to_tell > 0;
 
-        if (e->kind == kind && strcmp(e->program, program) == 0 && strcmp(e->text, text) == 0) {
+        if (e->kind == kind && strcmp(e->rule, rule) == 0 && strcmp(e->text, text) == 0) {
             return e;
         }
         if (news != best_news ? !news : e->time < best->time) {
@@ -48,15 +48,15 @@ static struct event *entry_for(enum event_kind kind, const char *program, const 
         }
     }
     *best = (struct event){ .kind = kind };
-    snprintf(best->program, sizeof(best->program), "%s", program);
+    snprintf(best->rule, sizeof(best->rule), "%s", rule);
     snprintf(best->text, sizeof(best->text), "%s", text);
     return best;
 }
 
-static void add(enum event_kind kind, const char *program, int32_t value, const char *text)
+static void add(enum event_kind kind, const char *rule, int32_t value, const char *text)
 {
     k_spinlock_key_t key = k_spin_lock(&lock);
-    struct event *e = entry_for(kind, program, text);
+    struct event *e = entry_for(kind, rule, text);
 
     e->value = value;
     e->time = k_uptime_get();
@@ -65,22 +65,22 @@ static void add(enum event_kind kind, const char *program, int32_t value, const 
     k_spin_unlock(&lock, key);
 }
 
-void events_add(enum event_kind kind, const char *program, int32_t value)
+void events_add(enum event_kind kind, const char *rule, int32_t value)
 {
-    add(kind, program, value, "");
+    add(kind, rule, value, "");
 }
 
-void events_add_text(const char *program, const char *text)
+void events_add_text(const char *rule, const char *text)
 {
-    add(EVENT_TEXT, program, 0, text);
+    add(EVENT_TEXT, rule, 0, text);
 }
 
-void events_forget(const char *program)
+void events_forget(const char *rule)
 {
     k_spinlock_key_t key = k_spin_lock(&lock);
 
     for (size_t i = 0; i < ARRAY_SIZE(events); i++) {
-        if (strcmp(events[i].program, program) == 0) {
+        if (strcmp(events[i].rule, rule) == 0) {
             events[i].to_show = 0;
             events[i].shown_at = 0;
         }
@@ -131,10 +131,10 @@ void events_print(void)
         if (!take(i, true, &e)) {
             continue;
         }
-        clock_print_short(time, sizeof(time));
+        clock_format_short(time, sizeof(time));
         printk("[notify] %s", time);
         if (e.kind == EVENT_STOPPED) {
-            printk("%s kept failing and was stopped (", e.program);
+            printk("%s kept failing and was stopped (", e.rule);
             if (e.value == RUNTIME_TIMEOUT) {
                 printk("it ran too long)");
             }
@@ -143,10 +143,10 @@ void events_print(void)
             }
         }
         else if (e.kind == EVENT_TEXT) {
-            printk("%s: %s", e.program, e.text);
+            printk("%s: %s", e.rule, e.text);
         }
         else {
-            printk("%s: %d", e.program, (int)e.value);
+            printk("%s: %d", e.rule, (int)e.value);
         }
         if (e.to_show > 1) {
             printk(" (%u times)", (unsigned int)e.to_show);
@@ -164,7 +164,7 @@ void events_describe(struct mj_out *out)
         if (!take(i, false, &e)) {
             continue;
         }
-        snprintf(line, sizeof(line), "\nnew: %s ", e.program);
+        snprintf(line, sizeof(line), "\nnew: %s ", e.rule);
         mj_text(out, line);
         if (e.kind == EVENT_TEXT) {
             mj_text(out, "notified the user: ");

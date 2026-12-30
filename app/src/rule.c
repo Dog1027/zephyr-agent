@@ -1,4 +1,4 @@
-#include "task.h"
+#include "rule.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -14,14 +14,14 @@
 #include "names.h"
 #include "runtime.h"
 
-enum { TASK_START = -2, TASK_NONE = -1 };
+enum { RULE_START = -2, RULE_NONE = -1 };
 enum { OP_GT, OP_GE, OP_LT, OP_LE, OP_EQ, OP_NE };
 
 /* --- Parser --- */
 
 struct parser {
-    struct task *task;
-    struct task_calls *calls;
+    struct rule *rule;
+    struct rule_calls *calls;
     const char *p;
     char word[40]; /* the current one, empty at the end */
     const char *start, *end; /* where it is */
@@ -154,14 +154,14 @@ static bool ends_term(const struct parser *ps)
 
 static bool term(struct parser *ps, bool or_before)
 {
-    struct task *task = ps->task;
-    struct task_term *t = &task->term[ps->num_terms];
+    struct rule *rule = ps->rule;
+    struct rule_term *t = &rule->term[ps->num_terms];
     char name[sizeof(ps->word)];
-    int input = runtime_input(ps->word);
+    int input = runtime_find_input(ps->word);
     char *end;
 
-    if (ps->num_terms == TASK_MAX_TERMS) {
-        return fail(ps, "more than %d comparisons", TASK_MAX_TERMS);
+    if (ps->num_terms == RULE_MAX_TERMS) {
+        return fail(ps, "more than %d comparisons", RULE_MAX_TERMS);
     }
     if (input < 0) {
         char names[160];
@@ -169,9 +169,9 @@ static bool term(struct parser *ps, bool or_before)
         runtime_input_names(names, sizeof(names));
         return fail(ps, "there is no input '%s', only%s. Others are provided with the command input", ps->word, names);
     }
-    *t = (struct task_term){ .input = (uint8_t)input, .or_before = or_before };
-    task->vars_in |= runtime_input_vars(input);
-    task->needs_clock |= strcmp(ps->word, "clock") == 0;
+    *t = (struct rule_term){ .input = (uint8_t)input, .or_before = or_before };
+    rule->vars_in |= runtime_input_vars(input);
+    rule->needs_clock |= strcmp(ps->word, "clock") == 0;
     strcpy(name, ps->word);
     next(ps);
     ps->num_terms++;
@@ -207,10 +207,10 @@ static bool term(struct parser *ps, bool or_before)
 
 static bool condition(struct parser *ps, size_t branch)
 {
-    struct task *task = ps->task;
+    struct rule *rule = ps->rule;
     bool or_before = false;
 
-    task->branch[branch].first_term = ps->num_terms;
+    rule->branch[branch].first_term = ps->num_terms;
     while (true) {
         if (!term(ps, or_before)) {
             return false;
@@ -226,8 +226,8 @@ static bool condition(struct parser *ps, size_t branch)
         }
         next(ps);
     }
-    task->branch[branch].num_terms = ps->num_terms - task->branch[branch].first_term;
-    return !accept(ps, "for") || duration(ps, "for", &task->branch[branch].for_ms);
+    rule->branch[branch].num_terms = ps->num_terms - rule->branch[branch].first_term;
+    return !accept(ps, "for") || duration(ps, "for", &rule->branch[branch].for_ms);
 }
 
 /* What separates actions, or comes after them */
@@ -237,7 +237,7 @@ static bool is_end(const struct parser *ps)
 }
 
 /* The text as it was written, without quotes around it */
-static bool notification(struct parser *ps, struct task_step *step)
+static bool notification(struct parser *ps, struct rule_step *step)
 {
     const char *start = ps->start, *end = start;
     size_t len;
@@ -250,16 +250,16 @@ static bool notification(struct parser *ps, struct task_step *step)
     if (len == 0) {
         return fail(ps, "notify needs a text here, for example notify it is hot");
     }
-    if (ps->text_used + len + 1 > sizeof(ps->task->text)) {
-        return fail(ps, "the texts of notify are longer than %d bytes", TASK_MAX_TEXT - 1);
+    if (ps->text_used + len + 1 > sizeof(ps->rule->text)) {
+        return fail(ps, "the texts of notify are longer than %d bytes", RULE_MAX_TEXT - 1);
     }
     step->arg = ps->text_used;
-    memcpy(ps->task->text + ps->text_used, start, len); /* the rest is 0 */
+    memcpy(ps->rule->text + ps->text_used, start, len); /* the rest is 0 */
     ps->text_used += len + 1;
     return true;
 }
 
-static bool pin_action(struct parser *ps, struct task_step *step)
+static bool pin_action(struct parser *ps, struct rule_step *step)
 {
     const struct fasm_pin *pin = names_find_pin(ps->word);
 
@@ -267,7 +267,7 @@ static bool pin_action(struct parser *ps, struct task_step *step)
         return fail(ps, pin == NULL ? "there is no pin '%s'" : "%s is an input and cannot be switched", ps->word);
     }
     step->gpio = pin->gpio;
-    ps->task->gpio_used |= BIT(pin->gpio);
+    ps->rule->gpio_used |= BIT(pin->gpio);
     next(ps);
     step->on = is(ps, "on");
     if (is(ps, "on") || is(ps, "off")) {
@@ -275,13 +275,13 @@ static bool pin_action(struct parser *ps, struct task_step *step)
         return true;
     }
     if (accept(ps, "toggle")) {
-        step->action = TASK_TOGGLE;
+        step->action = RULE_TOGGLE;
         return true;
     }
     if (!accept(ps, "blink")) {
         return fail(ps, "'%s' must be on, off, toggle or blink MS", ps->word);
     }
-    step->action = TASK_BLINK;
+    step->action = RULE_BLINK;
     step->arg = strtoul(ps->word, NULL, 10);
     if (step->arg < 20 || step->arg > 60 * 60 * 1000) {
         return fail(ps, "'%s' must be the milliseconds for blink, at least 20", ps->word);
@@ -290,16 +290,16 @@ static bool pin_action(struct parser *ps, struct task_step *step)
     return true;
 }
 
-/* A program, or a function of the firmware with numbers. Whether it exists is checked later. */
-static bool call_action(struct parser *ps, struct task_step *step)
+/* A loaded function, or a built-in one with numbers. Whether it exists is checked later. */
+static bool call_action(struct parser *ps, struct rule_step *step)
 {
-    struct task_call *call = &ps->calls->call[ps->calls->num];
+    struct rule_call *call = &ps->calls->call[ps->calls->num];
 
-    if (ps->calls->num == TASK_MAX_CALLS) {
-        return fail(ps, "more than %d call", TASK_MAX_CALLS);
+    if (ps->calls->num == RULE_MAX_CALLS) {
+        return fail(ps, "more than %d call", RULE_MAX_CALLS);
     }
     if (is_end(ps) || strlen(ps->word) >= sizeof(call->name)) {
-        return fail(ps, "call needs the name of a program here, not '%s'", ps->word);
+        return fail(ps, "call needs the name of a function here, not '%s'", ps->word);
     }
     strcpy(call->name, ps->word);
     next(ps);
@@ -319,59 +319,59 @@ static bool call_action(struct parser *ps, struct task_step *step)
         call->num_args++;
         next(ps);
     }
-    step->action = TASK_CALL;
+    step->action = RULE_CALL;
     step->arg = ps->calls->num++;
     return true;
 }
 
 static bool actions(struct parser *ps, size_t branch)
 {
-    struct task *task = ps->task;
+    struct rule *rule = ps->rule;
 
-    task->branch[branch].first_step = ps->num_steps;
+    rule->branch[branch].first_step = ps->num_steps;
     do {
-        struct task_step *step = &task->step[ps->num_steps];
+        struct rule_step *step = &rule->step[ps->num_steps];
 
-        if (is_end(ps) && ps->num_steps > task->branch[branch].first_step) {
+        if (is_end(ps) && ps->num_steps > rule->branch[branch].first_step) {
             break; /* ; at the end */
         }
-        if (ps->num_steps == TASK_MAX_STEPS) {
-            return fail(ps, "more than %d actions", TASK_MAX_STEPS);
+        if (ps->num_steps == RULE_MAX_STEPS) {
+            return fail(ps, "more than %d actions", RULE_MAX_STEPS);
         }
-        *step = (struct task_step){ .action = TASK_PIN };
+        *step = (struct rule_step){ .action = RULE_PIN };
         if (accept(ps, "pin")) {
             if (!pin_action(ps, step)) {
                 return false;
             }
         }
         else if (accept(ps, "sleep")) {
-            step->action = TASK_SLEEP;
+            step->action = RULE_SLEEP;
             if (!duration(ps, "sleep", &step->arg)) {
                 return false;
             }
         }
         else if (accept(ps, "notify")) {
-            step->action = TASK_NOTIFY;
+            step->action = RULE_NOTIFY;
             if (!notification(ps, step)) {
                 return false;
             }
         }
-        else if (accept(ps, "call")) {
+        else if ((void)accept(ps, "function"), accept(ps, "call")) { /* function call, as in the shell */
             if (!call_action(ps, step)) {
                 return false;
             }
         }
         else if (is(ps, "when")) {
-            return fail(ps, "a rule with when is checked all the time, so do not use '%s' after do: rule NAME when CONDITION "
+            return fail(ps, "a rule with when is checked all the time, so do not use '%s' after do: rule create NAME when CONDITION "
                             "[for SECONDS] do ACTIONS [else ACTIONS]", ps->word);
         }
         else {
             return fail(ps, "'%s' is not possible here. The actions are pin PIN on|off|toggle, pin PIN blink MS, sleep "
-                            "SECONDS, notify TEXT and call PROGRAM, separated by ;", ps->word);
+                            "SECONDS, notify TEXT and call FUNCTION, separated by ;", ps->word);
         }
         ps->num_steps++;
     } while (accept(ps, ";") || accept(ps, "&&"));
-    task->branch[branch].num_steps = ps->num_steps - task->branch[branch].first_step;
+    rule->branch[branch].num_steps = ps->num_steps - rule->branch[branch].first_step;
     return true;
 }
 
@@ -382,19 +382,19 @@ static bool expect_do(struct parser *ps)
 
 static bool parse_when(struct parser *ps)
 {
-    struct task *task = ps->task;
+    struct rule *rule = ps->rule;
     size_t n = 0;
 
     while (true) {
-        if (n == TASK_MAX_BRANCHES) {
-            return fail(ps, "more than %d cases", TASK_MAX_BRANCHES);
+        if (n == RULE_MAX_BRANCHES) {
+            return fail(ps, "more than %d cases", RULE_MAX_BRANCHES);
         }
         if (!condition(ps, n) || !expect_do(ps) || !actions(ps, n)) {
             return false;
         }
         n++;
         if (n == 1 && accept(ps, "until")) {
-            task->kind = TASK_UNTIL;
+            rule->kind = RULE_UNTIL;
             if (!condition(ps, 1) || !expect_do(ps) || !actions(ps, 1)) {
                 return false;
             }
@@ -406,8 +406,8 @@ static bool parse_when(struct parser *ps)
         }
         if (!accept(ps, "when") && !accept(ps, "if")) {
             accept(ps, "do");
-            if (n == TASK_MAX_BRANCHES) {
-                return fail(ps, "more than %d cases", TASK_MAX_BRANCHES);
+            if (n == RULE_MAX_BRANCHES) {
+                return fail(ps, "more than %d cases", RULE_MAX_BRANCHES);
             }
             if (!actions(ps, n)) {
                 return false;
@@ -416,23 +416,23 @@ static bool parse_when(struct parser *ps)
             break;
         }
     }
-    task->num_branches = (uint8_t)n;
+    rule->num_branches = (uint8_t)n;
     return true;
 }
 
 static bool parse_timed(struct parser *ps)
 {
-    struct task *task = ps->task;
+    struct rule *rule = ps->rule;
     uint32_t total = 0;
 
-    if (!duration(ps, "it", &task->period_ms) || !expect_do(ps) || !actions(ps, 0)) {
+    if (!duration(ps, "it", &rule->period_ms) || !expect_do(ps) || !actions(ps, 0)) {
         return false;
     }
-    task->num_branches = 1;
+    rule->num_branches = 1;
     for (size_t i = 0; i < ps->num_steps; i++) {
-        total += task->step[i].action == TASK_SLEEP ? task->step[i].arg : 0;
+        total += rule->step[i].action == RULE_SLEEP ? rule->step[i].arg : 0;
     }
-    if (task->kind == TASK_EVERY && (task->period_ms < 10 || total > task->period_ms)) {
+    if (rule->kind == RULE_EVERY && (rule->period_ms < 10 || total > rule->period_ms)) {
         return fail(ps, "the time for every must be at least as long as all sleep together, and at least 10ms. For something "
                         "that happens only once, use after instead of every");
     }
@@ -452,26 +452,26 @@ static int weekday(const char *word)
 /* Times, and then days: 07:00,19:30 mon,wed or mon-fri or daily */
 static bool parse_at(struct parser *ps)
 {
-    struct task *task = ps->task;
+    struct rule *rule = ps->rule;
 
     while (clock_parse(ps->word) >= 0) {
-        if (task->num_times == TASK_MAX_TIMES) {
-            return fail(ps, "more than %d times", TASK_MAX_TIMES);
+        if (rule->num_times == RULE_MAX_TIMES) {
+            return fail(ps, "more than %d times", RULE_MAX_TIMES);
         }
-        task->minute[task->num_times++] = (uint16_t)clock_parse(ps->word);
+        rule->minute[rule->num_times++] = (uint16_t)clock_parse(ps->word);
         next(ps);
     }
-    if (task->num_times == 0) {
+    if (rule->num_times == 0) {
         return fail(ps, "'%s' must be a time of the day such as 07:00", ps->word);
     }
     if (accept(ps, "once")) {
-        if (task->num_times > 1) {
+        if (rule->num_times > 1) {
             return fail(ps, "once needs a single time");
         }
-        task->once = true;
+        rule->once = true;
     }
     if (accept(ps, "daily") || is(ps, "do")) {
-        task->days = 0x7F;
+        rule->days = 0x7F;
     }
     while (weekday(ps->word) >= 0) {
         const char *dash = strchr(ps->word, '-');
@@ -480,53 +480,53 @@ static bool parse_at(struct parser *ps)
         if (last < 0) {
             break;
         }
-        task->days |= BIT(day);
+        rule->days |= BIT(day);
         while (day != last) {
             day = (day + 1) % 7;
-            task->days |= BIT(day);
+            rule->days |= BIT(day);
         }
         next(ps);
     }
     if (!expect_do(ps) || !actions(ps, 0)) {
         return false;
     }
-    if (task->days == 0) {
+    if (rule->days == 0) {
         return fail(ps, "the days must be for example mon,wed or mon-fri");
     }
-    task->num_branches = 1;
-    task->needs_clock = true;
+    rule->num_branches = 1;
+    rule->needs_clock = true;
     return true;
 }
 
-bool task_parse(struct task *task, struct task_calls *calls, const char *text, char *error, size_t cap)
+bool rule_parse(struct rule *rule, struct rule_calls *calls, const char *text, char *error, size_t cap)
 {
-    struct parser ps = { .task = task, .calls = calls, .p = text, .error = error, .cap = cap };
+    struct parser ps = { .rule = rule, .calls = calls, .p = text, .error = error, .cap = cap };
     bool ok;
 
-    memset(task, 0, sizeof(*task));
+    memset(rule, 0, sizeof(*rule));
     memset(calls, 0, sizeof(*calls));
     next(&ps);
     if (accept(&ps, "when") || accept(&ps, "if")) {
-        task->kind = TASK_WHEN;
+        rule->kind = RULE_WHEN;
         ok = parse_when(&ps);
     }
     else if (accept(&ps, "every")) {
-        task->kind = TASK_EVERY;
+        rule->kind = RULE_EVERY;
         ok = parse_timed(&ps);
     }
     else if (accept(&ps, "at")) {
-        task->kind = TASK_AT;
+        rule->kind = RULE_AT;
         ok = parse_at(&ps);
     }
     else if (accept(&ps, "after")) {
-        task->kind = TASK_AFTER;
+        rule->kind = RULE_AFTER;
         ok = parse_timed(&ps);
     }
     else {
         return fail(&ps, "NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not '%s'", ps.word);
     }
-    if (ok && task->kind != TASK_WHEN && task->kind != TASK_UNTIL && (is(&ps, "else") || is(&ps, "when"))) {
-        return fail(&ps, "'%s' is only possible in a rule with when: rule NAME when CONDITION do ACTIONS else ACTIONS", ps.word);
+    if (ok && rule->kind != RULE_WHEN && rule->kind != RULE_UNTIL && (is(&ps, "else") || is(&ps, "when"))) {
+        return fail(&ps, "'%s' is only possible in a rule with when: rule create NAME when CONDITION do ACTIONS else ACTIONS", ps.word);
     }
     return ok && (ps.word[0] == '\0' || fail(&ps, "'%s' is not expected there. Actions are separated by ;", ps.word));
 }
@@ -550,12 +550,12 @@ static bool compare(uint8_t op, int32_t a, int32_t b)
     }
 }
 
-static bool is_true(const struct task *task, size_t branch)
+static bool is_true(const struct rule *rule, size_t branch)
 {
     bool result = false, all = true;
 
-    for (size_t i = 0; i < task->branch[branch].num_terms; i++) {
-        const struct task_term *t = &task->term[task->branch[branch].first_term + i];
+    for (size_t i = 0; i < rule->branch[branch].num_terms; i++) {
+        const struct rule_term *t = &rule->term[rule->branch[branch].first_term + i];
 
         if (t->or_before) {
             result |= all;
@@ -567,9 +567,9 @@ static bool is_true(const struct task *task, size_t branch)
 }
 
 /* True for as long as it must be */
-static bool is_due(const struct task *task, struct task_state *state, size_t branch, uint32_t now)
+static bool is_due(const struct rule *rule, struct rule_state *state, size_t branch, uint32_t now)
 {
-    if (!is_true(task, branch)) {
+    if (!is_true(rule, branch)) {
         state->held &= ~BIT(branch);
         return false;
     }
@@ -577,25 +577,25 @@ static bool is_due(const struct task *task, struct task_state *state, size_t bra
         state->held |= BIT(branch);
         state->since[branch] = now;
     }
-    return now - state->since[branch] >= task->branch[branch].for_ms;
+    return now - state->since[branch] >= rule->branch[branch].for_ms;
 }
 
-static void begin(const struct task *task, struct task_state *state, size_t branch)
+static void begin(const struct rule *rule, struct rule_state *state, size_t branch)
 {
-    state->step = task->branch[branch].first_step;
-    state->end = state->step + task->branch[branch].num_steps;
+    state->step = rule->branch[branch].first_step;
+    state->end = state->step + rule->branch[branch].num_steps;
     state->sleeping = false;
     state->blinking = false;
 }
 
-/* The branch that counts now, TASK_NONE without else */
-static int find_branch(const struct task *task, struct task_state *state, uint32_t now)
+/* The branch that counts now, RULE_NONE without else */
+static int find_branch(const struct rule *rule, struct rule_state *state, uint32_t now)
 {
-    int found = TASK_NONE;
+    int found = RULE_NONE;
 
-    for (size_t i = 0; i < task->num_branches; i++) {
+    for (size_t i = 0; i < rule->num_branches; i++) {
         /* All of them, for the times */
-        if ((task->branch[i].num_terms == 0 || is_due(task, state, i, now)) && found == TASK_NONE) {
+        if ((rule->branch[i].num_terms == 0 || is_due(rule, state, i, now)) && found == RULE_NONE) {
             found = (int)i;
         }
     }
@@ -603,7 +603,7 @@ static int find_branch(const struct task *task, struct task_state *state, uint32
 }
 
 /* Once in each of the minutes. Not in the one in which the rule was made: then it is over. */
-static bool is_time(const struct task *task, struct task_state *state)
+static bool is_time(const struct rule *rule, struct rule_state *state)
 {
     struct clock_time now;
 
@@ -615,120 +615,120 @@ static bool is_time(const struct task *task, struct task_state *state)
         return false;
     }
     state->last_minute = now.minutes;
-    for (size_t i = 0; i < task->num_times; i++) {
-        if (task->minute[i] == now.minute && (task->days & BIT(now.weekday)) != 0) {
+    for (size_t i = 0; i < rule->num_times; i++) {
+        if (rule->minute[i] == now.minute && (rule->days & BIT(now.weekday)) != 0) {
             return true;
         }
     }
     return false;
 }
 
-static void check(const struct task *task, struct task_state *state, uint32_t now)
+static void check(const struct rule *rule, struct rule_state *state, uint32_t now)
 {
     int branch;
 
-    switch (task->kind) {
-    case TASK_WHEN:
-        branch = find_branch(task, state, now);
+    switch (rule->kind) {
+    case RULE_WHEN:
+        branch = find_branch(rule, state, now);
         if (branch != state->active) {
             /* Without else, the actions go on when the condition is no longer true */
-            if (branch != TASK_NONE) {
-                begin(task, state, (size_t)branch);
+            if (branch != RULE_NONE) {
+                begin(rule, state, (size_t)branch);
             }
             state->active = (int8_t)branch;
         }
         break;
-    case TASK_UNTIL:
+    case RULE_UNTIL:
         branch = state->active == 0 ? 1 : 0;
-        if (is_due(task, state, (size_t)branch, now)) {
-            begin(task, state, (size_t)branch);
+        if (is_due(rule, state, (size_t)branch, now)) {
+            begin(rule, state, (size_t)branch);
             state->active = (int8_t)branch;
             state->held = 0;
         }
         break;
-    case TASK_EVERY:
+    case RULE_EVERY:
         if (reached(now, state->next)) {
-            begin(task, state, 0);
-            state->next += task->period_ms;
+            begin(rule, state, 0);
+            state->next += rule->period_ms;
             if (reached(now, state->next)) { /* late by a whole period: skip, do not catch up */
-                state->next = now + task->period_ms;
+                state->next = now + rule->period_ms;
             }
         }
         break;
-    case TASK_AT:
-        if (!state->over && is_time(task, state)) {
-            begin(task, state, 0);
-            state->over = task->once;
+    case RULE_AT:
+        if (!state->over && is_time(rule, state)) {
+            begin(rule, state, 0);
+            state->over = rule->once;
         }
         break;
-    case TASK_AFTER:
+    case RULE_AFTER:
         if (state->active != 0 && reached(now, state->next)) {
-            begin(task, state, 0);
+            begin(rule, state, 0);
             state->active = 0;
         }
         break;
     }
 }
 
-static void run_step(const struct task *task, struct task_state *state, const struct task_step *step, uint32_t now,
+static void run_step(const struct rule *rule, struct rule_state *state, const struct rule_step *step, uint32_t now,
     const char *name)
 {
     switch (step->action) {
-    case TASK_PIN:
+    case RULE_PIN:
         state->blinking = state->blinking && state->blink_gpio != step->gpio;
         board_pin_set(step->gpio, step->on);
         break;
-    case TASK_TOGGLE:
+    case RULE_TOGGLE:
         state->blinking = state->blinking && state->blink_gpio != step->gpio;
         board_pin_set(step->gpio, !board_pin_is_on(step->gpio));
         break;
-    case TASK_BLINK:
+    case RULE_BLINK:
         state->blinking = true;
         state->blink_on = false;
         state->blink_gpio = step->gpio;
         state->blink_ms = step->arg;
         state->blink_next = now;
         break;
-    case TASK_SLEEP:
+    case RULE_SLEEP:
         state->sleeping = true;
         state->wake = now + step->arg;
         break;
-    case TASK_NOTIFY:
-        events_add_text(name, task->text + step->arg);
+    case RULE_NOTIFY:
+        events_add_text(name, rule->text + step->arg);
         break;
-    case TASK_CALL:
-        if (!runtime_run_program((int)step->arg)) {
+    case RULE_CALL:
+        if (!runtime_run_function((int)step->arg)) {
             state->step = state->end; /* the rest needs it */
         }
         break;
     }
 }
 
-void task_init(const struct task *task, struct task_state *state, uint32_t now)
+void rule_state_init(const struct rule *rule, struct rule_state *state, uint32_t now)
 {
     memset(state, 0, sizeof(*state));
-    state->active = TASK_START;
-    state->next = now + (task->kind == TASK_AFTER ? task->period_ms : 0);
+    state->active = RULE_START;
+    state->next = now + (rule->kind == RULE_AFTER ? rule->period_ms : 0);
 }
 
-static bool is_busy(const struct task_state *state)
+static bool is_busy(const struct rule_state *state)
 {
     return state->step < state->end || state->blinking;
 }
 
-bool task_run(const struct task *task, struct task_state *state, uint32_t now, const char *name)
+bool rule_run(const struct rule *rule, struct rule_state *state, uint32_t now, const char *name)
 {
-    check(task, state, now);
+    check(rule, state, now);
     if (state->sleeping && reached(now, state->wake)) {
         state->sleeping = false;
     }
     while (!state->sleeping && state->step < state->end) {
-        run_step(task, state, &task->step[state->step++], now, name);
+        run_step(rule, state, &rule->step[state->step++], now, name);
     }
     if (state->blinking && reached(now, state->blink_next)) {
         state->blink_on = !state->blink_on;
         board_pin_set(state->blink_gpio, state->blink_on);
         state->blink_next = now + state->blink_ms;
     }
-    return !(state->over || (task->kind == TASK_AFTER && state->active == 0)) || state->sleeping || is_busy(state);
+    return !(state->over || (rule->kind == RULE_AFTER && state->active == 0)) || state->sleeping || is_busy(state);
 }

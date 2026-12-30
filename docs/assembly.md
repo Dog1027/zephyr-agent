@@ -1,22 +1,22 @@
-# Assembly programs
+# Assembly functions
 
 [Back to the README](../README.md)
 
-The LLM writes a program if no other command can do the job. The board checks and assembles it. The LLM reads the complete manual with `man asm`; you can do so with `! man asm`.
+The LLM writes a function in assembly if no other command can do the job. The board checks and assembles it. The LLM reads the complete manual with `man asm`; you can do so with `! man asm`.
 
 ## Commands
 
 | Command | Effect |
 | --- | --- |
-| `load <<EOF` … `EOF` | Checks the program, asks the user and keeps its source. Nothing runs yet |
-| `call NAME [NUMBER...]` | Runs it once. The numbers are in `ctx.s0`, `ctx.s1`, … at first, and what is there at the end is returned |
-| `rule RULE every 1 do call NAME` | Runs it again and again, or on any condition. A new version is used when the rule is made again |
-| `save NAME`, `rm NAME` | Keeps it over a restart, deletes it |
+| `function load <<EOF` … `EOF` | Checks the function, asks the user and keeps its source. Nothing runs yet |
+| `function call NAME [NUMBER...]` | Runs it once. The numbers are in `ctx.s0`, `ctx.s1`, … at first, and what is there at the end is returned |
+| `rule create RULE every 1 do call NAME` | Runs it again and again, or on any condition. A new version is used when the rule is made again |
+| `function save NAME`, `function rm NAME` | Keeps it over a restart, deletes it. Rules keep the functions that they call by themselves |
 
 ## Format
 
 ```asm
-.func   fan_control             # replaces a program with the same name
+.func   fan_control             # replaces a function with the same name
 
         lw   t0, ctx.temp
         li   t1, 60
@@ -38,9 +38,9 @@ cool:
 * **Memory**: only by name. `ctx.time_ms`, `ctx.temp`, other inputs and all pins (`ctx.button` is 0 or 1,
   as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` keep
   their values from run to run in a rule. All are 32-bit integers.
-* **Shared values**: after `.out humidity`, a program in a rule can write `ctx.humidity`, and all other programs and
+* **Shared values**: after `.out humidity`, a function in a rule can write `ctx.humidity`, and all other functions and
   conditions can read it, see below.
-* **Hardware**: only through firmware functions. `call NAME NUMBER...` in the shell calls the same ones, except
+* **Hardware**: only through firmware functions. `function call NAME NUMBER...` in the shell calls the same ones, except
   `pin_set` and `notify`.
 
 | Function | Arguments | Result |
@@ -82,7 +82,7 @@ again:
 
 * One run may take about **100 ms**, then it is stopped with an error. So an endless loop does no harm. The assembler
   adds three instructions in front of every jump back for this.
-* While a program runs, no other thread does, but interrupts still come. Everything else waits, so keep it short.
+* While a function runs, no other thread does, but interrupts still come. Everything else waits, so keep it short.
 * Measured on the ESP32-C6: a call of `pin_set` takes about 2 µs. While Wi-Fi was connected, 12,000 times
   `delay_us` with 500 µs and a `pin_set` took 508 to 527 µs each.
 * The pin of `pin_set` must be set after the label, because it must be known in every round.
@@ -90,8 +90,8 @@ again:
 ### Shared values
 
 ```asm
-.func   sensor                  # rule read every 1 do call sensor
-.out    humidity                # this program provides ctx.humidity
+.func   sensor                  # rule create read every 1 do call sensor
+.out    humidity                # this function provides ctx.humidity
         li   a0, 0x50
         li   a1, 0x20
         li   a2, 2
@@ -109,11 +109,11 @@ bad:
 * There are at most 8, with names of up to 15 characters.
 * Rules that read a value only run while it has one. Otherwise they wait with their pins off: before it was first
   written, and after the rule that provides it was stopped.
-* Without a calculation, the shell command `input` writes such a program for you.
+* Without a calculation, the shell command `input` writes such a function for you.
 
 ## What is checked
 
-The board rejects a program with the line, the reason and a hint, and the LLM corrects it:
+The board rejects a function with the line, the reason and a hint, and the LLM corrects it:
 
 ```
 error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not set
@@ -125,15 +125,15 @@ error: line 7 "call pin_set": UNINIT: pin_set needs 2 arguments, number 2 is not
 * The pin for `pin_set` is a constant, set with `li` shortly before
 * At most 128 instructions
 
-This guarantees that a program stays within its limits, **not that its logic is right**. The user sees the
-program before agreeing to it. Protect dangerous hardware with hardware.
+This guarantees that a function stays within its limits, **not that its logic is right**. The user sees the
+function before agreeing to it. Protect dangerous hardware with hardware.
 
 ## Running
 
-* One thread runs all rules in rounds of 10 ms, and the programs that they call. `call` in the shell runs a program
+* One thread runs all rules in rounds of 10 ms, and the functions that they call. `function call` in the shell runs a function
   right away, while the rules wait.
-* A rule whose program fails 3 times in a row is stopped and its pins are switched off. The others go on.
-* After a crash or a hang (watchdog, about 1 s) the board restarts and says which program it was. Saved rules
+* A rule whose function fails 3 times in a row is stopped and its pins are switched off. The others go on.
+* After a crash or a hang (watchdog, about 1 s) the board restarts and says which function it was. Saved rules
   are not started then.
-* Up to 8 programs can be loaded, and up to 8 called in rules, with 2 KB each and 6 KB together, without comments. Only the source is stored, and
+* Up to 8 functions can be loaded, and up to 8 called in rules, with 2 KB each and 6 KB together, without comments. Only the source is stored, and
   it is checked and assembled again every time. The machine code is never stored.

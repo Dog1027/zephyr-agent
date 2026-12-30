@@ -447,7 +447,7 @@ bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
 /* --- Calls of the firmware: the only way to the hardware --- */
 
 /* The pin must be known now, to ask the user if necessary, and to switch it off at the end */
-static bool claim_pin(struct fasm *as, const struct fasm_call *call, uint8_t r)
+static bool claim_pin(struct fasm *as, const struct fasm_builtin *call, uint8_t r)
 {
     const struct fasm_env *env = as->env;
 
@@ -474,8 +474,8 @@ bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index)
 {
     struct fasm_token t = fasm_ident(as);
 
-    for (size_t i = 0; i < as->env->num_calls; i++) {
-        const struct fasm_call *call = &as->env->calls[i];
+    for (size_t i = 0; i < as->env->num_builtins; i++) {
+        const struct fasm_builtin *call = &as->env->builtins[i];
 
         if (!fasm_token_is(t, call->name)) {
             continue;
@@ -486,10 +486,10 @@ bool fasm_call(struct fasm *as, uint8_t first_arg, uint32_t *index)
                     call->name, call->num_args, arg + 1U);
             }
         }
-        if ((call->flags & FASM_CALL_USES_PIN) != 0 && !claim_pin(as, call, first_arg)) {
+        if ((call->flags & FASM_BUILTIN_USES_PIN) != 0 && !claim_pin(as, call, first_arg)) {
             return false;
         }
-        if ((call->flags & FASM_CALL_NO_RESULT) == 0) {
+        if ((call->flags & FASM_BUILTIN_NO_RESULT) == 0) {
             fasm_set_unknown(as, first_arg);
         }
         *index = (uint32_t)i;
@@ -531,7 +531,7 @@ static bool directive(struct fasm *as, struct fasm_token t)
     }
 
     if (fasm_token_is(t, ".period")) { /* a thing that LLMs like to write */
-        return FASM_FAIL(as, FASM_E_DIRECTIVE, "a program has no period, that is given in a rule: rule %s every 1 do call %s",
+        return FASM_FAIL(as, FASM_E_DIRECTIVE, "a function has no period, that is given in a rule: rule create %s every 1 do call %s",
             as->name, as->name);
     }
 
@@ -642,7 +642,7 @@ enum fasm_err fasm_assemble(struct fasm *as, const struct fasm_env *env, const c
         finish(as);
     }
     if (as->err != FASM_OK) {
-        /* Never leave a partial program that could be run by mistake */
+        /* Never leave a partial function that could be run by mistake */
         memset(as->code, 0, sizeof(as->code));
         as->num_words = 0;
     }

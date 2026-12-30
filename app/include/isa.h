@@ -1,7 +1,7 @@
 /* Everything that depends on the instruction set of the CPU.
  *
  * To support another one, implement this in src/isa/<name>/ and select it in
- * CMakeLists.txt; nothing else in the firmware knows the instruction set. Programs
+ * CMakeLists.txt; nothing else in the firmware knows the instruction set. Functions
  * consist of 32-bit words. All files except cpu.c are plain C, for the host tests.
  */
 #ifndef ISA_H
@@ -27,7 +27,7 @@ bool isa_instruction(struct fasm *as, struct fasm_token t);
 /* Sets the distance in bytes of a jump emitted by fasm_jump(), negative for a loop */
 void isa_patch_jump(uint32_t *word, int32_t distance);
 
-/* Every program ends: before each jump back, this code subtracts the cost of the loop from what is
+/* Every function ends: before each jump back, this code subtracts the cost of the loop from what is
  * left of ISA_BUDGET, and if that is used up, makes the function return ISA_TIMEOUT. The cost of an
  * instruction is about its time: the budget is roughly 100 ms on a chip with 160 MHz.
  */
@@ -44,14 +44,14 @@ uint32_t isa_cost(uint32_t word);
 int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_t *code,
     size_t num_words);
 
-/* --- Programs and texts: text.c --- */
+/* --- Functions and texts: text.c --- */
 
 /* For the LLM: registers, instructions and memory access */
 extern const char isa_manual[];
-/* For the LLM: "Example ...:" and a program */
+/* For the LLM: "Example ...:" and a function */
 extern const char isa_example[];
 
-/* Writes a program that calls a function of calls.h with numbers, and fails if it returns -1. With
+/* Writes a function that calls one of builtins.h with numbers, and fails if it returns -1. With
  * out, it provides the result as this shared value.
  */
 void isa_write_call(char *buf, size_t cap, const char *name, const char *out, const char *function,
@@ -61,8 +61,8 @@ void isa_write_call(char *buf, size_t cap, const char *name, const char *out, co
 
 struct arch_esf;
 
-/* Calls an assembled function. While it runs, it can use calls_dispatch() of calls.h. When
- * calls_time_is_up(), it ends at the next jump back.
+/* Calls an assembled function. While it runs, it can use builtins_dispatch() of builtins.h. When
+ * builtins_time_is_up(), it ends at the next jump back.
  */
 int32_t isa_call(uintptr_t code, void *ctx);
 

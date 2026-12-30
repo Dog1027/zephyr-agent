@@ -9,8 +9,8 @@
  *
  * The loop of the runtime runs it step by step, so sleep holds nothing up.
  */
-#ifndef TASK_H
-#define TASK_H
+#ifndef RULE_H
+#define RULE_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,32 +18,32 @@
 
 #include "fasm.h"
 
-#define TASK_MAX_BRANCHES 6
-#define TASK_MAX_TERMS    12
-#define TASK_MAX_STEPS    24
-#define TASK_MAX_TEXT     96 /* of all notifications */
-#define TASK_MAX_CALLS    2
-#define TASK_MAX_TIMES    4
+#define RULE_MAX_BRANCHES 6
+#define RULE_MAX_TERMS    12
+#define RULE_MAX_STEPS    24
+#define RULE_MAX_TEXT     96 /* of all notifications */
+#define RULE_MAX_CALLS    2
+#define RULE_MAX_TIMES    4
 
 /* What a condition can read: names_input() */
-struct task_term {
+struct rule_term {
     uint8_t input;
     uint8_t op;
     bool or_before; /* "and" binds more tightly */
     int32_t value;
 };
 
-enum task_action { TASK_PIN, TASK_TOGGLE, TASK_BLINK, TASK_SLEEP, TASK_NOTIFY, TASK_CALL };
+enum rule_action { RULE_PIN, RULE_TOGGLE, RULE_BLINK, RULE_SLEEP, RULE_NOTIFY, RULE_CALL };
 
-struct task_step {
-    uint8_t action; /* enum task_action */
+struct rule_step {
+    uint8_t action; /* enum rule_action */
     uint8_t gpio;
     bool on;
-    uint32_t arg; /* ms, where the text starts, or index of the program */
+    uint32_t arg; /* ms, where the text starts, or index of the function */
 };
 
-struct task {
-    enum task_kind { TASK_WHEN, TASK_UNTIL, TASK_EVERY, TASK_AT, TASK_AFTER } kind;
+struct rule {
+    enum rule_kind { RULE_WHEN, RULE_UNTIL, RULE_EVERY, RULE_AT, RULE_AFTER } kind;
     /* For when: the first one that is true counts. The last one has no terms if there is an else.
      * For until: both in turn. For the others: one without terms.
      */
@@ -51,13 +51,13 @@ struct task {
         uint8_t first_term, num_terms;
         uint8_t first_step, num_steps;
         uint32_t for_ms;
-    } branch[TASK_MAX_BRANCHES];
+    } branch[RULE_MAX_BRANCHES];
     uint8_t num_branches;
-    struct task_term term[TASK_MAX_TERMS];
-    struct task_step step[TASK_MAX_STEPS];
-    char text[TASK_MAX_TEXT];
+    struct rule_term term[RULE_MAX_TERMS];
+    struct rule_step step[RULE_MAX_STEPS];
+    char text[RULE_MAX_TEXT];
     uint32_t period_ms; /* every, after */
-    uint16_t minute[TASK_MAX_TIMES]; /* at: of the day */
+    uint16_t minute[RULE_MAX_TIMES]; /* at: of the day */
     uint8_t num_times;
     uint8_t days; /* at: bits are weekdays, 0 is Monday */
     bool once; /* at: ends after the first time */
@@ -66,10 +66,10 @@ struct task {
     uint32_t vars_in; /* shared values, bits are indexes */
 };
 
-struct task_state {
-    int8_t active; /* branch, TASK_START or TASK_NONE */
+struct rule_state {
+    int8_t active; /* branch, RULE_START or RULE_NONE */
     uint8_t held; /* conditions that are true, bits are branches */
-    uint32_t since[TASK_MAX_BRANCHES];
+    uint32_t since[RULE_MAX_BRANCHES];
     uint32_t next; /* every, after */
     bool over; /* at ... once */
     int64_t last_minute; /* at: the last time that it looked */
@@ -84,22 +84,22 @@ struct task_state {
 };
 
 /* What the call actions want, in the order of their arg */
-struct task_calls {
-    struct task_call {
+struct rule_calls {
+    struct rule_call {
         char name[FASM_MAX_NAME + 1];
         int32_t args[7];
         uint8_t num_args;
-    } call[TASK_MAX_CALLS];
+    } call[RULE_MAX_CALLS];
     size_t num;
 };
 
 /* Returns false and a message for the LLM if it is wrong */
-bool task_parse(struct task *task, struct task_calls *calls, const char *text, char *error, size_t cap);
+bool rule_parse(struct rule *rule, struct rule_calls *calls, const char *text, char *error, size_t cap);
 
 /* now: uptime in ms, may overflow */
-void task_init(const struct task *task, struct task_state *state, uint32_t now);
+void rule_state_init(const struct rule *rule, struct rule_state *state, uint32_t now);
 
 /* Call it often. False when it is finished, and never needs to be called again. */
-bool task_run(const struct task *task, struct task_state *state, uint32_t now, const char *name);
+bool rule_run(const struct rule *rule, struct rule_state *state, uint32_t now, const char *name);
 
 #endif

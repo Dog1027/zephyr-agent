@@ -7,7 +7,7 @@ const char isa_manual[] =
     "RISC-V subset, one instruction per line, # for comments.\n"
     "Registers: only a0-a6, t0-t6 and zero (read only); there is no t7. Reuse registers that are "
     "no longer needed. Every register must be written before it is read; values are lost when the "
-    "program ends.\n"
+    "function ends.\n"
     "Memory only by name: lw t0, ctx.temp / lw t0, ctx.time_ms / lw or sw t0, ctx.s0 to ctx.s7 "
     "(0 at first; kept from run to run in a rule).\n"
     "add sub and or xor sll srl sra slt sltu mul div divu rem remu rd, rs1, rs2\n"

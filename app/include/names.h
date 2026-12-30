@@ -1,4 +1,4 @@
-/* What programs may access: the ctx fields and pins, and the functions of calls.h */
+/* What functions may access: the ctx fields and pins, and the functions of builtins.h */
 #ifndef NAMES_H
 #define NAMES_H
 

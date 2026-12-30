@@ -1,5 +1,5 @@
 description: |
-  Pins that the LLM and its programs may use. Each child node is one pin; the node
+  Pins that the LLM and its functions may use. Each child node is one pin; the node
   name is the name used in the chat and in all commands.
 
   Everything else is derived from this: the pins the assembler accepts, their
@@ -36,5 +36,5 @@ child-binding:
     input:
       type: boolean
       description: |
-        Only read this pin, e.g. for buttons and motion sensors. Rules and programs
+        Only read this pin, e.g. for buttons and motion sensors. Rules and functions
         get 1 while it is on, otherwise 0.

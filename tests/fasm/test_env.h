@@ -22,12 +22,12 @@ static const struct fasm_field test_fields[] = {
     { "s7", 40, FASM_R | FASM_W },
 };
 
-static const struct fasm_call test_calls[] = {
-    { "pin_set", "", 2, FASM_CALL_USES_PIN | FASM_CALL_NO_RESULT },
+static const struct fasm_builtin test_builtins[] = {
+    { "pin_set", "", 2, FASM_BUILTIN_USES_PIN | FASM_BUILTIN_NO_RESULT },
     { "pin_get", "", 1, 0 },
     { "four", "", 4, 0 },
     { "i2c_read", "", 3, 0 },
-    { "delay_us", "", 1, FASM_CALL_NO_RESULT },
+    { "delay_us", "", 1, FASM_BUILTIN_NO_RESULT },
     { "time_us", "", 0, 0 },
 };
 
@@ -43,8 +43,8 @@ static const fasm_vars test_vars = { "humidity", "", "light" };
 static const struct fasm_env test_env = {
     .fields = test_fields,
     .num_fields = sizeof(test_fields) / sizeof(test_fields[0]),
-    .calls = test_calls,
-    .num_calls = sizeof(test_calls) / sizeof(test_calls[0]),
+    .builtins = test_builtins,
+    .num_builtins = sizeof(test_builtins) / sizeof(test_builtins[0]),
     .pins = test_pins,
     .num_pins = sizeof(test_pins) / sizeof(test_pins[0]),
     .vars = &test_vars,

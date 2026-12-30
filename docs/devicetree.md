@@ -21,7 +21,7 @@ pins[], inputs[]                tables in the firmware
 | --- | --- | --- |
 | `agent-pins` | Digital outputs and inputs | `pin`, conditions with `on` and `off` |
 | `agent-analog` | Voltages from 0 to about 3300 mV | Conditions with numbers |
-| `agent-i2c` | The bus for I2C devices | `input`, `call i2c_read` |
+| `agent-i2c` | The bus for I2C devices | `input`, `function call i2c_read` |
 
 The LLM can only use what is listed there. It has no access to other GPIOs.
 
@@ -83,7 +83,7 @@ Do not connect a pump or motor to a GPIO directly: it needs a transistor, driver
 | `gpios` | The pin: the GPIO, and the level that means on: `GPIO_ACTIVE_HIGH` or `GPIO_ACTIVE_LOW`. For inputs, also `GPIO_PULL_UP` or `GPIO_PULL_DOWN` if nothing outside sets the level |
 | `device` | Instead of `gpios`: a node that already describes the pin, see below |
 | `description` | For the LLM, see below |
-| `confirm` | The firmware asks the user each time the pin is to be switched on by `pin`, and when a rule or program that uses it is started |
+| `confirm` | The firmware asks the user each time the pin is to be switched on by `pin`, and when a rule or function that uses it is started |
 | `input` | The pin is only read. Without it, the pin is an output that is off at boot |
 
 **What the board already describes** is only pointed to, so the GPIO and its polarity are written once. This is the LED of
@@ -213,14 +213,14 @@ To see the system prompt of your own board, enter `/debug raw` before a message:
 
 ```
 ! pin water_pump on
-! rule dark when light -gt 2000 do pin led on else when light -lt 1500 do pin led off
-! rule water when light -lt 1500 and door on for 60 do pin water_pump on; sleep 5; pin water_pump off
+! rule create dark when light -gt 2000 do pin led on else when light -lt 1500 do pin led off
+! rule create water when light -lt 1500 and door on for 60 do pin water_pump on; sleep 5; pin water_pump off
 ```
 
 On and off always follow `gpios`: with `GPIO_ACTIVE_LOW`, `on` is the low level. Rules check pins every 10 ms, and analog inputs
 are read every 100 ms, as the average of 16 samples.
 
-**Assembly programs**: outputs are constants, and the values from the start of the run are in `ctx`:
+**Assembly functions**: outputs are constants, and the values from the start of the run are in `ctx`:
 
 ```asm
 .func   night_light             # LED on if it is dark and the door is closed
@@ -235,7 +235,7 @@ are read every 100 ms, as the average of 16 samples.
 ```
 
 For signals that change during a run, `call pin_get` and `call adc_read` read the pin again. See
-[Assembly programs](assembly.md).
+[Assembly functions](assembly.md).
 
 **C code** in the firmware uses the same tables and no GPIO numbers:
 

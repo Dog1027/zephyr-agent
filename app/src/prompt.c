@@ -28,10 +28,11 @@ static const char rules[] =
 #ifdef BOARD_I2C
     "Only if the user talks about a connected device, first run input for its value, then use its NAME. "
 #endif
-    "Rules end when the board restarts. Only if the user says that something must still work after a restart or a power "
-    "failure, also run save with its name, otherwise do not mention it. To change a rule, use its name again.\n"
-    "4. Only for calculations, and for signals that are faster than 10 ms, write an assembly program, never for "
-    "what a rule can do: load it, then run it with call. Run man asm before you write the first one.\n"
+    "Rules of rule create go on after a restart or a power failure. To change a rule, use rule create with its name "
+    "again. Only if the user's message says test or try, use rule test instead, for a new rule and for a change. If the "
+    "user then wants to keep it, use rule create.\n"
+    "4. Only for calculations, and for signals that are faster than 10 ms, write an assembly function, never for "
+    "what a rule can do: load it with function load, then run it with function call. Run man asm before you write the first one.\n"
     "5. Only when the user asks you to remember something, run remember. For a device: address, commands "
     "and how to calculate the value, but no measured values. If something you remember turns out to be "
     "wrong, tell the user.\n"
