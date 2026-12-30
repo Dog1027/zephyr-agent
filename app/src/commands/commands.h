@@ -45,18 +45,11 @@ void command_print_rules(const struct shell *sh);
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);
 
-/* By name, "GPIO8" or "8". Prints an error and returns NULL if there is no such output: pin.c */
-const struct fasm_pin *command_find_output(const struct shell *sh, const char *name);
-
-/* Asks the user if one of the pins in mask requires it. False if refused: pin.c */
+/* Asks the user if one of the pins in mask requires it. False if refused: rule.c */
 bool command_confirm_pins(const struct shell *sh, uint32_t mask);
 
 /* Whether a new rule or function can have this name. Prints an error and returns it otherwise: rule.c */
 int command_check_name(const struct shell *sh, const char *name);
-
-/* The rule behind pin PIN blink: rule.c */
-int command_blink(const struct shell *sh, const struct fasm_pin *pin, uint32_t ms);
-void command_end_blink(const struct fasm_pin *pin);
 
 /* Working memory of the assembler for all commands: function.c */
 extern struct fasm command_fasm;

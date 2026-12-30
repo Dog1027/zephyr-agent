@@ -105,6 +105,12 @@ struct sensor {
         .dev = DEVICE_DT_GET(AGENT_DEVICE(node)), .fails = MAX_FAILS },
 static struct sensor sensors[MAX(NUM_SENSORS, 1)] = { AGENT_SENSORS(SENSOR) };
 
+/* DEVICE and LED for the command led of Zephyr, whose driver counts all child nodes. In the order of pins[]. */
+#define LED_ARGS(node)                                                                            \
+    COND_CODE_1(AGENT_IS_INPUT_PIN(node), (""), (DEVICE_DT_NAME(DT_PARENT(AGENT_DEVICE(node)))                     \
+        " " STRINGIFY(DT_NODE_CHILD_IDX(AGENT_DEVICE(node))))),
+static const char *const led_args[NUM_PINS] = { AGENT_PINS(LED_ARGS) };
+
 /* --- Sensors --- */
 
 static bool has_channel(const struct sensor *s, size_t channel)
@@ -207,8 +213,13 @@ void devices_describe(size_t i, char *buf, size_t cap)
     bool any = false;
 
     if (i < NUM_PINS) {
-        snprintf(buf, cap, "%s, on or off, GPIO%u%s", pins[i].input ? "Only for conditions" : "For conditions and actions",
-            pins[i].gpio, pins[i].confirm ? ". The firmware asks the user before switching it on" : "");
+        if (pins[i].input) {
+            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u", pins[i].gpio);
+        }
+        else {
+            snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. The command for now is led on|off %s%s", pins[i].gpio,
+                led_args[i], pins[i].confirm ? ". The firmware asks the user before a rule uses it" : "");
+        }
         return;
     }
     n = (size_t)snprintf(buf, cap, "Only for conditions, a number");

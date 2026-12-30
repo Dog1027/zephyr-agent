@@ -24,11 +24,12 @@ static const struct allowed {
 } allowed[] = {
     { "help" },
     { "status" },
-    { "pin", true },
+    { "led", true, "Switches an output right now. DEVICE and LED of each output are in the list of what is connected. "
+        "They can only be on or off. To blink, or for anything that goes on: a rule, for example rule create blink "
+        "after 0 do pin led blink 500. In rules, outputs have names instead of numbers" },
     { "rule list" },
     { "rule manual" },
     { "rule", true },
-    { "sleep" },
     { "function list" },
     { "function manual" },
     { "function", true },
@@ -47,7 +48,7 @@ static const struct allowed {
 };
 
 /* Whose help the LLM is told at once. It finds the others with help. */
-static const char *const described[] = { "status", "pin", "rule", "sleep", "function", "memory",
+static const char *const described[] = { "status", "led", "rule", "function", "memory",
 #ifdef BOARD_I2C
     "i2c",
 #endif

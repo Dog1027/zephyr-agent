@@ -42,7 +42,7 @@ SCENARIOS = {
     "every": ["rule create x every 2 do pin led on; sleep 500ms; pin led off", 0.2, "on", 0.6, "off", 1.4, "on", 0.6, "off", 1.4, "on"],
     "when every, with full sleeps": ["rule create x every 2 do pin led on; sleep 0.5; pin led off; sleep 1.5", 0.2, "on", 0.6, "off", 1.4, "on", 0.6, "off", 1.4, "on"],
     "when after": ["rule create x after 1 do pin led on", 0.3, "off", 1, "on", "idle"],
-    "after": ["rule create x after 1.5s do pin led on", "! pin led on", 0.1, "on", "! pin led off", 0.1, "off", 1.6, "on", "idle"],
+    "after": ["rule create x after 1.5s do pin led on", "! led on leds 0", 0.1, "on", "! led off leds 0", 0.1, "off", 1.6, "on", "idle"],
     "after, with steps": ["rule create x after 1 do pin led on; sleep 1; pin led off; notify all is done", 1.3, "on", 1.1, "off", "idle",
                           "notify: all is done"],
     "stop in between": ["rule create x after 0.2 do pin led on; sleep 30; pin led off", 0.5, "on", "! rule rm x", 0.1, "off", "idle"],
@@ -135,7 +135,7 @@ def scenario(name):
             elif step in ("on", "off"):
                 assert led(board) == step, where
             elif step == "waits":
-                board.say("! sleep 0.1")
+                time.sleep(0.1)
                 assert "It waits for a value or the time" in board.say("! status")[0], where
             elif step == "idle":
                 assert "no rules are active" in board.say("! status")[0], where
@@ -196,10 +196,6 @@ def errors():
         # pins with confirm, once for all actions
         out = board.say("! rule create p when temp.die_temp -gt 80 do pin water_pump on; sleep 1; pin water_pump off", user=["n"])[0]
         assert "About to use water_pump" in out and "no rules are active" in board.say("/status")[0], out
-        # blink is a rule that ends when the pin is switched
-        assert "ok: led_blink is active, led toggles every 100 ms" in board.say("! pin led blink 100")[0]
-        assert "active: pin led blink 100 (gone after a restart)" in board.say("/status")[0] and "ok: led is on" in board.say("! pin led on")[0]
-        assert "no rules are active" in board.say("/status")[0] and "ok: led is off" in board.say("! pin led toggle")[0]
         # Time zones and dates
         assert "time: not known yet" in board.say("/status")[0]
         board.say(at("2026-12-30 07:05:00"))
@@ -219,10 +215,10 @@ def errors():
             assert f"temp.die_temp: {temp} degrees C" in board.say(f"/sim temp.die_temp {temp}")[0] + board.say("! status")[0], temp
         assert "co2: does not answer" in board.say("! status")[0]
         assert "ok: air is active" in board.say("! rule create air when co2.co2 -gt 1000 and temp.die_temp -gt 0 do pin led on")[0]
-        board.say("! sleep 0.1")
+        time.sleep(0.1)
         assert "It waits for a value" in board.say("! rule list")[0]
         board.say("/sim co2.co2 700")
-        board.say("! sleep 0.1")
+        time.sleep(0.1)
         assert "It waits for a value" not in board.say("! rule list")[0] and "co2.co2: 700 ppm" in board.say("! status")[0]
         board.say("! rule rm air")
         # Notifications, now with the time
@@ -237,7 +233,7 @@ def errors():
         assert "ok: c is waiting for its time, also after a restart" in board.say("! rule create c at 07:06 once do pin led on")[0]
         assert "07:06 once do pin led on\n" in board.say("! rule list")[0] + "\n"
         board.say(at("2026-12-30 07:05:59"))
-        board.say("! sleep 1.5")
+        time.sleep(1.5)
         assert "07:06" not in board.say("! rule list")[0] + "\n"
         load_level(board)
         assert "ok: read_level is active, also after a restart" in board.say(READ_LEVEL)[0]
@@ -257,13 +253,13 @@ def errors():
         assert f"active: {second.replace('test', 'create')}\n" in board.say("! rule list")[0] + "\n" and "-lt 100" not in board.say("! rule list")[0] + "\n"
         # A test that ends by itself
         board.say("! rule test low after 0.1 do pin led off")
-        board.say("! sleep 0.3")
+        time.sleep(0.3)
         assert "saved, but not active: rule create low when level -lt 50" in board.say("! rule list")[0] + "\n"
         assert "ok: rule low is deleted" in board.say("! rule rm low")[0] and " low " not in board.say("! rule list")[0] + "\n"
         # Replacing it with one that cannot be kept
         board.say("! " + first)
         board.say("! rule create low after 0.1 do pin led off")
-        board.say("! sleep 0.3")
+        time.sleep(0.3)
         assert " low " not in board.say("! rule list")[0] + "\n"
         out = board.say("! rule test t every 9 do pin led off")[0]
         assert "ok: t is active as a test" in out and "every 9 do pin led off (gone after a restart)" in board.say("! rule list")[0] + "\n", out

@@ -56,11 +56,9 @@ target_sources(app PRIVATE
 
 # Commands of the LLM, see src/commands/commands.h
 target_sources(app PRIVATE
-  src/commands/pin.c
   src/commands/function.c
   src/commands/memory.c
   src/commands/rule.c
-  src/commands/sleep.c
   src/commands/status.c
 )
 

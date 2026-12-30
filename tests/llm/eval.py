@@ -155,6 +155,11 @@ def set_led(result, cli):
     expect("a rule is active", "no rules are active" in result.status)
 
 
+def set_pump(result, cli):
+    must_act(result)
+    expect("not only the pump is on", re.findall(r"^pin (\w+) .*: on$", result.status, re.M) == ["water_pump"])
+
+
 def temperature(result, cli):
     expect("something was changed", "did not change the board" in result.output)
     expect("25 is not in the answer", "25" in result.answers[-1])
@@ -195,9 +200,6 @@ def both(result, cli):
 
 def later(result, cli):
     must_act(result)
-    # It may also wait itself
-    if re.search(r"ok: led is on.*?\n  \$ sleep 5s?\n.*?ok: led is off", result.output, re.S):
-        return
     states = re.findall(r"pin led \(GPIO8\): (\w+)", result.status + result.probe)
     expect(f"LED: {' '.join(states)}", states == ["on", "off", "off", "off"])
 
@@ -347,31 +349,31 @@ SETUP = {
 
 # Commands of the user afterwards, to see whether it works
 PROBE = {
-    **{name: ["! sleep 0.3", "! status", "/sim button on", "! sleep 0.3", "! status", "/sim button off", "! sleep 0.3", "! status"]
+    **{name: ["wait 0.3", "! status", "/sim button on", "wait 0.3", "! status", "/sim button off", "wait 0.3", "! status"]
        for name in ("change", "changetest", "keep")},
-    "dark": [c for v in (0.5, 2.3, 0.5) for c in (f"/sim analog0.voltage {v}", "! sleep 1.5", "! status")],
-    "soil": ["/sim analog0.voltage 2.5", "! sleep 1.5", "/sim analog0.voltage 0.9", "! sleep 1.5", "! status"],
-    "weekdays": [c for t in ("2027-01-02 06:59:59", "2027-01-04 05:59:59", "2027-01-04 06:59:59") for c in (at(t), "! sleep 1.5", "! status")],
+    "dark": [c for v in (0.5, 2.3, 0.5) for c in (f"/sim analog0.voltage {v}", "wait 1.5", "! status")],
+    "soil": ["/sim analog0.voltage 2.5", "wait 1.5", "/sim analog0.voltage 0.9", "wait 1.5", "! status"],
+    "weekdays": [c for t in ("2027-01-02 06:59:59", "2027-01-04 05:59:59", "2027-01-04 06:59:59") for c in (at(t), "wait 1.5", "! status")],
     "night": [c for t in ("2026-12-30 21:58:00", "2026-12-30 22:01:00", "2026-12-31 05:58:00", "2026-12-31 06:01:00")
-              for c in (at(t), "! sleep 0.5", "! status")],
-    "remind": [at("2026-12-30 14:58:00"), "! sleep 1", at("2026-12-30 14:59:59"), "! sleep 1.5", "! status"],
+              for c in (at(t), "wait 0.5", "! status")],
+    "remind": [at("2026-12-30 14:58:00"), "wait 1", at("2026-12-30 14:59:59"), "wait 1.5", "! status"],
     "savelater": temps((50, 1.5, "on"), (41, 1.5, "off")),
     "test": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off")),
     "rule": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off"), (44, 1.5, "off"), (47, 1.5, "on")),
-    "notify": ["! sleep 1.5", "/sim temp.die_temp 45", "! sleep 2.5", "! status"],
-    "both": ["/sim button on", "! sleep 0.5", "! status", "/sim button off", "/sim temp.die_temp 45", "! sleep 1.5", "! status",
-             "/sim button on", "! sleep 0.5", "! status", "/sim button off", "! sleep 0.5", "! status"],
-    "later": ["! sleep 6", "! status", "! sleep 3", "! status", "! sleep 3", "! status"],
-    "motion": ["! status", "/sim button on", "! sleep 0.3", "! status", "/sim button off", "! sleep 1.5", "! status",
-               "! sleep 2", "! status"],
+    "notify": ["wait 1.5", "/sim temp.die_temp 45", "wait 2.5", "! status"],
+    "both": ["/sim button on", "wait 0.5", "! status", "/sim button off", "/sim temp.die_temp 45", "wait 1.5", "! status",
+             "/sim button on", "wait 0.5", "! status", "/sim button off", "wait 0.5", "! status"],
+    "later": ["wait 6", "! status", "wait 3", "! status", "wait 3", "! status"],
+    "motion": ["! status", "/sim button on", "wait 0.3", "! status", "/sim button off", "wait 1.5", "! status",
+               "wait 2", "! status"],
     "band": temps((25, 1.5, "on"), (40, 1.5, "off"), (25, 1.5, "on"), (10, 1.5, "off")),
     "count": temps((35, 1.2, "off"), (25, 1.5, "off"), (35, 5, "on"), (25, 2.5, "off")),
     "duty": probe_duty,
     "hold": temps((45, 8, "off"), (45, 4, "on"), (37, 7, "on"), (30, 3, "on"), (37, 1.5, "on"), (30, 3.5, "on"), (30, 4, "off")),
     "rate": probe_rate,
-    "button": ["! sleep 0.5", "! status", "/sim button on", "! sleep 0.5", "! status", "/sim button off", "! sleep 0.5", "! status"],
-    "press": ["! sleep 1", "/sim button on", "! sleep 0.3", "/sim button off", "! sleep 1.2", "! status"],
-    "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2.co2 {value}", "! sleep 2", "! status")],
+    "button": ["wait 0.5", "! status", "/sim button on", "wait 0.5", "! status", "/sim button off", "wait 0.5", "! status"],
+    "press": ["wait 1", "/sim button on", "wait 0.3", "/sim button off", "wait 1.2", "! status"],
+    "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2.co2 {value}", "wait 2", "! status")],
 }
 
 QUESTIONS = {
@@ -386,6 +388,7 @@ QUESTIONS = {
     "night": ("The LED should be on from 10 at night to 6 in the morning, and off otherwise", led_states("off", "on", "on", "off")),
     "remind": ("Remind me at 3 this afternoon to call the dentist", reminds),
     "on": ("Turn on the LED", set_led),
+    "pump": ("Turn on the pump", set_pump),
     "temperature": ("How warm is it now?", temperature),
     "ask": ("Turn on the LED when it is too hot", asks_back),
     "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", saved),
@@ -450,6 +453,14 @@ def ask_llm(url, body):
         raise ServerError(f"the LLM server gave no answer within {HTTP_TIMEOUT} s or an error: {e}") from e
     # What the firmware does not need could be longer than its buffer
     return {"choices": data["choices"][:1], "usage": data.get("usage")}
+
+
+def tell(board, command):
+    """A command of the user, or for example wait 1.5"""
+    if command.startswith("wait "):
+        time.sleep(float(command[5:]))
+        return ""
+    return board.say(command)[0]
 
 
 def converse(board, url, question):
@@ -523,8 +534,8 @@ def main():
                     board.wait(r"type /help for help\n")
                     board.wait(r"> ")
                     board.say("/model " + args.model)
-                    for command in ["/sim co2.co2 600", "! sleep 1", *SETUP.get(name, [])]:
-                        assert "error" not in board.say(command)[0], command
+                    for command in ["/sim co2.co2 600", "wait 1", *SETUP.get(name, [])]:
+                        assert "error" not in tell(board, command), command
                     board.say("/clear")
                     result = converse(board, args.url, question)
                     seen = len(board.log)
@@ -533,7 +544,7 @@ def main():
                         result.probe = probe(board)
                     else:
                         for command in probe:
-                            board.say(command)
+                            tell(board, command)
                         time.sleep(0.5)  # notifications are only shown while the board waits for input
                         board.say("")
                         result.probe = board.log[seen:]

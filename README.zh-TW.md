@@ -74,7 +74,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | 指令 | 用途 |
 | --- | --- |
 | `status` | 輸入、腳位、規則與函式 |
-| `pin PIN on\|off\|toggle`、`pin PIN blink MS` | 立刻切換輸出腳位 |
+| `led on DEVICE LED`、`led off DEVICE LED` | Zephyr 內建的指令，立刻切換輸出。例如 `led on leds 0`：編號是 `gpio-leds` 子節點的順序，從 0 開始。規則中則使用名稱 |
 | `rule create NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方。重開機後仍然有效 |
 | `rule test NAME ...` | 同上，但只到重開機為止 |
 | `rule rm NAME`、`rule list` | 刪除規則、列出全部規則 |
@@ -82,7 +82,6 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | `function call NAME [NUMBER...]` | 執行一次載入的函式，或韌體函式 |
 | `function save NAME`、`function rm NAME` | 重開機後保留載入的函式、刪除它。規則會自動保留它呼叫的函式 |
 | `function list` | 列出所有函式 |
-| `sleep SECONDS` | 等待，最多 60 秒 |
 | `memory create NAME TEXT`、`memory rm NAME`、`memory list` | 長期記憶 |
 | `help`、`COMMAND -h` | 所有指令，以及某個指令的用法，和一般 Zephyr shell 相同。`rule manual` 說明規則的完整寫法，`function manual` 是組語手冊 |
 
@@ -100,7 +99,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 * 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
 * 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。每個指令自己帶著說明，也就是給 LLM 的說明。
-* devicetree 中標示 `confirm` 的腳位，每次用指令開啟，或建立會用到它的規則時，都要使用者同意；關閉則不用。
+* devicetree 中標示 `confirm` 的腳位，建立會用到它的規則或執行函式時，要使用者同意。**`led` 是 Zephyr 的指令，不會詢問。**
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
 
 ### 規則
@@ -153,7 +152,7 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 
 `rule create` 的規則每次開機都會自動生效，連同它需要的東西：呼叫的函式與讀取的輸入。會消失的有：
 
-* `after` 的規則，因為板子不知道還剩多久；還有 `pin PIN blink`
+* `after` 的規則，因為板子不知道還剩多久
 * `rule test` 的規則。想試試看時，告訴 LLM 這是測試。如果原本就有同名的規則，重開機或 `rule rm` 之後會恢復原本的。
   想留下測試的版本，就用 `rule create` 再建立一次。
 * 只用 `function call` 執行的函式，除非用 `function save NAME` 保存
@@ -194,7 +193,7 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
         water-pump {                            /* 聊天中的名稱是 water_pump */
             device = <&pump>;
             description = "Water pump";         /* 給 LLM 看的說明 */
-            confirm;                            /* 開啟前先詢問 */
+            confirm;                            /* 規則使用前先詢問 */
         };
 
         door {

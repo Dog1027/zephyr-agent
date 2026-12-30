@@ -81,7 +81,7 @@ board, with commands of Zephyr and some that only this firmware has.
 | Command | Purpose |
 | --- | --- |
 | `status` | Inputs, pins, rules and functions |
-| `pin PIN on\|off\|toggle`, `pin PIN blink MS` | Switch an output pin right now |
+| `led on DEVICE LED`, `led off DEVICE LED` | Zephyr's own command, switches an output right now. For example `led on leds 0`: the numbers count the child nodes of `gpio-leds` from 0. In rules, outputs have names |
 | `rule create NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below. Kept over a restart |
 | `rule test NAME ...` | The same, but only until the board restarts |
 | `rule rm NAME`, `rule list` | Delete a rule, list all of them |
@@ -89,7 +89,6 @@ board, with commands of Zephyr and some that only this firmware has.
 | `function call NAME [NUMBER...]` | Run a loaded function, or one of the firmware, once |
 | `function save NAME`, `function rm NAME` | Keep a loaded one over a restart, delete it. Rules keep what they call by themselves |
 | `function list` | All functions |
-| `sleep SECONDS` | Wait up to 60 s |
 | `memory create NAME TEXT`, `memory rm NAME`, `memory list` | Long-term memory |
 | `help`, `COMMAND -h` | All commands, and how to use one, as in every Zephyr shell. `rule manual` explains all of its language, `function manual` is the assembly manual |
 
@@ -109,8 +108,8 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. Each command
   brings its own help, which is also the description for the LLM.
-* Pins marked `confirm` in the devicetree need a yes from the user each time a command switches them on, and
-  when a rule that uses them starts. Switching off needs none.
+* Pins marked `confirm` in the devicetree need a yes from the user when a rule or function that uses them starts. **The
+  command `led` is from Zephyr and does not ask.**
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
 
@@ -172,7 +171,7 @@ user sees it at once, or after the current answer of the LLM; the LLM sees it wi
 Rules of `rule create` start again at every boot, with everything that they need: their functions, and the rules that
 provide values for them. Gone are:
 
-* rules with `after`, because the board does not know how much time is left, and `pin PIN blink`
+* rules with `after`, because the board does not know how much time is left
 * rules of `rule test`. To try something, tell the LLM that it is a test. If a rule with the same name was there before,
   it comes back with the restart or with `rule rm`. To keep the test instead, make it again with `rule create`.
 * functions that you only run with `function call`, unless you keep them with `function save NAME`
@@ -216,7 +215,7 @@ every Zephyr project, and in the node `agent` what the LLM may use of it. Then b
         water-pump {                            /* water_pump in the chat */
             device = <&pump>;
             description = "Water pump";         /* for the LLM */
-            confirm;                            /* ask before switching it on */
+            confirm;                            /* ask before a rule uses it */
         };
 
         door {

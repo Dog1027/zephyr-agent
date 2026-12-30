@@ -121,9 +121,9 @@ def failures(b):
     assert out.count("gave no answer") == 2 and "try again in other words" in out, out
     assert "was empty" in req[1]["messages"][-1]["content"]
     # A cut off answer: not even its complete calls are executed
-    cut_off = call("pin led on", "function load <<EOF\n.fu", reason="length")
+    cut_off = call("led on leds 0", "function load <<EOF\n.fu", reason="length")
     out, req = b.say("this fails", [cut_off, cut_off])
-    assert "cut off because" in out and "led is on" not in out and "cut off" in req[1]["messages"][-1]["content"], out
+    assert "cut off because" in out and "turning on" not in out and "cut off" in req[1]["messages"][-1]["content"], out
     assert "led (GPIO8): off" in b.say("/status")[0]
     b.say("this fails", [call("status"), "{}"])
     out, req = b.say("howdy", [reply("<think>hmm\n</think>\n\nAll done")])
@@ -134,16 +134,16 @@ def failures(b):
     out, req = b.say("keep trying", [status] * 19 + [reply("It is not finished")])
     assert "last step" in req[-1]["messages"][-1]["content"] and "It is not finished" in out, out
     b.say("/clear")
-    out, _ = b.say("keep trying", [status] * 19 + [call("pin led on")])
-    assert "not finished after 20 tries" in out and "led is on" not in out and "The board was not changed" in out, out
+    out, _ = b.say("keep trying", [status] * 19 + [call("led on leds 0")])
+    assert "not finished after 20 tries" in out and "turning on" not in out and "The board was not changed" in out, out
     # What was done is remembered, although the turn failed
-    out, _ = b.say("turn on the LED", [call("pin led on"), CANCEL])
+    out, _ = b.say("turn on the LED", [call("led on leds 0"), CANCEL])
     assert "Cancelled. What was done before still applies" in out, out
     messages = b.say("what did you do", [reply("turn on the LED")])[1][0]["messages"]
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "tool", "assistant", "user"]
-    assert messages[3]["content"] == "ok: led is on"
+    assert messages[3]["content"] == "leds: turning on LED 0"
     assert messages[4]["content"].startswith("(Stopped here"), messages[4]
-    b.say("turn off the LED", [call("pin led off"), reply("fine")])
+    b.say("turn off the LED", [call("led off leds 0"), reply("fine")])
     yield "failures, reasoning text, round limit"
 
 
@@ -167,9 +167,9 @@ def conversation(b):
     assert body["messages"][1]["content"].endswith("off\nno rules are active]\n\nhello")
     assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
-    for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
-                 '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. '
-                 "The firmware asks the user before switching it on\n"):
+    for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8. The command for now is led on|off leds 0\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
+                 '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. The command for now is led on|off leds 1. '
+                 "The firmware asks the user before a rule uses it\n"):
         assert line in body["messages"][0]["content"], line
     # The manual is only sent on request
     system = body["messages"][0]["content"]
@@ -184,8 +184,8 @@ def conversation(b):
     yield "request format, model selection"
 
     # One-time action, with and without a text
-    out, req = b.say("turn on the LED", [call("pin led on", text="fine"), reply("It shines now")])
-    assert outputs(req[1]) == ["ok: led is on"] and "fine\n  $ pin led on\n  ok: led is on\n" in out, out
+    out, req = b.say("turn on the LED", [call("led on leds 0", text="fine"), reply("It shines now")])
+    assert outputs(req[1]) == ["leds: turning on LED 0"] and "fine\n  $ led on leds 0\n  leds: turning on LED 0\n" in out, out
     assert "It shines now" in out and "did not change" not in out
     assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "tool"]
     assert req[1]["messages"][-2]["content"] == "fine", req[1]
@@ -193,48 +193,47 @@ def conversation(b):
     # A list is no change
     assert "did not change the board" in b.say("which rules", [call("rule list"), reply("none")])[0]
     # Text is not executed
-    out, _ = b.say("how do I turn it off", [reply("Use:\n$ pin led off")])
+    out, _ = b.say("how do I turn it off", [reply("Use:\n$ led off leds 0")])
     assert "did not change the board" in out and "pin led (GPIO8): on" in b.say("/status")[0], out
-    out, req = b.say("turn off the LED", [reply("$ pin led off"), call("pin led off"), reply("fine")])
+    out, req = b.say("turn off the LED", [reply("$ led off leds 0"), call("led off leds 0"), reply("fine")])
     assert "Call the tool" in req[1]["messages"][-1]["content"] and "only wrote the command" in out, out
     # But if it is still only the command after this was explained, it is run as if it were a call
-    b.say("! pin led on")
+    b.say("! led on leds 0")
     out, req = b.say("again", [reply("rule off on after 2h do notify a \"b\" \\c"), reply("$ rule off on after 2h do notify a \"b\" \\c"), reply("fine")])
     assert outputs(req[2])[0].startswith("ok: off_on is waiting") and "The board was not" not in out, req[2]["messages"][-2:]
     made = req[2]["messages"][-2]["tool_calls"][0]
     assert json.loads(made["function"]["arguments"])["command"].endswith("notify a \"b\" \\c") and req[2]["messages"][-1]["tool_call_id"] == made["id"], made
     b.say("! rule rm off_on")
-    b.say("turn on the LED", [call("pin led on"), reply("fine")])
-    b.say("turn off the LED", [call("pin GPIO8 off"), reply("fine")])
+    b.say("turn on the LED", [call("led on leds 0"), reply("fine")])
+    b.say("turn off the LED", [call("led off leds 0"), reply("fine")])
     assert "pin led (GPIO8): off" in b.say("/status")[0]
-    yield "pin"
+    yield "led"
 
-    # A pin with "confirm": the user is asked to switch it on, by any command, but not off
-    out, _ = b.say("pump water", [call("pin water_pump on")], ["n"])
+    # A pin with "confirm": the user is asked for each rule that uses it
+    pump = "rule create pump after 0 do pin water_pump on"
+    out, _ = b.say("pump water", [call(pump)], ["n"])
     assert "About to use water_pump (GPIO5)" in out and "water_pump (GPIO5): off" in b.say("/status")[0], out
-    out, req = b.say("pump water", [call("pin water_pump on"), reply("fine")], ["y"])
-    assert outputs(req[1]) == ["ok: water_pump is on"]
+    b.say("pump water", [call(pump), reply("fine")], ["y"])
+    time.sleep(0.1)
     out = b.say("/status")[0]
     assert "water_pump (GPIO5): on" in out and "led (GPIO8): off" in out, out
-    b.say("stop", [call("pin water_pump off"), reply("fine")])
+    b.say("stop", [call("led off leds 1"), reply("fine")])
     assert "water_pump (GPIO5): off" in b.say("/status")[0]
-    out, _ = b.say("blink", [call("pin water_pump blink")], ["n"])
-    assert "Cancelled" in out and "no rules are active" in b.say("/status")[0], out
     yield "pin that needs confirmation"
 
     cases = [
         ("ls -la", "error: 'ls -la' is not an available command, see help"), ("", "error: "),
-        ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help pin", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("pin --help", r"pin - pin PIN on\|off\|toggle - "), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
+        ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help led", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("led --help", "led - LED commands"), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
         ("status", "temp.die_temp: 25 degrees C"), ("status  # look", "temp.die_temp: 25 degrees C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: sensors"),
-        ("pin led", "error: pin: wrong parameter count\npin - pin PIN on|off|toggle - "), ("pin nope on", "error: there is no pin 'nope', only led water_pump button"),
-        ("pin led maybe", "error: 'maybe' must be on, off, toggle or blink MS"), ('pin "led" off', "ok: led is off"),
+        ("led on leds", "error: on: wrong parameter count\non - "), ("led on nope 0", "error: LED device nope not found"),
+        ("led on leds led", "error: Invalid LED number parameter led"), ('led off "leds" 0', "leds: turning off LED 0"),
         ("rule create hot when temp.die_temp -gt 45 do pin led on until temp.die_temp -lt 42 do pin led off", "ok: hot is active"),
         ("rule led on temp.die_temp -gt 45 off temp.die_temp -lt 42", "error: NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not 'on'"),
-        ("pin led blink", "ok: led_blink is active, led toggles every 500 ms"), ("pin led blink 200", "ok: led_blink is active, led toggles every 200 ms"),
-        ("pin led blink fast", "error: 'fast' must be the milliseconds for blink"), ("pin led blink 15", "error: '15' must be"),
-        ("pin led toggle", "ok: led is o"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
+        ("led on leds 7", "error: leds: turning on LED 7\nError: -22\nSwitches an output"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),
+        ("led blink leds 0 200", "error: leds: blinking LED 0"), ("led on leds -1", "error: negative numbers"),
+        ("sleep 1", "error: 'sleep 1' is not an available command"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
         ("rm hot", "error: 'rm hot' is not an available command, see help"), ("call adc_read 0", "error: 'call adc_read 0' is not an available command, see help"),
-        ("pin", "error: pin: wrong parameter count\npin - "), ("sleep  ", "error: sleep: wrong parameter count\nsleep - sleep SECONDS - "), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
+        ("led", r"led - LED commands\nSubcommands:[\s\S]*\nSwitches an output right now"), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
         ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: 'input' is not an available command, see help"), ("function call", "error: "),
         ("function", "function - assembly functions\nSubcommands:"),
         ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\npin_get - "),
@@ -245,7 +244,7 @@ def conversation(b):
     ]
     for i in range(0, len(cases), 5):
         part = cases[i:i + 5]
-        failed = part[-1][1].startswith("error")  # then the LLM is reminded once
+        failed = "error: " in part[-1][1]  # then the LLM is reminded once
         out, req = b.say("try this", [call(*(c for c, _ in part))] + [reply("fine")] * (1 + failed))
         for (c, e), x in zip(part, outputs(req[1]), strict=True):
             assert x.startswith(e) or re.match(e, x), (c, e, x)
@@ -253,11 +252,11 @@ def conversation(b):
     assert "ASSEMBLY MANUAL" in out and "function call name" in out, out
     assert "temp.die_temp: 25 degrees C" in b.say("! status")[0] and "not an available command" in b.say("! ls")[0]
     # Several lines in one call, up to the first error
-    out, req = b.say("try this", [call("# off\n$ pin led on\npin led off\n", "pin led on\nls\nstatus", "help"), reply("fine")])
+    out, req = b.say("try this", [call("# off\n$ led on leds 0\nled off leds 0\n", "led on leds 0\nls\nstatus", "help"), reply("fine")])
     r = outputs(req[1])
-    assert r[0] == "ok: led is on\nok: led is off" and r[2].startswith("You can try"), r
-    assert r[1].startswith("ok: led is on\nerror: 'ls' is not") and r[1].endswith("(The lines after it were not run.)"), r
-    b.say("! pin led off")
+    assert r[0] == "leds: turning on LED 0\nleds: turning off LED 0" and r[2].startswith("You can try"), r
+    assert r[1].startswith("leds: turning on LED 0\nerror: 'ls' is not") and r[1].endswith("(The lines after it were not run.)"), r
+    b.say("! led off leds 0")
     # Arguments that are not usable
     odd = json.loads(call("a", "b", "c"))
     for c, arguments in zip(odd["choices"][0]["message"]["tool_calls"], ["{", '{"cmd":"status"}', {"command": "status"}]):
@@ -269,30 +268,32 @@ def conversation(b):
 
     # Commands of the user: without the LLM, which sees them in the next message
     b.say("/clear")
-    assert "ok: led is on" in b.say("!pin led on")[0] and "ok: led is off" in b.say("\uff01 pin led off")[0]
+    assert "leds: turning on LED 0" in b.say("!led on leds 0")[0] and "leds: turning off LED 0" in b.say("\uff01 led off leds 0")[0]
     assert "not an available command" in b.say("!")[0]
     messages = b.say("what did I do", [reply("fine")])[1][0]["messages"]
     assert [m["role"] for m in messages] == ["system"] + ["user"] * 4, messages
-    assert messages[1]["content"] == "(I ran this command myself)\n$ pin led on\nok: led is on", messages[1]
+    assert messages[1]["content"] == "(I ran this command myself)\n$ led on leds 0\nleds: turning on LED 0", messages[1]
     yield "commands of the user"
 
     # Analog inputs
     b.say("/sim analog0.voltage 1.234")
-    b.say("! sleep 0.3")
+    time.sleep(0.3)
     mv = 1000 * float(re.search(r"analog0.voltage: ([\d.]+) V", b.say("/status")[0])[1])
     now = int(re.search(r"adc_read returned (\d+)", b.say("! function call adc_read 0")[0])[1])
     assert abs(mv - 1234) < 5 and abs(now - 1234) < 5, (mv, now)
     assert "adc_read returned -1" in b.say("! function call adc_read 1")[0]
     # Input pins: read by rules and functions, but never switched. More about rules in rules.py
     assert "pin button (GPIO9): off" in b.say("/status")[0]
-    assert "error: button is an input and cannot be switched. It is off now" in b.say("! pin button on")[0]
+    assert "button is an input and cannot be switched" in b.say("! rule create x every 1 do pin button on")[0]
     assert "ok: pin_get returned 0" in b.say("! function call pin_get button")[0]
     assert "error: pulse_us returned -1" in b.say("! function call pulse_us button 1 20000")[0]
-    b.say("! pin led blink 20")
+    b.say("! rule create blink after 0 do pin led blink 20")
+    time.sleep(0.1)
     for level in (1, 0):
         us = int(re.search(r"returned (\d+)", b.say(f"! function call pulse_us led {level} 90000")[0])[1])
         assert 15000 < us < 25000, us
-    b.say("! pin led off")
+    b.say("! rule rm blink")
+    b.say("! led off leds 0")
     yield "input pins"
 
     # Without the manual, nothing is loaded and nobody is asked. The rest of the answer was
@@ -324,8 +325,8 @@ def conversation(b):
     assert "there is no function 'count'" in b.say("! function rm count")[0]
     assert "there is no 'count' to call" in b.say("! rule create count every 1 do call count")[0]
     # Nothing after a refusal, not even another request
-    out, _ = b.say("count", [call(load(COUNTER), "pin led on")], ["n"])
-    assert "Cancelled. What should be different?" in out and "led is on" not in out and "did not change" not in out, out
+    out, _ = b.say("count", [call(load(COUNTER), "led on leds 0")], ["n"])
+    assert "Cancelled. What should be different?" in out and "turning on" not in out and "did not change" not in out, out
     req = b.say("never mind", [reply("fine")])[1]
     assert [m["content"] for m in req[0]["messages"]][-4:-1] == [
         "The user refused.", "Not run, because of the result before.", "Cancelled. What should be different?"], req
@@ -379,18 +380,18 @@ def conversation(b):
     assert "About to use water_pump" in out and "water_pump (GPIO5): on" in b.say("/status")[0], out
     b.say("! function call pump", user=["n"])
     b.say("! rule create p every 1 do call pump", user=["n"])
-    b.say("! pin water_pump off")
+    b.say("! led off leds 1")
     for name in ("read", "x", "pump"):
         b.say(f"! function rm {name}")
     yield "call"
 
     # The simulated EEPROM, first with commands and then with a function
     out, req = b.say("search", [call("i2c scan i2c0"), call(
-        "i2c write i2c0 50 4 92 34 56\nsleep 0.1\ni2c read i2c0 50 4 3", "i2c write i2c0 0x50 0x05\ni2c direct_read i2c0 50 2\ni2c read i2c0 50 6 1"),
+        "i2c write i2c0 50 4 92 34 56\ni2c read i2c0 50 4 3", "i2c write i2c0 0x50 0x05\ni2c direct_read i2c0 50 2\ni2c read i2c0 50 6 1"),
         reply("fine")])
     assert "\n50: 50 -- " in outputs(req[1])[0] and outputs(req[1])[0].endswith("\n1 devices found on i2c0"), req[1]
     out = outputs(req[2])
-    assert re.fullmatch(r"ok\nok: waited 100 ms\n00000000: 92 34 56 .*", out[0]) and re.fullmatch(
+    assert re.fullmatch(r"ok\n00000000: 92 34 56 .*", out[0]) and re.fullmatch(
         r"ok\n00000000: 34 56 .*\n00000000: 56 .*", out[1]), out
     # It may not be ready yet, so the same command may be tried again
     absent = call("i2c read i2c0 51 0 1")
@@ -430,18 +431,19 @@ def conversation(b):
               "sw a0, ctx.humidity\nret\nbad:\nfail 1")
     fan = "rule create fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off"
     b.say("! i2c write i2c0 50 20 41")
-    out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}\nsleep 0.5\nstatus"),
+    out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}"),
                              reply("fine")], ["y"])
     assert "no input 'humidity', only clock led water_pump button temp.die_temp analog0.voltage" in outputs(req[2])[0], req[2]
-    out = outputs(req[3])[0]
+    time.sleep(0.5)
+    out = outputs(req[3])[0] + b.say("/status")[0]
     assert "ok: sensor returned s0=0 humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write i2c0 50 20 50")
-    b.say("! sleep 0.5")
+    time.sleep(0.5)
     out = b.say("/status")[0]
     assert "humidity: 80 (from read)" in out and "led (GPIO8): on" in out, out
     # Without the sensor, the LED must not stay on
     b.say("! rule rm read")
-    b.say("! sleep 0.3")
+    time.sleep(0.3)
     out = b.say("/status")[0]
     assert "led (GPIO8): off" in out and "humidity: no value, nothing provides it now" in out and "It waits for a value or the time, its pins are off" in out, out
     assert "has no value yet" in b.say("once", [call("function manual"), call("function load <<EOF\n.func x\nlw t0, ctx.humidity\nsw t0, ctx.s0\nret\nEOF\nfunction call x"),
@@ -450,25 +452,15 @@ def conversation(b):
     b.say("! function rm x")
     b.say("! function rm sensor")
     assert "humidity" not in b.say("/status")[0]
-    b.say("! pin led off")
+    b.say("! led off leds 0")
     yield "shared values"
-
-    start = time.time()
-    assert "ok: waited 1500 ms" in b.say("! sleep 1.5")[0] and 1.4 < time.time() - start < 3
-    for bad in ("x", "-1", "61", "1.5m", "99999999999"):
-        assert "must be a number of seconds up to 60" in b.say(f"! sleep {bad}")[0], bad
-    b.send("! sleep 30\r")
-    time.sleep(0.5)
-    b.send(b"\x03")
-    assert "The user stopped it" in b.wait(r"> $")[2]
-    yield "sleep"
 
     # The same mistake again: not tried, then stopped, but remembered for a hint of the user
     b.say("/clear")
     b.say("! function manual")
-    out, req = b.say("count", [call(load(BAD)), call(load(BAD)), call(load(BAD), "pin led on")])
+    out, req = b.say("count", [call(load(BAD)), call(load(BAD)), call(load(BAD), "led on leds 0")])
     assert "exactly the same" in outputs(req[2])[0] and "keeps coming back" in out, out
-    assert "led is on" not in out and "did not change the board" in out, out
+    assert "turning on" not in out and "did not change the board" in out, out
     messages = b.say("use ctx.s0", [reply("fine")])[1][0]["messages"]
     assert "keeps coming back" in messages[-2]["content"] and "ctx.nope" in json.dumps(messages), messages
     # Not a mistake if something changed in between
@@ -491,14 +483,14 @@ def conversation(b):
     # /debug shows only new messages, the reasoning and the untouched answer
     assert "Usage" in b.say("/debug")[0]
     b.say("/debug on")
-    first = json.loads(call("pin led off", text="all right"))
+    first = json.loads(call("led off leds 0", text="all right"))
     first["usage"] = {"prompt_tokens": 12, "completion_tokens": 34}
     first["choices"][0]["message"]["reasoning_content"] = "let me think"
     first = json.dumps(first)
     out, _ = b.say("turn off the LED", [first, reply("fine")])
     for part in ("--- sent ---\n[temp.die_temp: 25 degrees C\n", "]\n\nturn off the LED\n", "--- reasoning ---\nlet me think\n",
-                 "--- answer ---\nall right\n--- commands ---\npin led off\n", "12 tokens in, 34 tokens out, finish reason tool_calls",
-                 "--- sent ---\nok: led is off\n"):
+                 "--- answer ---\nall right\n--- commands ---\nled off leds 0\n", "12 tokens in, 34 tokens out, finish reason tool_calls",
+                 "--- sent ---\nleds: turning off LED 0\n"):
         assert out.count(part) == 1, (part, out)
     b.say("/debug raw")
     out, _ = b.say("howdy", [reply("howdy")])
@@ -588,7 +580,7 @@ def conversation(b):
 
     # One turn that does not fit: no call may be left without a result
     b.say("/clear")
-    out, _ = b.say("too much", [call("pin led on"), call("function manual"), call(*["function manual"] * 12)])
+    out, _ = b.say("too much", [call("led on leds 0"), call("function manual"), call(*["function manual"] * 12)])
     assert "does not fit" in out and "What was done before still applies" in out, out
     messages = b.say("howdy", [reply("howdy")])[1][0]["messages"]
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"], messages

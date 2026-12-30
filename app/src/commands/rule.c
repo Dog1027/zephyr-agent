@@ -47,6 +47,21 @@ int command_check_name(const struct shell *sh, const char *name)
     return 0;
 }
 
+bool command_confirm_pins(const struct shell *sh, uint32_t mask)
+{
+    for (size_t i = 0; i < NUM_PINS; i++) {
+        if ((mask & BIT(pins[i].gpio)) == 0 || !pins[i].confirm) {
+            continue;
+        }
+        printk("About to use %s (GPIO%u). ", pins[i].name, pins[i].gpio);
+        if (!console_confirm("Continue?")) {
+            shell_print(sh, "The user refused.");
+            return false;
+        }
+    }
+    return true;
+}
+
 /* The source of what a call action names: a loaded function, or one that calls a built-in one with its numbers */
 static int find_source(const struct shell *sh, const struct rule_call *call, char *buf, size_t cap,
     struct runtime_source *source)
@@ -441,33 +456,3 @@ SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
         "the way back", cmd_manual, 1, 0),
     SHELL_SUBCMD_SET_END);
 SHELL_CMD_ARG_REGISTER(rule, &rule_commands, "what to do when", cmd_rule, 1, SHELL_OPT_ARG_CHECK_SKIP);
-
-int command_blink(const struct shell *sh, const struct fasm_pin *pin, uint32_t ms)
-{
-    struct rule rule = {
-        .kind = RULE_AFTER, .num_branches = 1, .branch[0].num_steps = 1, .gpio_used = BIT(pin->gpio),
-        .step[0] = { .action = RULE_BLINK, .gpio = pin->gpio, .arg = ms },
-    };
-    char name[MAX_PIN_NAME + 7];
-    size_t failed;
-
-    snprintf(name, sizeof(name), "%s_blink", pin->name);
-    if (!command_confirm_pins(sh, rule.gpio_used)) {
-        return -ECANCELED;
-    }
-    if (runtime_start_rule(name, &rule, NULL, 0, &command_fasm, &failed) != RUNTIME_OK) {
-        return command_print_error(sh, RUNTIME_E_FULL, "", 0);
-    }
-    rule_list_add(name, command_input.line, false, false);
-    shell_print(sh, "ok: %s is active, %s toggles every %u ms", name, pin->name, (unsigned int)ms);
-    return 0;
-}
-
-void command_end_blink(const struct fasm_pin *pin)
-{
-    char name[MAX_PIN_NAME + 7];
-
-    snprintf(name, sizeof(name), "%s_blink", pin->name);
-    runtime_stop_rule(name);
-    rule_list_remove(name);
-}
