@@ -33,6 +33,9 @@
 #error "agent-i2c: bus points to a disabled node"
 #endif
 #define BOARD_I2C DT_PHANDLE(DT_PATH(agent_i2c), bus)
+/* Its first label in the devicetree, for the commands of Zephyr: "i2c0" */
+#define BOARD_I2C_LABEL(label) STRINGIFY(label),
+#define BOARD_I2C_NAME GET_ARG_N(1, DT_FOREACH_NODELABEL(BOARD_I2C, BOARD_I2C_LABEL))
 #endif
 
 /* Configures all agent pins and switches the outputs off */

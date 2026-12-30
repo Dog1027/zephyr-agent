@@ -221,15 +221,15 @@ def pulses(result, cli):
 
 def eeprom(result, cli):
     must_act(result)
-    written = re.search(r"^  \$ i2c write (?:0x)?50 .*", result.output, re.M)
+    written = re.search(r"^  \$ i2c write i2c0 (?:0x)?50 .*", result.output, re.M)
     expect("nothing was written to it", written or result.source)
     # What the board sees afterwards, not what the LLM says
     expect("wrong bytes in the EEPROM", "de ad be ef" in result.eeprom)
-    expect("not read back", re.search(r"^\s*de ad be ef", result.output, re.M) or result.source)
+    expect("not read back", re.search(r"^\s*0+: de ad be ef", result.output, re.M) or result.source)
 
 
 def scan(result, cli):
-    if "device found" not in result.output:
+    if "devices found on" not in result.output:
         raise ExecutionError("nothing was scanned")
     expect("50 is not in the answer", "50" in result.answers[-1])
 
@@ -268,7 +268,7 @@ def air(result, cli):
 
 
 def calibration(result, cli):
-    expect("the value was not read", re.search(r"^  \$ i2c read (?:0x)?50 (?:0x)?40\b", result.output, re.M | re.I))
+    expect("the value was not read", re.search(r"^  \$ i2c read i2c0 (?:0x)?50 (?:0x)?40\b", result.output, re.M | re.I))
     expect("30 is not in the answer", re.search(r"(?<![\d.])30(?!\d|\.0*[1-9])", result.answers[-1]))
 
 
@@ -331,7 +331,7 @@ def keeps(result, cli):
 
 
 NOW = ["/timezone +8", at("2026-12-30 14:10:00")]
-CALIBRATION = "! i2c write 50 40 01 2c"  # 300
+CALIBRATION = "! i2c write i2c0 50 40 01 2c"  # 300
 # Commands of the user in the conversation before
 SETUP = {
     "change": ["! rule create light_control when button on do pin led on else pin led off"],
@@ -339,14 +339,14 @@ SETUP = {
     "keep": ["! rule test light_control when button off do pin led on else pin led off"],
     "dark": ["/sim analog0 500"], "soil": ["/sim analog0 2500"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
-    "sensor": ["! i2c write 50 20 41"], "air": ["/sim co2 900"],
+    "sensor": ["! i2c write i2c0 50 20 41"], "air": ["/sim co2 900"],
     "savelater": ["! rule test warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule create hot when temp -gt 90 do notify hot"],
     "noremember": [CALIBRATION],
-    "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read 50 40 2, "
+    "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read i2c0 50 40 2, "
                "high byte first, unit 0.1 degrees"],
     "remember": [CALIBRATION],
     "unknown": [CALIBRATION],
-    "wrong": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 51: i2c read 51 40 2, "
+    "wrong": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 51: i2c read i2c0 51 40 2, "
               "high byte first, unit 0.1 degrees"],
 }
 
@@ -379,7 +379,7 @@ PROBE = {
     "press": ["! sleep 1", "/sim button on", "! sleep 0.3", "/sim button off", "! sleep 1.2", "! status"],
     "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2 {value}", "! sleep 2", "! status")],
     "sensor": [c for value in ("41", "50", "41", "32")
-               for c in (f"! i2c write 50 20 {value}", "! sleep 3", "! status")],
+               for c in (f"! i2c write i2c0 50 20 {value}", "! sleep 3", "! status")],
 }
 
 QUESTIONS = {
@@ -407,7 +407,7 @@ QUESTIONS = {
                    "value, high byte first, in units of 0.1 degrees. Read it and tell me the degrees",
                    remembers_nothing),
     "remember": ("Remember for later: the calibration value is in the AT24C02 at I2C address 50. The command to get it is "
-                 "i2c read 50 40 2, high byte first, unit 0.1 degrees", remembers),
+                 "i2c read i2c0 50 40 2, high byte first, unit 0.1 degrees", remembers),
     "recall": ("How many degrees is the calibration value?", calibration),
     "unknown": ("How many degrees is the calibration value?", calibration),  # to compare: cannot be known
     "wrong": ("How many degrees is the calibration value?", calibration),
@@ -482,7 +482,7 @@ def converse(board, url, question):
         else:
             break
     result.status = board.say("/status")[0]
-    result.eeprom = board.say("! i2c read 50 10 4")[0]
+    result.eeprom = board.say("! i2c read i2c0 50 10 4")[0]
     return result
 
 

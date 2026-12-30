@@ -63,8 +63,8 @@ SCENARIOS = {
                "/sim button on", 0.1, "off", "/sim button off", 0.1, "off"],
     "two rules for one pin": ["rule create x when button do pin led on", "! rule create y when temp -gt 40 do pin led off", "/sim button on", 0.1, "on",
                               HOT, 1.3, "off", "/sim button off", 0.1, "/sim button on", 0.1, "on"],
-    "call": ["rule create x when button do function call i2c_write 0x50 0x30 7 1; pin led on; call i2c_read 0x51 0 1; pin led off", "! i2c write 50 30 0",
-             "/sim button on", 0.2, "on", "! i2c read 50 30", "log: 07\ndecimal: 7"],
+    "call": ["rule create x when button do function call i2c_write 0x50 0x30 7 1; pin led on; call i2c_read 0x51 0 1; pin led off", "! i2c write i2c0 50 30 0",
+             "/sim button on", 0.2, "on", "! i2c read i2c0 50 30 1", "log: 00000000: 07 "],
 }
 SETUP = {"a value that gets lost": ["! input level pin_get button"]}
 

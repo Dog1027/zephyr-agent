@@ -22,7 +22,7 @@ pins[], inputs[]                tables in the firmware
 | `agent-pins` | Digital outputs and inputs | `pin`, conditions with `on` and `off` |
 | `agent-analog` | Voltages from 0 to about 3300 mV | Conditions with numbers |
 | `agent-sensors` | Sensors with a Zephyr driver | Conditions with numbers |
-| `agent-i2c` | The bus for I2C devices without a node | `i2c`, `input` |
+| `agent-i2c` | The bus for I2C devices without a node | `input`, and `i2c` for you |
 
 The LLM can only use what is listed there. It has no access to other GPIOs.
 
@@ -194,9 +194,9 @@ agent-i2c {
 ```
 
 Without this node, the firmware has no I2C commands. The pins and the speed belong to the node of the bus, here `&i2c0`.
-With it, the user can use a device without a node, but has to say that it is on I2C, and its address and registers:
-"read 2 bytes from register 40 of the I2C device 50". The descriptions of the `i2c` commands tell the LLM not to use them otherwise. It is not made for more than
-that: a sensor that is used regularly belongs into `agent-sensors`.
+With it, you can use the `i2c` commands of Zephyr with `!`, for example to test a new device. The LLM is not told about them:
+small LLMs misread their output. For the LLM, a sensor belongs into `agent-sensors`. Without a driver, `input` provides its value: say that
+the device is on I2C, with its address and register.
 
 Pins and analog inputs need different names. The build stops with a message if a GPIO is used twice, is used as a pin and
 as an analog input, or belongs to the flash or USB. All pins must be of the same GPIO controller, and all

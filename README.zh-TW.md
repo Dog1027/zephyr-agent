@@ -87,15 +87,15 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | `memory create NAME TEXT`、`memory rm NAME`、`memory list` | 長期記憶 |
 | `help`、`help COMMAND` | 所有指令，或只看一個。`help rule` 說明規則的完整寫法，`help function` 是組語手冊 |
 
-需要參數的指令，單獨輸入時會顯示用法，例如 `! rule`。
+`i2c` 是 Zephyr 內建的指令，`i2c0` 是匯流排名稱；只給你用，因為小模型容易看錯它的輸出。需要參數的指令，單獨輸入時會顯示用法，例如 `! rule`。
 
 以下是給你用的。LLM 不會被告知有這些指令，因為同一件事有好幾種指令時，它常常選錯：
 
 | 指令 | 用途 |
 | --- | --- |
-| `i2c scan`、`i2c read DEVICE REG [COUNT]` | 列出連接的裝置、最多讀 32 個位元組 |
-| `i2c write DEVICE REG [BYTE...]` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
-| `i2c direct_read DEVICE [COUNT]` | 不送暫存器，直接讀 |
+| `i2c scan i2c0`、`i2c read i2c0 ADDR REG [COUNT]` | 列出連接的裝置、最多讀 32 個位元組 |
+| `i2c write i2c0 ADDR REG [BYTE...]` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
+| `i2c direct_read i2c0 ADDR [COUNT]` | 不送暫存器，直接讀 |
 
 * `i2c` 指令的數字都是十六進位。`function call` 與 `input` 是十進位，十六進位要加 `0x`。
 * 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。`help` 與給 LLM 的說明由同一張表產生。
@@ -171,7 +171,7 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 記下裝置的用法，LLM 下次不必重新摸索。可以自己輸入，或叫 LLM 記住；它不會主動記。
 
 ```
-! memory create sht31 at 44: i2c write 44 2400, sleep 0.02, i2c direct_read 44 6. temp = -45 + 175 * raw / 65535
+! memory create sht31 at 44: i2c write i2c0 44 2400, sleep 0.02, i2c direct_read i2c0 44 6. temp = -45 + 175 * raw / 65535
 ```
 
 最多 8 則、每則 200 bytes，存在 Flash，並放進每次請求。滿了會忘掉最舊的一則並顯示出來。

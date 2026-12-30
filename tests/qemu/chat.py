@@ -148,7 +148,7 @@ def test(b):
         ("pin led blink fast", "error: 'fast' must be the milliseconds for blink"), ("pin led blink 15", "error: '15' must be"),
         ("pin led toggle", "ok: led is o"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
         ("rm hot", "error: rm: command not found. Did you mean:\nrule rm NAME\nfunction rm NAME"), ("call adc_read 0", "error: call: command not found. Did you mean:\nfunction call NAME"),
-        ("pin", "pin PIN on|off|toggle\npin PIN blink MS"), ("sleep  ", "sleep SECONDS"), ("i2c", "i2c scan\ni2c read DEVICE"), ("memory rm", "error: "),
+        ("pin", "pin PIN on|off|toggle\npin PIN blink MS"), ("sleep  ", "sleep SECONDS"), ("i2c", "i2c scan i2c0\ni2c read i2c0 ADDR"), ("memory rm", "error: "),
         ("memory", "memory create NAME TEXT\nmemory rm NAME\nmemory list"), ("memory x", "error: 'x' must be"), ("rule", "rule create NAME when"), ("input", "input NAME "), ("function call", "error: "),
         ("function", "function load <<EOF\nfunction call NAME [NUMBER...]\nfunction save NAME\nfunction rm NAME\nfunction list"),
         ("function run x", "error: 'run' must be load, call, save, rm or list"), ("function rm", "error: "), ("function list", "Of the firmware:\npin_get - "),
@@ -328,45 +328,34 @@ def test(b):
     yield "call"
 
     # The simulated EEPROM, first with commands and then with a function
-    out, req = b.say("search", [call("i2c scan"), call(
-        "i2c write 50 4 92 34 56\nsleep 0.1\ni2c read 50 4 3", "i2c write 0x50 0x05\ni2c direct_read 50 2\ni2c read 50 6"),
+    out, req = b.say("search", [call("i2c scan i2c0"), call(
+        "i2c write i2c0 50 4 92 34 56\nsleep 0.1\ni2c read i2c0 50 4 3", "i2c write i2c0 0x50 0x05\ni2c direct_read i2c0 50 2\ni2c read i2c0 50 6 1"),
         reply("fine")])
-    assert outputs(req[1]) == ["1 device found: 0x50"], req[1]
-    assert outputs(req[2]) == [
-        "ok: device 0x50, register 0x04: wrote 3 bytes: 92 34 56\nok: waited 100 ms\n92 34 56\ndecimal: 146 52 86",
-        "ok: device 0x50, register 0x05: sent without data\n34 56\ndecimal: 13398 if the high byte is first, "
-        "22068 if the low byte is first\n56\ndecimal: 86"], req[2]
+    assert "\n50: 50 -- " in outputs(req[1])[0] and outputs(req[1])[0].endswith("\n1 devices found on i2c0"), req[1]
+    out = outputs(req[2])
+    assert re.fullmatch(r"ok\nok: waited 100 ms\n00000000: 92 34 56 .*", out[0]) and re.fullmatch(
+        r"ok\n00000000: 34 56 .*\n00000000: 56 .*", out[1]), out
     # It may not be ready yet, so the same command may be tried again
-    absent = call("i2c read 51 0 1")
+    absent = call("i2c read i2c0 51 0 1")
     out, req = b.say("read", [absent, absent, absent, reply("fine"), reply("fine")])
-    assert all(outputs(x)[0] == "error: device 0x51 does not answer" for x in req[1:4]), req[-1]
-    cases = {"i2c read": "error: ", "i2c read a0 0": "error: 'a0' is not a 7-bit device address: a hexadecimal number from 0 to 7f",
-             "i2c read 50 0 -1": "error: '-1' is not a number of bytes", "i2c read 50 0 0": "error: '0' is",
-             "i2c read 50 0 21": "error: '21' is", "i2c direct_read 50 ffffffff": "error: 'ffffffff' is",
-             "i2c write 50 4 100": "error: '100' is not one byte", "i2c write 50 4 0x": "error: '0x' is", "i2c write 50 12345": "error: '12345' is"}
-    for c, e in cases.items():
+    assert all(outputs(x)[0] == "error: Failed to read from device: 51" for x in req[1:4]), req[-1]
+    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "device driver 50 not found.\nusage: i2c read i2c0 ADDR REG [COUNT]",
+                 "i2c read i2c0 50 0 -1": "error: the numbers for i2c cannot be negative",
+                 "i2c speed i2c0 1": "command not found", "i2c recover i2c0": "command not found"}.items():
         out = b.say(f"! {c}")[0]
-        assert e in out and "\nusage: i2c " in out, (c, out)
-    assert "command not found" in b.say("! i2c speed 1")[0]
+        assert e.lower() in out.lower(), (c, out)
+    # More than fits is cut off
+    assert b.say("! i2c read i2c0 50 0 ffffffff")[0].count("\n000000") == 2
     many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
-    assert f"\n{many}" in b.say(f"! i2c write 50 40 {many}")[0] + b.say("! i2c read 50 40 8")[0]
-    b.say("! i2c write 50 4 " + "0 " * 32)  # the longest one
+    assert many in b.say(f"! i2c write i2c0 50 40 {many}")[0] + b.say("! i2c read i2c0 50 40 8")[0]
+    b.say("! i2c write i2c0 50 4 " + "0 " * 32)  # the longest one
     out, req = b.say("write", [call("help function"), call(load(EEPROM) + "\nfunction call eeprom\nfunction rm eeprom"), reply("fine")], ["y"])
     assert f"\nok: eeprom returned s0=0 s1={0x923456} s2={0x3456} s3=-1 s4=-1 s5=-1\n" in outputs(req[2])[0], req[2]
-    b.say("! i2c write 50 40 01 2c ff fe 85")
-    for args, expected in {
-            "40 2": "01 2c\ndecimal: 300 if the high byte is first, 11265 if the low byte is first",
-            "42 2": "ff fe\ndecimal: 65534 (signed -2) if the high byte is first, 65279 (signed -257) if the low byte is first",
-            "44": "85\ndecimal: 133 (signed -123)", "41": "2c\ndecimal: 44",
-            "40 3": "01 2c ff\ndecimal: 1 44 255"}.items():
-        assert b.say(f"! i2c read 50 {args}")[0].endswith("\n" + expected), (args, expected)
-    assert "decimal" not in b.say("! i2c read 50 40 9")[0]
-    assert "ok: device 0x50, register 0x0040: wrote 1 byte: 07" in b.say("! i2c write 50 0040 7")[0]
     yield "I2C"
 
     # The same functions as in assembly
     b.say("/clear")
-    b.say("! i2c write 50 40 01 2c")
+    b.say("! i2c write i2c0 50 40 01 2c")
     for c, e in {"i2c_read 0x50 0x40 2": "ok: i2c_read returned 300 (0x12c)", "i2c_read 80 64 1": "ok: i2c_read returned 1 (0x1)",
                  "i2c_write 0x50 0x40 -2 2": "ok: i2c_write returned 0 (0x0)", "pin_get led": "ok: pin_get returned 0 (0x0)",
                  "i2c_read 0x51 0 1": "error: i2c_read returned -1. a0 = device address",
@@ -374,7 +363,7 @@ def test(b):
                  "pin_set led 1": "error: there is no 'pin_set' to call, only and:\npin_get - ", "notify 1": "error: there is no",
                  }.items():
         assert e in b.say(f"! function call {c}")[0], (c, e)
-    assert "ff fe" in b.say("! i2c read 50 40 2")[0]
+    assert "ff fe" in b.say("! i2c read i2c0 50 40 2")[0]
     assert "led (GPIO8): off" in b.say("/status")[0]
     yield "call: functions"
 
@@ -382,13 +371,13 @@ def test(b):
     sensor = (".func sensor\n.out humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall i2c_read\nbltz a0, bad\n"
               "sw a0, ctx.humidity\nret\nbad:\nfail 1")
     fan = "rule create fan when humidity -gt 70 do pin led on until humidity -lt 60 do pin led off"
-    b.say("! i2c write 50 20 41")
+    b.say("! i2c write i2c0 50 20 41")
     out, req = b.say("fan", [call("help function"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}\nsleep 0.5\nstatus"),
                              reply("fine")], ["y"])
     assert "no input 'humidity', only temp analog0 co2 clock led water_pump button. Others are provided with the command input" in outputs(req[2])[0], req[2]
     out = outputs(req[3])[0]
     assert "ok: sensor returned s0=0 humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
-    b.say("! i2c write 50 20 50")
+    b.say("! i2c write i2c0 50 20 50")
     b.say("! sleep 0.5")
     out = b.say("/status")[0]
     assert "humidity: 80 (from read)" in out and "led (GPIO8): on" in out, out
@@ -404,10 +393,10 @@ def test(b):
     b.say("! function rm sensor")
     assert "humidity" not in b.say("/status")[0]
     # The same without writing a function
-    b.say("! i2c write 50 20 41")
+    b.say("! i2c write i2c0 50 20 41")
     assert "ok: read_humidity is active, also after a restart, humidity is 65 now" in b.say("! input humidity i2c_read 0x50 0x20 1")[0]
     b.say("! " + fan)
-    b.say("! i2c write 50 20 50")
+    b.say("! i2c write i2c0 50 20 50")
     b.say("! sleep 1.3")
     out = b.say("/status")[0]
     assert "humidity: 80 (from read_humidity)" in out and "led (GPIO8): on" in out, out

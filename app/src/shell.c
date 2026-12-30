@@ -80,14 +80,14 @@ static const struct allowed {
     { "help function", "", "the assembly manual, read it before function load" },
     { "help", "[COMMAND]", "this list, or only what is about COMMAND" },
 #ifdef BOARD_I2C
-    { "i2c scan", "", "only if the user's message is about I2C: list the addresses of the devices" },
-    { "i2c read", "DEVICE REG [COUNT]", "only for a device of which the user said that it is on I2C, or if you "
-        "remember such a command: read COUNT bytes from register REG on, for a memory chip the address in it. In all "
-        "i2c commands, all numbers are hexadecimal, with or without 0x" },
-    { "i2c write", "DEVICE REG [BYTE...]", "write every BYTE to register REG on, there is no COUNT. For devices with "
-        "16-bit commands, REG is the command, for example 2400", true },
-    { "i2c direct_read", "DEVICE [COUNT]", "read without sending a register first, for example the answer to a "
-        "command" },
+    /* Of Zephyr. Not told to the LLM: small ones misread the table of scan, and convert the bytes wrongly. */
+    { "i2c scan", BOARD_I2C_NAME, "a table of the addresses that answer", false, true },
+    { "i2c read", BOARD_I2C_NAME " ADDR REG [COUNT]", "read COUNT bytes from register REG on. In all i2c commands, all "
+        "numbers are hexadecimal, with or without 0x", false, true },
+    { "i2c write", BOARD_I2C_NAME " ADDR REG [BYTE...]", "write every BYTE to register REG on, there is no COUNT. For "
+        "devices with 16-bit commands, REG is the command, for example 2400", true, true },
+    { "i2c direct_read", BOARD_I2C_NAME " ADDR [COUNT]", "read without sending a register first, for example the "
+        "answer to a command", false, true },
 #endif
 };
 
@@ -318,6 +318,12 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     if (comment != NULL) {
         *comment = '\0';
     }
+    /* Zephyr does not check for a negative COUNT, and would write behind its buffer */
+    if (matches(line, "i2c") && strchr(line, '-') != NULL) {
+        result.output = "error: the numbers for i2c cannot be negative";
+        result.failed = true;
+        return result;
+    }
     command_input = (struct command_input){
         .line = line,
         .body = start + n,
@@ -333,7 +339,7 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     result.failed = ret < 0 && !result.refused;
     result.temporary = ret == -EIO;
     result.changed = ret == 0 && entry->changes;
-    /* The shell itself also returns -EINVAL for a wrong number of arguments */
-    result.output = output(sh, result.failed, ret == -EINVAL ? line : NULL);
+    /* The shell itself also returns -EINVAL for a wrong number of arguments. -ENODEV: without the bus. */
+    result.output = output(sh, result.failed, ret == -EINVAL || ret == -ENODEV ? line : NULL);
     return result;
 }
