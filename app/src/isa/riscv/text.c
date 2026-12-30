@@ -62,7 +62,27 @@ const char isa_example[] =
     "call delay_us\n"
     "addi t0, t0, -1\n"
     "bnez t0, again\n"
-    "ret\n";
+    "ret\n"
+    "\nMeasuring: the speed of a fan with a signal on a pin called tacho, 2 pulses per turn, as a value for rules:\n"
+    ".func fan_speed\n"
+    ".out rpm          # before the first instruction\n"
+    "li a0, tacho\n"
+    "li a1, 1\n"
+    "li a2, 40000      # wait 40 ms at most\n"
+    "call pulse_us\n"
+    "blt a0, zero, bad # if there was no pulse\n"
+    "mv t0, a0         # t0 = result, how long the pulse was in us\n"
+    "# on and off are equally long, 2 pulses per turn: one turn is t0 * 4\n"
+    "li t1, 4\n"
+    "mul t0, t0, t1\n"
+    "li t1, 60000000   # us per minute\n"
+    "div t0, t1, t0    # t0 = t1 / t0\n"
+    "sw t0, ctx.rpm\n"
+    "ret\n"
+    "bad:              # no pulse: rpm stays as it was\n"
+    "fail 1\n"
+    "One rule runs it, others use the value: rule create measure every 1 do call fan_speed, then "
+    "rule create slow when rpm -lt 500 do pin led on else pin led off\n";
 
 void isa_write_call(char *buf, size_t cap, const char *name, const char *function,
     const int32_t *args, size_t num_args)

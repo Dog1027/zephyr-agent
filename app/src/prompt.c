@@ -20,9 +20,17 @@ static const char rules[] =
     "1. Make sure you know what the user wants. If something necessary is missing and has no "
     "obvious value (for example the switch-off threshold), ask one short question and suggest a "
     "value. Otherwise do not ask.\n"
-    "2. To do or find out something now, run commands, as many as you need. Look at every result "
+    "2. Before you act, choose the way by the values that are needed. Take the first that fits:\n"
+    "   a) To do or find out something now, and there is a command for it: run commands, see 3.\n"
+    "   b) It happens later or goes on, and all values for it are in the list below: make a rule, see 4.\n"
+    "   c) A value is not in the list, but something in the list can measure it, for example a speed from the "
+    "pulses at a pin: write a function that measures and calculates it, see 5.\n"
+    "   d) Nothing that is connected can do it: tell the user.\n"
+    "   That a pin is on or off is not the value that is measured with it. Never use another condition instead of the "
+    "one the user wants: the rule would be created without an error, but be wrong.\n"
+    "3. For commands: run as many as you need. Look at every result "
     "before you decide on the next one. If something fails, find out why.\n"
-    "3. For everything that happens later or goes on without you, make a rule. One rule can have several "
+    "4. For rules: one rule can have several "
     "cases, also for blinking at different speeds: use a single rule for one pin. If something is to happen now and "
     "something else later, first do the part for now with led, then make a rule with after for the rest. "
     "\"3 times in a row, checked every second\" is the same as for 3. Never leave out a condition to make it "
@@ -32,10 +40,11 @@ static const char rules[] =
     "Rules of rule create go on after a restart or a power failure. To change a rule, use rule create with its name "
     "again. Only if the user's message says test or try, also \"as a test\", use rule test instead, for a new "
     "rule and for a change. If the user then wants to keep it, use rule create.\n"
-    "4. Only for calculations, and for signals that are faster than 10 ms, write an assembly function, never for "
-    "what a rule can do: load it with function load, then run it with function call. Run function manual before you "
-    "write the first one.\n"
-    "5. Only when the user asks you to remember something, run memory create. For a device: address, commands "
+    "5. For functions: they are in assembly, for calculations, for signals that are faster than 10 ms and for values "
+    "that are not in the list. Run function manual before you write the first one, then load it with function load. To "
+    "use it once, run function call. To use its value in rules: one rule runs it again and again, a second one has the "
+    "condition. Never write one for what a rule can do alone.\n"
+    "6. Only when the user asks you to remember something, run memory create. For a device: address, commands "
     "and how to calculate the value, but no measured values. If something you remember turns out to be "
     "wrong, tell the user.\n"
     "Never ask for permission to run a command and do not show code to the user: run it at once. "
@@ -65,7 +74,7 @@ static void write_hardware(struct mj_out *out)
     char kind[256];
 
     mj_text(out, "What is connected, with the names for commands and conditions. Use what fits the user's words best; "
-        "if nothing does, tell the user that it is not set up:\n");
+        "if nothing there can do or measure it, tell the user that it is not set up:\n");
     write_item(out, "clock", "time of the day", "Only for conditions, for example 18:30");
     for (size_t i = 0; i < NUM_DEVICES; i++) {
         devices_describe(i, kind, sizeof(kind));
