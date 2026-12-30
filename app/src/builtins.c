@@ -47,7 +47,7 @@ static int32_t builtin_delay_us(const int32_t *a)
     return 0;
 }
 
-#ifdef BOARD_ANALOG
+#if AGENT_NUM_ANALOG > 0
 static int32_t builtin_adc_read(const int32_t *a)
 {
     int32_t mv = a[0] >= 0 && a[0] < 32 ? board_sample_analog((uint8_t)a[0]) : -1;
@@ -91,9 +91,9 @@ static int32_t builtin_pulse_us(const int32_t *a)
     return (int32_t)k_cyc_to_us_floor32(k_cycle_get_32() - begin);
 }
 
-#ifdef BOARD_I2C
+#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
 
-static const struct device *const i2c = DEVICE_DT_GET(BOARD_I2C);
+static const struct device *const i2c = DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c));
 
 /* With a short circuit, the bus blocks each transfer for 500 ms. The function still ends, so this is
  * no reason to reset the chip.

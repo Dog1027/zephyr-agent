@@ -124,8 +124,8 @@ struct target {
 static const struct target targets[] = {
     AGENT_PINS(LED)
     AGENT_PINS(GPIO)
-#ifdef BOARD_I2C
-    { "i2c", DEVICE_DT_GET(BOARD_I2C), -1 },
+#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
+    { "i2c", DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c)), -1 },
 #endif
     { "" }, /* never empty */
 };

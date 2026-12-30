@@ -251,7 +251,7 @@ static void test_loops(void)
     runtime_stop_rule("busy");
 }
 
-#if defined(BOARD_ANALOG) && !defined(CONFIG_ADC_EMUL)
+#if AGENT_NUM_ANALOG > 0 && !defined(CONFIG_ADC_EMUL)
 #include <zephyr/drivers/gpio.h>
 
 /* The first analog input, on its GPIO: the internal resistors change its voltage */

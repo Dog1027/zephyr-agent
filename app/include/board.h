@@ -22,10 +22,14 @@
 #include "agent_node.h"
 #include "port.h"
 
-/* The bus that the command i2c may use, and that of i2c_read and i2c_write in assembly */
-#if defined(CONFIG_I2C) && DT_NODE_HAS_PROP(AGENT_NODE, i2c)
-#define BOARD_I2C DT_PHANDLE(AGENT_NODE, i2c)
-#if !DT_NODE_HAS_STATUS(BOARD_I2C, okay)
+/* The property i2c of the node agent is the bus that the command i2c may use, and that of i2c_read and
+ * i2c_write in assembly
+ */
+#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
+#ifndef CONFIG_I2C
+#error "agent: i2c needs CONFIG_I2C"
+#endif
+#if !DT_NODE_HAS_STATUS(DT_PHANDLE(AGENT_NODE, i2c), okay)
 #error "agent: i2c points to a disabled node"
 #endif
 #endif
@@ -51,7 +55,6 @@ void board_simulate_input(uint8_t gpio, bool on);
 #ifndef CONFIG_ADC
 #error "agent: analog inputs need CONFIG_ADC"
 #endif
-#define BOARD_ANALOG
 /* A single sample of the analog input at this GPIO, in millivolts, or a negative error */
 int32_t board_sample_analog(uint8_t gpio);
 #ifdef CONFIG_ADC_EMUL

@@ -11,10 +11,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "agent_node.h"
 #include "board.h"
 #include "fasm.h"
 
-#ifdef BOARD_I2C
+#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
 #define BUILTINS_I2C(X)                                                                              \
     X(i2c_read, 3, 0,                                                                             \
         "a0 = device address, a1 = register, a2 = number of bytes 1-3; result: the bytes as one " \
@@ -30,7 +31,7 @@
 #define BUILTINS_I2C(X)
 #endif
 
-#ifdef BOARD_ANALOG
+#if AGENT_NUM_ANALOG > 0
 #define BUILTINS_ANALOG(X)                                                                           \
     X(adc_read, 1, 0,                                                                             \
         "for signals that change fast: a0 = GPIO number of an analog input; result: its voltage " \
