@@ -10,6 +10,7 @@
 #include "builtins.h"
 #include "clock.h"
 #include "crash.h"
+#include "devices.h"
 #include "events.h"
 #include "isa.h"
 
@@ -187,13 +188,14 @@ static void end(struct active_rule *r)
     r->used = false;
 }
 
-/* Whether all that it reads is known. Otherwise, it waits with its pins off, so that they do not stay on
+/* Reads what the conditions need, and returns whether all is known. Otherwise, it waits with its pins off, so that they do not stay on
  * because of an old value.
  */
 static bool has_values(struct active_rule *r)
 {
     struct clock_time now;
-    bool missing = (r->vars_in & ~vars_valid) != 0 || (r->rule.needs_clock && !clock_get(&now));
+    bool missing = (r->vars_in & ~vars_valid) != 0 || (r->rule.needs_clock && !clock_get(&now))
+        || !rule_read(&r->rule, &r->state);
 
     if (missing && !r->waiting) {
         board_pins_off(r->gpio_used);
@@ -457,20 +459,20 @@ enum runtime_err runtime_stop_rule(const char *name)
 
 /* --- Inputs --- */
 
-enum { INPUT_TIME_MS, INPUT_CLOCK, INPUT_PINS, INPUT_VARS = INPUT_PINS + NUM_PINS };
+enum { INPUT_TIME_MS, INPUT_CLOCK, INPUT_VARS, INPUT_DEVICES = INPUT_VARS + FASM_MAX_VARS };
 
 int runtime_find_input(const char *name)
 {
+    int value = devices_find_value(name);
+
+    if (value >= 0) {
+        return INPUT_DEVICES + value;
+    }
     if (strcmp(name, "time_ms") == 0) {
         return INPUT_TIME_MS;
     }
     if (strcmp(name, "clock") == 0) {
         return INPUT_CLOCK;
-    }
-    for (int i = 0; i < NUM_PINS; i++) {
-        if (strcmp(name, pins[i].name) == 0) {
-            return INPUT_PINS + i;
-        }
     }
     for (int i = 0; name[0] != '\0' && i < FASM_MAX_VARS; i++) {
         if (strcmp(name, var_names[i]) == 0) {
@@ -482,36 +484,41 @@ int runtime_find_input(const char *name)
 
 uint32_t runtime_input_vars(int input)
 {
-    return input >= INPUT_VARS ? BIT(input - INPUT_VARS) : 0;
+    return input >= INPUT_VARS && input < INPUT_DEVICES ? BIT(input - INPUT_VARS) : 0;
 }
 
-int32_t runtime_input_value(int input)
+bool runtime_input_value(int input, int64_t *milli)
 {
     struct clock_time now;
 
-    if (input >= INPUT_VARS) {
-        return var_values[input - INPUT_VARS];
+    if (input >= INPUT_DEVICES) {
+        return devices_read(input - INPUT_DEVICES, milli) == 0;
     }
-    if (input >= INPUT_PINS) {
-        return board_pin_is_on(pins[input - INPUT_PINS].gpio);
+    if (input >= INPUT_VARS) {
+        *milli = (int64_t)var_values[input - INPUT_VARS] * MILLI;
+        return (vars_valid & BIT(input - INPUT_VARS)) != 0;
     }
     if (input == INPUT_CLOCK) {
-        clock_get(&now);
-        return now.minute;
+        *milli = clock_get(&now) ? (int64_t)now.minute * MILLI : -1;
+        return *milli >= 0;
     }
-    return (int32_t)k_uptime_get();
+    *milli = k_uptime_get() * MILLI;
+    return true;
 }
 
 void runtime_input_names(char *buf, size_t cap)
 {
     size_t n = (size_t)snprintf(buf, cap, " clock");
 
-    for (size_t i = 0; i < NUM_PINS; i++) {
-        n += snprintf(buf + MIN(n, cap), cap - MIN(n, cap), " %s", pins[i].name);
+    for (int i = devices_next_value(-1); i >= 0 && n < cap; i = devices_next_value(i)) {
+        char name[DEVICES_MAX_VALUE_NAME + 1];
+
+        devices_value_name(i, name, sizeof(name));
+        n += (size_t)snprintf(buf + n, cap - n, " %s", name);
     }
-    for (size_t i = 0; i < FASM_MAX_VARS; i++) {
+    for (size_t i = 0; i < FASM_MAX_VARS && n < cap; i++) {
         if (var_names[i][0] != '\0') {
-            n += snprintf(buf + MIN(n, cap), cap - MIN(n, cap), " %s", var_names[i]);
+            n += (size_t)snprintf(buf + n, cap - n, " %s", var_names[i]);
         }
     }
 }

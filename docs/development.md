@@ -7,7 +7,7 @@
 | To add | Change |
 | --- | --- |
 | Pin, analog input or sensor with a Zephyr driver | A node in `agent`, see [From the devicetree to the LLM](devicetree.md) |
-| Another kind of hardware | `agent_node.h`, and where the other kinds are used: `names.c`, `board.c`, `inputs.h` |
+| Another class of hardware, for example dimmable lamps | `devices.h`, which says what each class can do in a rule; `devices.c` and `agent_node.h` |
 | Command | A file in `app/src/commands/` and a line in `allowed[]`; see `commands/commands.h` |
 | Zephyr's own shell command | Its `CONFIG_` option and a line in `allowed[]`, with all its subcommands. What the LLM should know about it is a text there, not code |
 | Built-in function, for `function call` and rules | `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |

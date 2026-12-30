@@ -80,8 +80,8 @@ enum runtime_err runtime_stop_rule(const char *name);
 bool runtime_get_rule(size_t i, struct runtime_info *info);
 bool runtime_find_rule(const char *name, struct runtime_info *info);
 
-/* --- What conditions can read: time_ms, clock (minutes of the day), all
- * pins and the shared values ---
+/* --- What conditions can read: time_ms, clock (minutes of the day), the values of
+ * devices.h and the shared values ---
  */
 
 /* Returns -1 if there is none with this name. The number is valid while a rule uses it. */
@@ -106,7 +106,8 @@ bool runtime_get_var(size_t i, struct runtime_var *var);
 
 /* --- For the actions of rules, only while they run --- */
 
-int32_t runtime_input_value(int input);
+/* In thousandths. False if it has no value now. */
+bool runtime_input_value(int input, int64_t *milli);
 /* False if it failed */
 bool runtime_run_function(int index);
 

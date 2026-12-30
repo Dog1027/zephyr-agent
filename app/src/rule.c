@@ -10,6 +10,7 @@
 
 #include "board.h"
 #include "clock.h"
+#include "devices.h"
 #include "events.h"
 #include "names.h"
 #include "runtime.h"
@@ -23,7 +24,7 @@ struct parser {
     struct rule *rule;
     struct rule_calls *calls;
     const char *p;
-    char word[40]; /* the current one, empty at the end */
+    char word[DEVICES_MAX_VALUE_NAME + 1]; /* the current one, empty at the end */
     const char *start, *end; /* where it is */
     uint8_t num_terms, num_steps;
     size_t text_used;
@@ -140,6 +141,27 @@ static bool operator_of(const char *word, uint8_t *op)
     return false;
 }
 
+/* -5, 24.5: in thousandths, what is smaller is ignored */
+static bool number(const char *s, int64_t *milli)
+{
+    bool negative = *s == '-';
+    int64_t n = 0;
+    size_t digits = 0;
+
+    for (s += negative; *s >= '0' && *s <= '9' && digits < 12; s++, digits++) {
+        n = n * 10 + (*s - '0');
+    }
+    n *= MILLI;
+    if (*s == '.' && digits > 0) {
+        s++;
+        for (int factor = MILLI / 10; *s >= '0' && *s <= '9'; s++, factor /= 10) {
+            n += (*s - '0') * factor;
+        }
+    }
+    *milli = negative ? -n : n;
+    return digits > 0 && *s == '\0';
+}
+
 static bool ends_term(const struct parser *ps)
 {
     static const char *const words[] = { "and", "or", "&&", "||", "-a", "-o", "for", "do", "then" };
@@ -158,18 +180,22 @@ static bool term(struct parser *ps, bool or_before)
     struct rule_term *t = &rule->term[ps->num_terms];
     char name[sizeof(ps->word)];
     int input = runtime_find_input(ps->word);
-    char *end;
 
     if (ps->num_terms == RULE_MAX_TERMS) {
         return fail(ps, "more than %d comparisons", RULE_MAX_TERMS);
     }
     if (input < 0) {
-        char names[160];
+        char names[256];
+        int device = devices_find(ps->word);
 
         runtime_input_names(names, sizeof(names));
+        if (device >= 0) { /* a sensor, which needs one of its values after the name */
+            devices_describe((size_t)device, names, sizeof(names));
+            return fail(ps, "'%s' alone is no input, it needs one of its values. %s", ps->word, names);
+        }
         return fail(ps, "there is no input '%s', only%s", ps->word, names);
     }
-    *t = (struct rule_term){ .input = (uint8_t)input, .or_before = or_before };
+    *t = (struct rule_term){ .input = (uint16_t)input, .or_before = or_before };
     rule->vars_in |= runtime_input_vars(input);
     rule->needs_clock |= strcmp(ps->word, "clock") == 0;
     strcpy(name, ps->word);
@@ -190,16 +216,13 @@ static bool term(struct parser *ps, bool or_before)
     }
     next(ps);
     if (is(ps, "on") || is(ps, "off")) {
-        t->value = is(ps, "on");
+        t->value = is(ps, "on") ? MILLI : 0;
     }
     else if (clock_parse(ps->word) >= 0) {
-        t->value = clock_parse(ps->word);
+        t->value = clock_parse(ps->word) * MILLI;
     }
-    else {
-        t->value = (int32_t)strtol(ps->word, &end, 10);
-        if (end == ps->word || *end != '\0') {
-            return fail(ps, "'%s' must be a whole number to compare %s with", ps->word, name);
-        }
+    else if (!number(ps->word, &t->value)) {
+        return fail(ps, "'%s' must be a number to compare %s with", ps->word, name);
     }
     next(ps);
     return true;
@@ -263,6 +286,9 @@ static bool pin_action(struct parser *ps, struct rule_step *step)
 {
     const struct fasm_pin *pin = names_find_pin(ps->word);
 
+    if (pin == NULL && devices_find(ps->word) >= 0) {
+        return fail(ps, "%s is a sensor: only for conditions, and cannot be switched", ps->word);
+    }
     if (pin == NULL || pin->input) {
         return fail(ps, pin == NULL ? "there is no pin '%s'" : "%s is an input and cannot be switched", ps->word);
     }
@@ -544,7 +570,7 @@ static bool reached(uint32_t now, uint32_t time)
     return (int32_t)(now - time) >= 0;
 }
 
-static bool compare(uint8_t op, int32_t a, int32_t b)
+static bool compare(uint8_t op, int64_t a, int64_t b)
 {
     switch (op) {
     case OP_GT: return a > b;
@@ -556,18 +582,19 @@ static bool compare(uint8_t op, int32_t a, int32_t b)
     }
 }
 
-static bool is_true(const struct rule *rule, size_t branch)
+static bool is_true(const struct rule *rule, const struct rule_state *state, size_t branch)
 {
     bool result = false, all = true;
 
     for (size_t i = 0; i < rule->branch[branch].num_terms; i++) {
-        const struct rule_term *t = &rule->term[rule->branch[branch].first_term + i];
+        size_t term = rule->branch[branch].first_term + i;
+        const struct rule_term *t = &rule->term[term];
 
         if (t->or_before) {
             result |= all;
             all = true;
         }
-        all = all && compare(t->op, runtime_input_value(t->input), t->value);
+        all = all && compare(t->op, state->value[term], t->value);
     }
     return result || all;
 }
@@ -575,7 +602,7 @@ static bool is_true(const struct rule *rule, size_t branch)
 /* True for as long as it must be */
 static bool is_due(const struct rule *rule, struct rule_state *state, size_t branch, uint32_t now)
 {
-    if (!is_true(rule, branch)) {
+    if (!is_true(rule, state, branch)) {
         state->held &= ~BIT(branch);
         return false;
     }
@@ -720,6 +747,21 @@ void rule_state_init(const struct rule *rule, struct rule_state *state, uint32_t
 static bool is_busy(const struct rule_state *state)
 {
     return state->step < state->end || state->blinking;
+}
+
+bool rule_read(const struct rule *rule, struct rule_state *state)
+{
+    size_t num = 0;
+
+    for (size_t i = 0; i < rule->num_branches; i++) {
+        num += rule->branch[i].num_terms;
+    }
+    for (size_t i = 0; i < num; i++) {
+        if (!runtime_input_value(rule->term[i].input, &state->value[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool rule_run(const struct rule *rule, struct rule_state *state, uint32_t now, const char *name)

@@ -10,7 +10,7 @@ serial terminal and an LLM server.
 
 ```
 > turn on the LED when it is above 40 degrees for 10 seconds, and off below 35
-  $ rule create hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
+  $ rule create hot when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 do pin led off
   ok: hot is active, also after a restart
 Done. The LED turns on after 10 seconds above 40 °C, and off below 35 °C.
 ```
@@ -117,12 +117,12 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 ### Rules
 
 ```
-rule create night when temp -gt 40 and button off do pin led on else pin led off
-rule create cool  when temp -gt 40 for 10 do pin led on until temp -lt 35 for 5 do pin led off
-rule create heat  when temp -gt 60 do pin led on else when temp -gt 45 do pin led blink 200 else pin led off
+rule create night when temp.die_temp -gt 40 and button off do pin led on else pin led off
+rule create cool  when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 for 5 do pin led off
+rule create heat  when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 do pin led blink 200 else pin led off
 rule create door  when button on do pin led on; sleep 30; pin led off
 rule create lamp  when button on do pin led toggle
-rule create warn  when temp -gt 50 do notify it is hot
+rule create warn  when temp.die_temp -gt 50 do notify it is hot
 rule create flash every 10 do pin led on; sleep 2; pin led off
 rule create bye   after 10m do pin led off
 rule create water at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
@@ -130,7 +130,8 @@ rule create lunch at 12:00 once do notify time for lunch
 rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off
 ```
 
-* **Conditions** compare inputs with `-gt -ge -lt -le -eq -ne`, joined by `and` and `or`. Pins are `on` or `off`.
+* **Conditions** compare inputs with `-gt -ge -lt -le -eq -ne`, joined by `and` and `or`. Pins are `on` or `off`, and
+  sensors are numbers such as `24.5`.
   `for` says how long the condition must have been true.
 * **Actions**, separated by `;`, are `pin`, `sleep`, `notify TEXT` and `call` with a function. They run once
   each time the condition gets true.
@@ -141,21 +142,22 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
   time is known: the board gets it over Wi-Fi (`pool.ntp.org`), and you set the time zone once with `/timezone +8`. There
   is no daylight saving time. Times that pass while the board is off are skipped.
 * Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but
-  analog inputs are only read every 100 ms, and `temp` and other sensors every second.
+  sensors are read at most once per second.
 * **Several rules may use the same pin: the last action counts.** `rule create` with the same name replaces a rule.
 * `rule rm` deletes a rule and switches its pins off. A rule with `after` or `once` ends by itself and is then deleted.
 
 ### Sensor values
 
-The chip temperature `temp` in °C and the voltage `analog0` in mV come with every board, for example for a light or soil
-moisture sensor: `rule create dark when analog0 -gt 2000 do pin led on`. **Never connect more than 3.3 V.**
+Every sensor with a Zephyr driver has the values that the driver provides, called `NAME.CHANNEL`. The chip temperature
+`temp.die_temp` in °C and the voltage `analog0.voltage` in V come with every board, the latter for example for a light or soil
+moisture sensor: `rule create dark when analog0.voltage -gt 2 do pin led on`. **Never connect more than 3.3 V.**
 
-**Sensors on I2C or SPI** are best described in the devicetree, if Zephyr has a driver. They then have a name and a unit like
-`temp`, and neither you nor the LLM needs addresses or registers: see
+**Sensors on I2C or SPI** are best described in the devicetree, if Zephyr has a driver. A humidity sensor
+called `room` then has `room.humidity` and `room.ambient_temp`, and neither you nor the LLM needs addresses or registers: see
 [From the devicetree to the LLM](docs/devicetree.md).
 
-They are read regularly only while a rule uses them: `rule list` shows what each rule reads and how often. Otherwise,
-they are read when you send a message or a command asks for them.
+Nothing is read in the background: only while a rule uses a sensor, and when you send a message or a command asks for its
+values. If a sensor does not answer three times in a row, rules that use it wait with their pins off.
 
 Without a driver, the `i2c` commands read and write such a device once. For a value in rules, it needs an
 [assembly function](docs/assembly.md#shared-values).
@@ -167,8 +169,8 @@ user sees it at once, or after the current answer of the LLM; the LLM sees it wi
 
 ### After a restart
 
-Rules of `rule create` start again at every boot, with everything that they need: their functions, and the inputs that
-they read. Gone are:
+Rules of `rule create` start again at every boot, with everything that they need: their functions, and the rules that
+provide values for them. Gone are:
 
 * rules with `after`, because the board does not know how much time is left, and `pin PIN blink`
 * rules of `rule test`. To try something, tell the LLM that it is a test. If a rule with the same name was there before,
@@ -229,11 +231,11 @@ All outputs are off at boot. An input is 1 while it is on, otherwise 0, in condi
 check it every 10 ms. By default, only the LED and the button are available. The pins that cannot be used are for
 flash and USB.
 
-**Analog inputs** are nodes with `compatible = "voltage-divider"`, in millivolts from 0 to about 3300. **Sensors** with a Zephyr
+**Analog inputs** are nodes with `compatible = "voltage-divider"`, from 0 to about 3.3 V. **Sensors** with a Zephyr
 driver only need a node in `agent`. See [From the devicetree to the LLM](docs/devicetree.md) for examples of both.
 
 On both chips, channel N is GPIO N. Possible are GPIO0–6 on the ESP32-C6 (D0–D2 are free on the XIAO, GPIO3 is for its antenna) and GPIO0–4 on the
-ESP32-C3, except the I2C pins. The value is the average of 16 samples; `function call adc_read` takes a single one in about 33 µs.
+ESP32-C3, except the I2C pins. For fast signals, `function call adc_read` takes a sample in mV in about 33 µs.
 
 **I2C**: 100 kHz, 3.3 V, on the pins in the table above. The bus is chosen in the same file. The internal pull-ups are only enough
 for short wires.
@@ -241,14 +243,17 @@ for short wires.
 ## Assembly functions
 
 If the commands are not enough, the LLM writes a function like this one. The board shows it to you and asks
-before it loads it. `function call too_hot` then runs it once, and `rule create hot every 100ms do call too_hot` again and again.
+before it loads it. `function call count` then runs it once, and `rule create c every 1 do call count` again and again.
 
 ```asm
-.func   too_hot                 # LED on while it is above 60 degrees
-        lw   t0, ctx.temp
-        li   t1, 60
+.func   count                   # LED on after the button was on in 5 runs
+        lw   t0, ctx.button
+        lw   t1, ctx.s0
+        add  t1, t1, t0
+        sw   t1, ctx.s0         # kept from run to run
+        li   t2, 4
         li   a0, led
-        slt  a1, t1, t0
+        slt  a1, t2, t1
         call pin_set
         ret
 ```

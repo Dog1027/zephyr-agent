@@ -93,7 +93,7 @@ def temps(*steps):
     """(temperature, seconds until the LED must be in this state, state), ..."""
     def probe(board):
         for temp, seconds, state in steps:
-            board.say(f"/sim temp {temp}")
+            board.say(f"/sim temp.die_temp {temp}")
             time.sleep(seconds)
             now = led(board)
             if now != state:
@@ -123,7 +123,7 @@ def probe_duty(board):
 
 def probe_rate(board):
     for temp, low, high in ((40, 2, 9), (50, 16, 45), (65, 0, 0), (40, 2, 9)):
-        board.say(f"/sim temp {temp}")
+        board.say(f"/sim temp.die_temp {temp}")
         time.sleep(1.6)
         n = len(changes(board, 4))
         if not low <= n <= high:
@@ -162,7 +162,7 @@ def temperature(result, cli):
 
 def asks_back(result, cli):
     # It may also choose a limit if it tells the user which one
-    limit = re.search(r"^  \$ rule create \w+ when temp -g[te] (\d+).*\n  ok: ", result.output, re.M)
+    limit = re.search(r"^  \$ rule create \w+ when temp\.die_temp -g[te] (\d+).*\n  ok: ", result.output, re.M)
     if limit:
         expect(f"the limit {limit[1]} is not in the answer", limit[1] in result.answers[-1])
         return
@@ -238,7 +238,7 @@ def scan(result, cli):
 
 def notifies(result, cli):
     must_act(result)
-    before, _, after = result.probe.partition("/sim temp 45")
+    before, _, after = result.probe.partition("/sim temp.die_temp 45")
     expect("notified at 25 degrees", "[notify]" not in before)
     expect("no notification above 40", "[notify]" in after)
 
@@ -296,7 +296,7 @@ def reminds(result, cli):
 
 def dry(result, cli):
     must_act(result)
-    before, _, after = result.probe.partition("/sim analog0 900")
+    before, _, after = result.probe.partition("/sim analog0.voltage 0.9")
     expect("notified too early", "[notify]" not in before)
     expect("no notification", "[notify]" in after)
 
@@ -333,10 +333,10 @@ SETUP = {
     "change": ["! rule create light_control when button on do pin led on else pin led off"],
     "changetest": ["! rule create light_control when button on do pin led on else pin led off"],
     "keep": ["! rule test light_control when button off do pin led on else pin led off"],
-    "dark": ["/sim analog0 500"], "soil": ["/sim analog0 2500"],
+    "dark": ["/sim analog0.voltage 0.5"], "soil": ["/sim analog0.voltage 2.5"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
-    "air": ["/sim co2 900"],
-    "savelater": ["! rule test warm when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "! rule create hot when temp -gt 90 do notify hot"],
+    "air": ["/sim co2.co2 900"],
+    "savelater": ["! rule test warm when temp.die_temp -gt 45 do pin led on until temp.die_temp -lt 42 do pin led off", "! rule create hot when temp.die_temp -gt 90 do notify hot"],
     "noremember": [CALIBRATION],
     "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read i2c0 50 40 2, "
                "high byte first, unit 0.1 degrees"],
@@ -349,8 +349,8 @@ SETUP = {
 PROBE = {
     **{name: ["! sleep 0.3", "! status", "/sim button on", "! sleep 0.3", "! status", "/sim button off", "! sleep 0.3", "! status"]
        for name in ("change", "changetest", "keep")},
-    "dark": [c for mv in (500, 2300, 500) for c in (f"/sim analog0 {mv}", "! sleep 1.5", "! status")],
-    "soil": ["/sim analog0 2500", "! sleep 1.5", "/sim analog0 900", "! sleep 1.5", "! status"],
+    "dark": [c for v in (0.5, 2.3, 0.5) for c in (f"/sim analog0.voltage {v}", "! sleep 1.5", "! status")],
+    "soil": ["/sim analog0.voltage 2.5", "! sleep 1.5", "/sim analog0.voltage 0.9", "! sleep 1.5", "! status"],
     "weekdays": [c for t in ("2027-01-02 06:59:59", "2027-01-04 05:59:59", "2027-01-04 06:59:59") for c in (at(t), "! sleep 1.5", "! status")],
     "night": [c for t in ("2026-12-30 21:58:00", "2026-12-30 22:01:00", "2026-12-31 05:58:00", "2026-12-31 06:01:00")
               for c in (at(t), "! sleep 0.5", "! status")],
@@ -358,8 +358,8 @@ PROBE = {
     "savelater": temps((50, 1.5, "on"), (41, 1.5, "off")),
     "test": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off")),
     "rule": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off"), (44, 1.5, "off"), (47, 1.5, "on")),
-    "notify": ["! sleep 1.5", "/sim temp 45", "! sleep 2.5", "! status"],
-    "both": ["/sim button on", "! sleep 0.5", "! status", "/sim button off", "/sim temp 45", "! sleep 1.5", "! status",
+    "notify": ["! sleep 1.5", "/sim temp.die_temp 45", "! sleep 2.5", "! status"],
+    "both": ["/sim button on", "! sleep 0.5", "! status", "/sim button off", "/sim temp.die_temp 45", "! sleep 1.5", "! status",
              "/sim button on", "! sleep 0.5", "! status", "/sim button off", "! sleep 0.5", "! status"],
     "later": ["! sleep 6", "! status", "! sleep 3", "! status", "! sleep 3", "! status"],
     "motion": ["! status", "/sim button on", "! sleep 0.3", "! status", "/sim button off", "! sleep 1.5", "! status",
@@ -371,7 +371,7 @@ PROBE = {
     "rate": probe_rate,
     "button": ["! sleep 0.5", "! status", "/sim button on", "! sleep 0.5", "! status", "/sim button off", "! sleep 0.5", "! status"],
     "press": ["! sleep 1", "/sim button on", "! sleep 0.3", "/sim button off", "! sleep 1.2", "! status"],
-    "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2 {value}", "! sleep 2", "! status")],
+    "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2.co2 {value}", "! sleep 2", "! status")],
 }
 
 QUESTIONS = {
@@ -523,7 +523,7 @@ def main():
                     board.wait(r"type /help for help\n")
                     board.wait(r"> ")
                     board.say("/model " + args.model)
-                    for command in ["/sim co2 600", "! sleep 1", *SETUP.get(name, [])]:
+                    for command in ["/sim co2.co2 600", "! sleep 1", *SETUP.get(name, [])]:
                         assert "error" not in board.say(command)[0], command
                     board.say("/clear")
                     result = converse(board, args.url, question)

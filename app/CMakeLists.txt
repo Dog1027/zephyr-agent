@@ -35,6 +35,7 @@ target_sources(app PRIVATE
   src/clock.c
   src/console.c
   src/crash.c
+  src/devices.c
   src/events.c
   src/fasm.c
   src/history.c

@@ -1,8 +1,8 @@
 /* The part of a rule after its name:
  *
- *   when temp -gt 40 and button on for 10 do pin led on; sleep 5; pin led off
- *   when temp -gt 60 do pin led on else when temp -gt 45 do pin led blink 200 else pin led off
- *   when temp -gt 40 do pin led on until temp -lt 35 for 5 do pin led off
+ *   when temp.die_temp -gt 40 and button on for 10 do pin led on; sleep 5; pin led off
+ *   when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 do pin led blink 200 else pin led off
+ *   when temp.die_temp -gt 40 do pin led on until temp.die_temp -lt 35 for 5 do pin led off
  *   every 10 do pin led on; sleep 2; pin led off
  *   at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
  *   after 10m do pin led off
@@ -25,12 +25,12 @@
 #define RULE_MAX_CALLS    2
 #define RULE_MAX_TIMES    4
 
-/* What a condition can read: names_input() */
+/* input: see runtime_find_input() */
 struct rule_term {
-    uint8_t input;
+    uint16_t input;
     uint8_t op;
     bool or_before; /* "and" binds more tightly */
-    int32_t value;
+    int64_t value; /* in thousandths */
 };
 
 enum rule_action { RULE_PIN, RULE_TOGGLE, RULE_BLINK, RULE_SLEEP, RULE_NOTIFY, RULE_CALL };
@@ -70,6 +70,7 @@ struct rule_state {
     int8_t active; /* branch, RULE_START or RULE_NONE */
     uint8_t held; /* conditions that are true, bits are branches */
     uint32_t since[RULE_MAX_BRANCHES];
+    int64_t value[RULE_MAX_TERMS]; /* what the conditions read in this round */
     uint32_t next; /* every, after */
     bool over; /* at ... once */
     int64_t last_minute; /* at: the last time that it looked */
@@ -99,7 +100,10 @@ bool rule_parse(struct rule *rule, struct rule_calls *calls, const char *text, c
 /* now: uptime in ms, may overflow */
 void rule_state_init(const struct rule *rule, struct rule_state *state, uint32_t now);
 
-/* Call it often. False when it is finished, and never needs to be called again. */
+/* Reads what the conditions need. False if something has no value: then rule_run() must not be called. */
+bool rule_read(const struct rule *rule, struct rule_state *state);
+
+/* Call it often, after rule_read(). False when it is finished, and never needs to be called again. */
 bool rule_run(const struct rule *rule, struct rule_state *state, uint32_t now, const char *name);
 
 #endif

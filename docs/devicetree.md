@@ -10,10 +10,10 @@ to date.
 app/boards/<board>.overlay      you describe the hardware here
         |  build
         v
-pins[], inputs[]                tables in the firmware
+pins[], sensors[]               tables in the firmware
         |
-        +--> shell:      pin water_pump on, rule ... when light -gt 2000 ...
-        +--> assembler:  li a0, water_pump     lw t0, ctx.light
+        +--> shell:      pin water_pump on, rule ... when light.voltage -gt 2 ...
+        +--> assembler:  li a0, water_pump     lw t0, ctx.door
         +--> LLM:        names and descriptions once, the current values with every message
 ```
 
@@ -24,8 +24,8 @@ Zephyr does not know: a description and whether to ask the user.
 | --- | --- | --- |
 | A child of `gpio-leds` | An output, on or off. Also for pumps, relays and so on | `pin`, conditions with `on` and `off` |
 | A child of `gpio-keys` | An input, on or off. Also for switches and motion sensors | Conditions with `on` and `off` |
-| A `voltage-divider` | A voltage from 0 to about 3300 mV, or more with resistors | Conditions with numbers |
-| A sensor with a Zephyr driver | One of its values | Conditions with numbers |
+| A `voltage-divider` | A sensor for a voltage from 0 to about 3.3 V, or more with resistors | Conditions with numbers |
+| A sensor with a Zephyr driver | All values that the driver has | Conditions with numbers |
 
 The LLM can only use what is listed in `agent`. Everything else stays hidden, for example the antenna switch of the XIAO.
 
@@ -54,6 +54,7 @@ A pump at GPIO18 (D10 on the XIAO ESP32C6), a door switch at GPIO2 (D2) and a li
         compatible = "voltage-divider";
         io-channels = <&adc0 1>;
         output-ohms = <1>;              /* connected directly */
+        skip-calibration;               /* the driver of the ESP32 cannot do it */
     };
 
     /* What the LLM may use. These names are the ones in the chat. */
@@ -106,7 +107,6 @@ Of the child nodes of `agent`, see [agent.yaml](../app/dts/bindings/agent.yaml),
 | `device` | The node that describes the hardware, see the table above |
 | `description` | For the LLM, see below |
 | `confirm` | Only for outputs. The firmware asks the user each time it is to be switched on by `pin`, and when a rule or function that uses it is started |
-| `channel`, `unit`, `scale` | Only for sensors, see below |
 
 If a node is wrong, the build stops and names it, for example `agent: button: confirm is only for outputs`.
 
@@ -136,11 +136,12 @@ battery_adc: battery-adc {
     io-channels = <&adc0 1>;
     output-ohms = <10000>;
     full-ohms = <20000>;
+    skip-calibration;
 };
 ```
 
-**Sensors** can be on I2C, SPI or any other bus. Zephyr's driver talks to the sensor, and the LLM only sees a name with a
-value. `temp`, the chip temperature, is one as well: see the overlay of the board. For several values of one sensor, add a node for each. This is a humidity and temperature sensor SHT31:
+**Sensors** can be on I2C, SPI or any other bus. Zephyr's driver talks to the sensor. `temp`, the chip temperature, is one as
+well: see the overlay of the board. This is a humidity and temperature sensor SHT31:
 
 ```dts
 &i2c0 {
@@ -152,34 +153,23 @@ value. `temp`, the chip temperature, is one as well: see the overlay of the boar
 
 / {
     agent {
-        humidity {
+        room {
             device = <&sht31>;
-            channel = "humidity";
-            unit = "%";
-            description = "humidity in the room";
-        };
-
-        room_temp {
-            device = <&sht31>;
-            channel = "ambient_temp";
-            scale = <10>;
-            unit = "x 0.1 C";
-            description = "temperature of the room in 0.1 degrees Celsius: 235 is 23.5 degrees";
+            description = "climate in the living room";
         };
     };
 };
 ```
 
-| Property | Meaning |
-| --- | --- |
-| `channel` | What to read: a [sensor channel](https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html) in lower case, without `SENSOR_CHAN_` |
-| `unit` | Of the result, for the LLM and `status` |
-| `scale` | Values are whole numbers. With 10, they are in tenths; explain that in the description. 1 if it is missing |
+One node is enough for all its values. At boot, the firmware asks the driver which
+[sensor channels](https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html) it has. Each is a value with the
+name of the node and of the channel, here `room.humidity` in % and `room.ambient_temp` in degrees C. The units are fixed by Zephyr.
+Numbers can have three decimals: `when room.ambient_temp -gt 23.5`.
 
 The `compatible` of the sensor selects the driver, see
-[Zephyr's list](https://docs.zephyrproject.org/latest/build/dts/api/bindings.html). A value is only read while a rule uses it, once per second, and when a
-command or a message to the LLM needs it. If that fails three times in a row, `status` shows `cannot be read`, and rules that use this value wait with their
-pins off. Drivers that need long for a value delay the other inputs.
+[Zephyr's list](https://docs.zephyrproject.org/latest/build/dts/api/bindings.html). A sensor is only read while a rule uses it, at most
+once per second, and when a command or a message to the LLM needs it. If that fails three times in a row, `status` shows
+`cannot be read`, and rules that use it wait with their pins off. A slow driver only delays the rules that use this sensor.
 
 **In a file of your own**, you can also change what the board has. `status = "disabled"` hides a node, as usual in Zephyr,
 and a new `device` replaces the old one:
@@ -223,7 +213,8 @@ words are enough, whatever language the user speaks.
 
 * **What it is**, in the words a user would use: "Water pump for the plants", not "Relay 2".
 * **What on means** for an input: "on while the door is closed". Otherwise the LLM has to guess.
-* **What a higher value means** for a number: "higher when it is dark". The unit is added automatically.
+* **What a higher value means** for a number: "higher when it is dark". The names of the values and their units are added
+  automatically.
 * **The label on the board**, if users will say "the sensor at D1". The GPIO number is added for pins, but not for
   analog inputs.
 * No instructions. For dangerous outputs, use `confirm`: the firmware enforces it, a description does not.
@@ -235,24 +226,21 @@ The system prompt has one line for each name, whatever it is and however it is c
 ```
 What is connected, with the names for commands and conditions. Use what fits the user's words best; if nothing does, tell the
 user that it is not set up:
-- temp: chip temperature. Input, a number in C
-- analog0: voltage at pin D0 (GPIO0), 0 to 3300, only useful if something is connected. Input, a number in mV
-- light: light sensor at pin D1 (GPIO1), higher when it is dark. Input, a number in mV
-- co2: CO2 in the air of the room, higher when the air is bad. Input, a number in ppm
-- clock: time of the day. Input, for example 18:30
-- led: On-board LED. Output, on or off, GPIO8
-- water_pump: Water pump for the plants. Output, on or off, GPIO18. The firmware asks the user before switching it on
-- button: Push button, on while it is pressed. Input, on or off, GPIO9
-- door: Door switch, on while the door is closed. Input, on or off, GPIO2
+- clock: time of the day. Only for conditions, for example 18:30
+- led: On-board LED. For conditions and actions, on or off, GPIO8
+- water_pump: Water pump for the plants. For conditions and actions, on or off, GPIO18. The firmware asks the user before switching it on
+- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9
+- door: Door switch, on while the door is closed. Only for conditions, on or off, GPIO2
+- temp: chip temperature. Only for conditions, a number: temp.die_temp in degrees C
+- light: light sensor at pin D1 (GPIO1), higher when it is dark. Only for conditions, a number: light.voltage in V
 ```
 
 In front of every message of the user, the firmware puts the output of `status`, so the LLM knows the values without
 asking for them:
 
 ```
-[temp: 25 C
-analog0: 0 mV
-light: 0 mV
+[temp.die_temp: 25 degrees C
+light.voltage: 1.234 V
 uptime: 2 s
 time: not known yet
 pin led (GPIO8): off
@@ -276,23 +264,18 @@ To see the system prompt of your own board, enter `/debug raw` before a message:
 
 ```
 ! pin water_pump on
-! rule create dark when light -gt 2000 do pin led on else when light -lt 1500 do pin led off
-! rule create water when light -lt 1500 and door on for 60 do pin water_pump on; sleep 5; pin water_pump off
+! rule create dark when light.voltage -gt 2 do pin led on else when light.voltage -lt 1.5 do pin led off
+! rule create water when light.voltage -lt 1.5 and door on for 60 do pin water_pump on; sleep 5; pin water_pump off
 ```
 
-On and off always follow `gpios`: with `GPIO_ACTIVE_LOW`, `on` is the low level. Rules check pins every 10 ms, and the analog inputs
-that they use every 100 ms, as the average of 16 samples. Sensors are read once per second. `rule list` shows what each rule
-reads. Without a rule, nothing is read in the background.
+On and off always follow `gpios`: with `GPIO_ACTIVE_LOW`, `on` is the low level. Rules check pins every 10 ms, and read the
+sensors that they use once per second. Without a rule, nothing is read in the background.
 
 **Assembly functions**: outputs are constants, and the values from the start of the run are in `ctx`:
 
 ```asm
-.func   night_light             # LED on if it is dark and the door is closed
-        lw   t0, ctx.light      # mV
-        lw   t1, ctx.door       # 1 if on
-        li   t2, 2000
-        slt  a1, t2, t0
-        and  a1, a1, t1
+.func   door_light              # LED on while the door is closed
+        lw   a1, ctx.door       # 1 if on
         li   a0, led
         call pin_set
         ret
@@ -307,7 +290,7 @@ For signals that change during a run, `call pin_get` and `call adc_read` read th
 | --- | --- | --- |
 | All pins, with name, description and GPIO | `pins[]`, `names_find_pin("water_pump")` | `names.h` |
 | Switch and read them | `board_pin_set(gpio, on)`, `board_pin_is_on(gpio)` | `board.h` |
-| All inputs with a number | `inputs[]`, `inputs_get(i, &value)` | `inputs.h` |
+| Values of sensors and pins | `devices_find_value("light.voltage")`, `devices_read(value, &milli)` | `devices.h` |
 | A single sample | `board_sample_analog(gpio)` | `board.h` |
 
 ## Where it happens
@@ -317,11 +300,11 @@ For signals that change during a run, `call pin_get` and `call adc_read` read th
 | Properties and their types | `app/dts/bindings/` |
 | What kind a node is | `app/include/agent_node.h` |
 | Nodes become `pins[]`, and the checks of the build | `app/src/names.c`, `app/src/board.c` |
-| Analog and sensor nodes become lines of `INPUTS` | `app/include/inputs.h` |
+| What each class can do in a rule, and reading sensors | `app/include/devices.h`, `app/src/devices.c` |
 | Pins and ADC are set up at boot | `board_init()` in `app/src/board.c` |
 | Names in assembly | `names_env` in `app/src/names.c` |
 | The system prompt | `write_hardware()` in `app/src/prompt.c` |
 | The state before every message | `add_user_message()` in `app/src/agent.c`, `app/src/commands/status.c` |
 
-For hardware that is none of these, add an input or a function in C: see
+For hardware that is none of these, add a class or a function in C: see
 [Development](development.md).

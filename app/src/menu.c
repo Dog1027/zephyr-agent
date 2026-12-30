@@ -12,6 +12,7 @@
 #include "chat_config.h"
 #include "chat_wifi.h"
 #include "clock.h"
+#include "devices.h"
 #include "console.h"
 #include "llm_debug.h"
 #include "names.h"
@@ -129,19 +130,19 @@ static void debug(const char *arg)
 }
 
 #ifdef CONFIG_GPIO_EMUL
-/* For the tests in QEMU: "button on", "analog0 1500", "time 1767081595" */
+/* For the tests in QEMU: "button on", "analog0.voltage 1.5", "time 1767081595" */
 static void simulate(const char *arg)
 {
-    char name[24];
+    char name[DEVICES_MAX_VALUE_NAME + 1];
     const struct fasm_pin *pin;
 
     snprintf(name, sizeof(name), "%.*s", (int)strcspn(arg, " "), arg);
     if (strcmp(name, "time") == 0) {
         clock_set(strtoll(arg + strlen(name), NULL, 10));
     }
-#if defined(BOARD_ANALOG) && defined(CONFIG_ADC_EMUL)
-    board_simulate_analog(name, (int32_t)strtol(arg + strlen(name), NULL, 10));
-#endif
+    else if (devices_simulate(name, (int64_t)(strtod(arg + strlen(name), NULL) * MILLI))) {
+        return;
+    }
     pin = names_find_pin(name);
     if (pin != NULL) {
         board_simulate_input(pin->gpio, strstr(arg, " on") != NULL);
@@ -167,7 +168,7 @@ static const struct {
     { "/debug", "on|raw|off  show what goes to and comes from the LLM, raw: as JSON", debug },
     { "/help", "           this help", help },
 #ifdef CONFIG_GPIO_EMUL
-    { "/sim", "PIN on|off, temp N, analog0 N   simulate an input", simulate },
+    { "/sim", "PIN on|off, SENSOR.CHANNEL N   simulate an input", simulate },
 #endif
 };
 

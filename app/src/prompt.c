@@ -5,6 +5,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
+#include "devices.h"
 #include "memory_list.h"
 #include "names.h"
 
@@ -61,17 +62,14 @@ static void write_item(struct mj_out *out, const char *name, const char *descrip
 
 static void write_hardware(struct mj_out *out)
 {
-    char kind[80];
+    char kind[256];
 
     mj_text(out, "What is connected, with the names for commands and conditions. Use what fits the user's words best; "
         "if nothing does, tell the user that it is not set up:\n");
-    write_item(out, "clock", "time of the day", "Input, for example 18:30");
-    for (size_t i = 0; i < NUM_PINS; i++) {
-        const struct fasm_pin *p = &pins[i];
-
-        snprintf(kind, sizeof(kind), "%s, GPIO%u%s", p->input ? "Input, on or off" : "Output, on or off", p->gpio,
-            p->confirm ? ". The firmware asks the user before switching it on" : "");
-        write_item(out, p->name, p->description, kind);
+    write_item(out, "clock", "time of the day", "Only for conditions, for example 18:30");
+    for (size_t i = 0; i < NUM_DEVICES; i++) {
+        devices_describe(i, kind, sizeof(kind));
+        write_item(out, devices_name(i), devices_description(i), kind);
     }
 }
 

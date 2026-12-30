@@ -79,7 +79,7 @@ void board_simulate_input(uint8_t gpio, bool on)
 }
 #endif
 
-/* --- Analog inputs --- */
+/* --- Analog inputs: only for adc_read in assembly, devices.c uses the driver --- */
 
 #ifdef BOARD_ANALOG
 #include <zephyr/drivers/adc.h>

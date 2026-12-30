@@ -8,7 +8,7 @@
 
 ```
 > 超過 40 度持續 10 秒就開燈，低於 35 度關燈
-  $ rule create hot when temp -gt 40 for 10 do pin led on until temp -lt 35 do pin led off
+  $ rule create hot when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 do pin led off
   ok: hot is active, also after a restart
 設定好了，超過 40 度滿 10 秒會開燈，低於 35 度關燈。
 ```
@@ -106,12 +106,12 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 ### 規則
 
 ```
-rule create night when temp -gt 40 and button off do pin led on else pin led off
-rule create cool  when temp -gt 40 for 10 do pin led on until temp -lt 35 for 5 do pin led off
-rule create heat  when temp -gt 60 do pin led on else when temp -gt 45 do pin led blink 200 else pin led off
+rule create night when temp.die_temp -gt 40 and button off do pin led on else pin led off
+rule create cool  when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 for 5 do pin led off
+rule create heat  when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 do pin led blink 200 else pin led off
 rule create door  when button on do pin led on; sleep 30; pin led off
 rule create lamp  when button on do pin led toggle
-rule create warn  when temp -gt 50 do notify it is hot
+rule create warn  when temp.die_temp -gt 50 do notify it is hot
 rule create flash every 10 do pin led on; sleep 2; pin led off
 rule create bye   after 10m do pin led off
 rule create water at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
@@ -119,27 +119,28 @@ rule create lunch at 12:00 once do notify time for lunch
 rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off
 ```
 
-* **條件**以 `-gt -ge -lt -le -eq -ne` 比較輸入，用 `and`、`or` 連接。腳位用 `on` 或 `off`。`for` 表示條件必須已經持續多久。
+* **條件**以 `-gt -ge -lt -le -eq -ne` 比較輸入，用 `and`、`or` 連接。腳位用 `on` 或 `off`，感測器用數字，例如 `24.5`。`for` 表示條件必須已經持續多久。
 * **動作**以 `;` 分隔，有 `pin`、`sleep`、`notify 文字`，以及呼叫函式的 `call`。每次條件成立時執行一次。
 * **`else`** 是條件不成立時的動作。有好幾種情況時，以第一個成立的為準。沒有 `else` 時，進行中的動作會做完；
   條件再次成立則重新開始。
 * **`until`** 是返回時使用的另一個條件。
 * **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
   板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
-* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但類比輸入每 100 ms
-  才讀取一次，`temp` 與其他感測器每秒一次。
+* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但感測器每秒最多讀取一次。
 * **好幾條規則可以使用同一支腳，以最後的動作為準。** 用相同的名稱 `rule create` 就取代舊規則。
 * `rule rm` 會刪除規則並關閉它的腳位。`after` 與 `once` 的規則做完就自動結束並刪除。
 
 ### 感測器數值
 
-晶片溫度 `temp`（°C）與電壓 `analog0`（mV）是每塊板子都有的輸入，後者可接光線或土壤濕度感測器：
-`rule create dark when analog0 -gt 2000 do pin led on`。**電壓絕不能超過 3.3 V。**
+只要 Zephyr 有驅動，驅動提供的每個數值都能使用，名稱是「裝置.通道」。每塊板子都有晶片溫度 `temp.die_temp`（°C）與電壓
+`analog0.voltage`（V），後者可接光線或土壤濕度感測器：
+`rule create dark when analog0.voltage -gt 2 do pin led on`。**電壓絕不能超過 3.3 V。**
 
-**I2C 或 SPI 的感測器**，只要 Zephyr 有驅動，最好寫在 devicetree。它會和 `temp` 一樣有名稱與單位，你和 LLM 都不需要知道
+**I2C 或 SPI 的感測器**，只要 Zephyr 有驅動，最好寫在 devicetree。例如取名為 `room` 的濕度感測器，就會有
+`room.humidity` 與 `room.ambient_temp`，你和 LLM 都不需要知道
 位址或暫存器：見[從 devicetree 到 LLM](docs/devicetree.md)（英文）。
 
-只有規則用到時才會定期讀取：`rule list` 會顯示每條規則讀什麼、多久一次。其他時候，在你送出訊息或指令需要時才讀。
+背景不會自動讀取：只有規則用到時，以及你送出訊息或指令需要時才讀。感測器連續三次沒有回應時，用到它的規則會關閉腳位並等待。
 
 沒有驅動時，可以用 `i2c` 指令讀寫一次。要在規則中使用它的數值，需要[組語函式](docs/assembly.md#shared-values)（英文）。
 
@@ -207,25 +208,28 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，條件與函式都能使用；條件每 10 ms 檢查一次。
 預設只開放 LED 與按鈕。不能使用的腳位是給 Flash 與 USB 用的。
 
-**類比輸入**是 `compatible = "voltage-divider"` 的節點，單位是 mV，範圍約 0 到 3300。有 Zephyr 驅動程式的**感測器**只要在 `agent`
+**類比輸入**是 `compatible = "voltage-divider"` 的節點，範圍約 0 到 3.3 V。有 Zephyr 驅動程式的**感測器**只要在 `agent`
 加一個節點。兩者的範例見 [From the devicetree to the LLM](docs/devicetree.md)。
 
 兩種晶片的通道 N 都是 GPIO N。ESP32-C6 可用 GPIO0–6（XIAO 上空著的是 D0–D2，GPIO3 給天線使用），ESP32-C3 可用 GPIO0–4，
-但不能和 I2C 的腳位重複。數值是 16 次取樣的平均；`function call adc_read` 只取樣一次，約 33 µs。
+但不能和 I2C 的腳位重複。需要快速取樣時，`function call adc_read` 約 33 µs 取樣一次，單位是 mV。
 
 **I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
 
 ## 組語函式
 
-指令不夠用時，LLM 會寫這樣的函式。板子會先顯示內容並詢問，同意後才載入。之後 `function call too_hot` 執行一次，
-`rule create hot every 100ms do call too_hot` 則重複執行。
+指令不夠用時，LLM 會寫這樣的函式。板子會先顯示內容並詢問，同意後才載入。之後 `function call count` 執行一次，
+`rule create c every 1 do call count` 則重複執行。
 
 ```asm
-.func   too_hot                 # 高於 60 度時開燈
-        lw   t0, ctx.temp
-        li   t1, 60
+.func   count                   # 按鈕累計 5 次執行時都開著，就開燈
+        lw   t0, ctx.button
+        lw   t1, ctx.s0
+        add  t1, t1, t0
+        sw   t1, ctx.s0         # 下次執行時還在
+        li   t2, 4
         li   a0, led
-        slt  a1, t1, t0
+        slt  a1, t2, t1
         call pin_set
         ret
 ```

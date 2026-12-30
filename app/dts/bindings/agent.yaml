@@ -9,8 +9,8 @@ description: |
     device points to                          it is
     a child of gpio-leds                      an output, off at boot; also for relays
     a child of gpio-keys                      an input, on or off; also for switches
-    a voltage-divider                         an input in mV
-    anything else, such as a sensor           a device; nothing reads it yet
+    any sensor with a Zephyr driver           its values, such as room.humidity in %.
+                                              Also a voltage-divider, for a voltage
 
   See docs/devicetree.md for more.
 
@@ -88,9 +88,9 @@ examples:
                 description = "light at the window, higher when it is dark";
             };
 
-            humidity {
-                device = <&sht31>;
-                description = "humidity in the room";
+            room {
+                device = <&sht31>;      /* room.humidity and room.ambient_temp */
+                description = "climate in the room";
             };
         };
     };

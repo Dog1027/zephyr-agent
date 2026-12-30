@@ -12,6 +12,7 @@
 #include "clock.h"
 #include "console.h"
 #include "crash.h"
+#include "devices.h"
 #include "function_list.h"
 #include "memory_list.h"
 #include "menu.h"
@@ -68,6 +69,7 @@ int main(void)
     crash_boot(&crash);
     ret = board_init();
     if (ret == 0) {
+        devices_init();
         ret = runtime_init();
     }
     if (ret != 0) {

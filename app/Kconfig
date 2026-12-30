@@ -28,9 +28,6 @@ if SOC_FAMILY_ESPRESSIF_ESP32
 configdefault HWINFO
 	default y
 
-configdefault SENSOR
-	default y
-
 configdefault WATCHDOG
 	default y
 

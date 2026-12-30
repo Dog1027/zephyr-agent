@@ -72,7 +72,7 @@ def start(b):
 def notifications(b):
     start(b)
     # Notifications: shown at once, above the line that is being typed, and told to the LLM once
-    out, req = b.say("tell me", [call("rule create warm when temp -gt 20 for 1 do notify it is warm"), reply("fine")])
+    out, req = b.say("tell me", [call("rule create warm when temp.die_temp -gt 20 for 1 do notify it is warm"), reply("fine")])
     assert outputs(req[1])[0].startswith("ok: warm is active, also after a restart"), req[1]
     b.send("turn on")
     b.wait(r"\[notify\] warm: it is warm\n> turn on")
@@ -163,18 +163,19 @@ def conversation(b):
     body = req[0]
     assert body["model"] == "qwen3:4b" and body["stream"] is False
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
-    assert body["messages"][1]["content"].startswith("[temp: 25 C\n")
+    assert body["messages"][1]["content"].startswith("[temp.die_temp: 25 degrees C\n")
     assert body["messages"][1]["content"].endswith("off\nno rules are active]\n\nhello")
     assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
-    for line in ("- led: On-board LED. Output, on or off, GPIO8\n", "- button: Push button, on while it is pressed. Input, on or off, GPIO9\n",
-                 '- water_pump: Pump for the "tank". Output, on or off, GPIO5. '
+    for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
+                 '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. '
                  "The firmware asks the user before switching it on\n"):
         assert line in body["messages"][0]["content"], line
     # The manual is only sent on request
     system = body["messages"][0]["content"]
-    for line in ("- temp: chip temperature. Input, a number in C\n", "- co2: CO2 in the air of the room, higher when the air is bad. Input, a number in ppm\n",
-                 "- clock: time of the day. Input, for example 18:30\n"):
+    for line in ("- temp: chip temperature. Only for conditions, a number: temp.die_temp in degrees C\n",
+                 "- co2: CO2 in the air of the room, higher when the air is bad. It does not answer now\n",
+                 "- clock: time of the day. Only for conditions, for example 18:30\n"):
         assert line in system, system
     tool = body["tools"][0]["function"]
     assert tool["name"] == "shell" and tool["parameters"]["required"] == ["command"], tool
@@ -224,11 +225,11 @@ def conversation(b):
     cases = [
         ("ls -la", "error: 'ls -la' is not an available command, see help"), ("", "error: "),
         ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help pin", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("pin --help", r"pin - pin PIN on\|off\|toggle - "), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
-        ("status", "temp: 25 C"), ("status  # look", "temp: 25 C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: inputs"),
+        ("status", "temp.die_temp: 25 degrees C"), ("status  # look", "temp.die_temp: 25 degrees C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: sensors"),
         ("pin led", "error: pin: wrong parameter count\npin - pin PIN on|off|toggle - "), ("pin nope on", "error: there is no pin 'nope', only led water_pump button"),
         ("pin led maybe", "error: 'maybe' must be on, off, toggle or blink MS"), ('pin "led" off', "ok: led is off"),
-        ("rule create hot when temp -gt 45 do pin led on until temp -lt 42 do pin led off", "ok: hot is active"),
-        ("rule led on temp -gt 45 off temp -lt 42", "error: NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not 'on'"),
+        ("rule create hot when temp.die_temp -gt 45 do pin led on until temp.die_temp -lt 42 do pin led off", "ok: hot is active"),
+        ("rule led on temp.die_temp -gt 45 off temp.die_temp -lt 42", "error: NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not 'on'"),
         ("pin led blink", "ok: led_blink is active, led toggles every 500 ms"), ("pin led blink 200", "ok: led_blink is active, led toggles every 200 ms"),
         ("pin led blink fast", "error: 'fast' must be the milliseconds for blink"), ("pin led blink 15", "error: '15' must be"),
         ("pin led toggle", "ok: led is o"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
@@ -250,7 +251,7 @@ def conversation(b):
             assert x.startswith(e) or re.match(e, x), (c, e, x)
     out = b.say("! function manual")[0]
     assert "ASSEMBLY MANUAL" in out and "function call name" in out, out
-    assert "temp: 25 C" in b.say("! status")[0] and "not an available command" in b.say("! ls")[0]
+    assert "temp.die_temp: 25 degrees C" in b.say("! status")[0] and "not an available command" in b.say("! ls")[0]
     # Several lines in one call, up to the first error
     out, req = b.say("try this", [call("# off\n$ pin led on\npin led off\n", "pin led on\nls\nstatus", "help"), reply("fine")])
     r = outputs(req[1])
@@ -263,7 +264,7 @@ def conversation(b):
         c["function"]["arguments"] = arguments
     out, req = b.say("try this", [json.dumps(odd), reply("fine")])
     r = outputs(req[1])
-    assert "command is missing" in r[0] and "command is missing" in r[1] and "temp: 25" in r[2], r
+    assert "command is missing" in r[0] and "command is missing" in r[1] and "temp.die_temp: 25" in r[2], r
     yield "all commands"
 
     # Commands of the user: without the LLM, which sees them in the next message
@@ -276,9 +277,9 @@ def conversation(b):
     yield "commands of the user"
 
     # Analog inputs
-    b.say("/sim analog0 1234")
+    b.say("/sim analog0.voltage 1.234")
     b.say("! sleep 0.3")
-    mv = int(re.search(r"analog0: (\d+) mV", b.say("/status")[0])[1])
+    mv = 1000 * float(re.search(r"analog0.voltage: ([\d.]+) V", b.say("/status")[0])[1])
     now = int(re.search(r"adc_read returned (\d+)", b.say("! function call adc_read 0")[0])[1])
     assert abs(mv - 1234) < 5 and abs(now - 1234) < 5, (mv, now)
     assert "adc_read returned -1" in b.say("! function call adc_read 1")[0]
@@ -299,7 +300,7 @@ def conversation(b):
     b.say("/clear")
     out, req = b.say("count", [call(load(COUNTER), load("mov r1")), reply("fine"), reply("fine")])
     assert "Not loaded yet" in outputs(req[1])[0] and outputs(req[1])[1].startswith("Not run"), req[1]
-    assert "hot5" not in out and "did not change the board" in out, out
+    assert "held5" not in out and "did not change the board" in out, out
     b.say("/clear")
     out, req = b.say("explain", [call("function manual"), reply("It is loaded"), reply("fine")])
     assert "No function was loaded" in req[2]["messages"][-1]["content"] and "loaded no function" in out, out
@@ -335,13 +336,13 @@ def conversation(b):
     # The example of the manual must be valid. Unusual forms of the command
     example = manual.split("otherwise off:\n")[1].split("\n\n")[0].strip()
     assert "nothing is loaded yet" in manual.split(example)[1], manual
-    assert example.startswith(".func hot5") and example.endswith("ret"), example
-    ok = "ok: function hot5 is loaded"
+    assert example.startswith(".func held5") and example.endswith("ret"), example
+    ok = "ok: function held5 is loaded"
     for text in (load(example), f"function load <<'END'\n{example}\n  END\n", f"function load <<EOF\n{example}",
                  f"function load <<EOF\n\n# hot\n{example}\nEOF\nstatus"):
         out, req = b.say("in a row", [call(text), reply("fine")], ["y"])
         assert ok in outputs(req[1])[0] and "Controls: led (GPIO8)" in out, (text, req[1])
-    out, req = b.say("replace", [call(f"function rm hot5\n{load(COUNTER)}\nrule create c every 1 do call count\nrule rm c\nfunction rm count"), reply("fine")], ["y"])
+    out, req = b.say("replace", [call(f"function rm held5\n{load(COUNTER)}\nrule create c every 1 do call count\nrule rm c\nfunction rm count"), reply("fine")], ["y"])
     assert [o[:12] for o in outputs(req[1])[0].split("\n")] == ["ok: function", "ok: function", "ok: c is act", "ok: rule c i", "ok: function"], req[1]
     out, req = b.say("empty", [call("function load <<EOF\nEOF"), call("function load"), reply("fine"), reply("fine")])
     assert all("error: no function" in outputs(r)[0] for r in req[1:3]), req
@@ -349,7 +350,7 @@ def conversation(b):
 
     # call: runs once and returns a result
     b.say("/clear")
-    once = "function load <<EOF\n.func read\nlw t1, ctx.s0\nlw t0, ctx.temp\nadd t0, t0, t1\nsw t0, ctx.s1\nli a0, led\nli a1, 1\ncall pin_set\nret\nEOF"
+    once = "function load <<EOF\n.func read\nlw t1, ctx.s0\nli t0, 25\nadd t0, t0, t1\nsw t0, ctx.s1\nli a0, led\nli a1, 1\ncall pin_set\nret\nEOF"
     out, req = b.say("read", [call("function manual"), call(once + "\nfunction call read"), reply("25")], ["y"])
     assert outputs(req[2])[0].endswith("\nok: read returned s0=0 s1=25"), req[2]
     out = b.say("/status")[0]
@@ -431,7 +432,7 @@ def conversation(b):
     b.say("! i2c write i2c0 50 20 41")
     out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call sensor\nrule create read every 100ms do call sensor\n{fan}\nsleep 0.5\nstatus"),
                              reply("fine")], ["y"])
-    assert "no input 'humidity', only temp analog0 co2 clock led water_pump button" in outputs(req[2])[0], req[2]
+    assert "no input 'humidity', only clock led water_pump button temp.die_temp analog0.voltage" in outputs(req[2])[0], req[2]
     out = outputs(req[3])[0]
     assert "ok: sensor returned s0=0 humidity=65\n" in out and "\nhumidity: 65 (from read)\n" in out and "led (GPIO8): off" in out, out
     b.say("! i2c write i2c0 50 20 50")
@@ -495,7 +496,7 @@ def conversation(b):
     first["choices"][0]["message"]["reasoning_content"] = "let me think"
     first = json.dumps(first)
     out, _ = b.say("turn off the LED", [first, reply("fine")])
-    for part in ("--- sent ---\n[temp: 25 C\n", "]\n\nturn off the LED\n", "--- reasoning ---\nlet me think\n",
+    for part in ("--- sent ---\n[temp.die_temp: 25 degrees C\n", "]\n\nturn off the LED\n", "--- reasoning ---\nlet me think\n",
                  "--- answer ---\nall right\n--- commands ---\npin led off\n", "12 tokens in, 34 tokens out, finish reason tool_calls",
                  "--- sent ---\nok: led is off\n"):
         assert out.count(part) == 1, (part, out)

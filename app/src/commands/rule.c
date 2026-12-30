@@ -351,17 +351,18 @@ void command_print_rules(const struct shell *sh)
 }
 
 static const char rules[] =
-    "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is temp, another "
-    "input or a pin, a value that a function provides, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
-    "off. After it, for SECONDS: it must be true for so long.\n"
+    "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is a sensor with "
+    "its value, such as temp.die_temp, a pin, a value that a function provides, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
+    "off. After it, for SECONDS: it must be true for so long. NUMBER can be 24.5. "
+    "Sensors are read once per second, pins every 10 ms.\n"
     "ACTIONS, separated by ;: pin PIN on|off|toggle / pin PIN blink MS / sleep SECONDS / notify TEXT (tells the user) "
     "/ call FUNCTION / call FUNCTION NUMBER...\n"
     "SECONDS can also be 500ms, 10m or 2h. At fixed times: rule create bell at 08:00,12:30 mon-fri do ACTIONS\n"
     "They run once each time CONDITION gets true, not again and again while it is. Without else, they are finished "
     "even if it is no longer true, and start again when it gets true again.\n"
-    "Several cases, the first true one counts: rule create heat when temp -gt 60 do pin led on else when temp -gt 45 "
+    "Several cases, the first true one counts: rule create heat when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 "
     "do pin led blink 200 else pin led off\n"
-    "Another limit for the way back: rule create cool when temp -gt 40 for 10 do pin led on until temp -lt 35 for 5 "
+    "Another limit for the way back: rule create cool when temp.die_temp -gt 40 for 10 do pin led on until temp.die_temp -lt 35 for 5 "
     "do pin led off\n"
     "On and off with a button: rule create lamp when button on do pin led toggle\n"
     "Several rules may use the same pin: the last action counts. rule create with the same NAME replaces a rule.";
@@ -418,9 +419,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
     SHELL_CMD_ARG(create, NULL,
         "rule create NAME when CONDITION [for SECONDS] do ACTIONS [else ACTIONS] - from now on, each time CONDITION "
         "gets true. ACTIONS are pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the "
-        "user) and call, separated by ;. Examples: rule create fan when temp -gt 40 and button off for 10 do pin led "
-        "on else pin led off. With another limit for off: rule create warm when temp -gt 45 do pin led on else when "
-        "temp -lt 42 do pin led off. From one time to another: rule create night when clock -ge 22:00 or clock -lt "
+        "user) and call, separated by ;. Examples: rule create fan when temp.die_temp -gt 40 and button off for 10 do pin led "
+        "on else pin led off. With another limit for off: rule create warm when temp.die_temp -gt 45 do pin led on else when "
+        "temp.die_temp -lt 42 do pin led off. From one time to another: rule create night when clock -ge 22:00 or clock -lt "
         "06:00 do pin led on else pin led off. for means: only after CONDITION was true for so long. To switch "
         "something on for some time, use sleep: rule create door when button on do pin led on; sleep 5; pin led off\n"
         "rule create NAME every SECONDS do ACTIONS - from now on, again and again, for example: rule create flash "

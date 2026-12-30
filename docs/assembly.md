@@ -18,14 +18,13 @@ The LLM writes a function in assembly if no other command can do the job. The bo
 ```asm
 .func   fan_control             # replaces a function with the same name
 
-        lw   t0, ctx.temp
-        li   t1, 60
-        blt  t0, t1, cool
+        lw   t0, ctx.button     # 1 if on
+        beqz t0, stop
         li   a0, fan            # pin names are numbers
         li   a1, 1
         call pin_set
         ret
-cool:
+stop:
         li   a0, fan
         li   a1, 0
         call pin_set
@@ -35,9 +34,10 @@ cool:
 * **Instructions**: a subset of RV32IM, plus `call`, and `fail N` to report an error. No stack or
   subroutines.
 * **Registers**: `a0`–`a6`, `t0`–`t6`, and `zero` for reading. `call` only changes `a0`, the result.
-* **Memory**: only by name. `ctx.time_ms`, `ctx.temp`, other inputs and all pins (`ctx.button` is 0 or 1,
+* **Memory**: only by name. `ctx.time_ms` and all pins (`ctx.button` is 0 or 1,
   as it was at the start of the run) are read-only; `ctx.s0`–`ctx.s7` keep
-  their values from run to run in a rule. All are 32-bit integers.
+  their values from run to run in a rule. All are 32-bit integers. Sensors with a driver are only for conditions and
+  commands, not for functions.
 * **Shared values**: after `.out humidity`, a function in a rule can write `ctx.humidity`, and all other functions and
   conditions can read it, see below.
 * **Hardware**: only through firmware functions. `function call NAME NUMBER...` in the shell calls the same ones, except
