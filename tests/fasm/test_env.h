@@ -28,6 +28,7 @@ static const struct fasm_builtin test_builtins[] = {
     { "read_pin", "", 1, 0 },
     { "four", "", 4, 0 },
     { "read_i2c", "", 3, 0 },
+    { "send_pulse_us", "", 3, FASM_BUILTIN_USES_PIN },
     { "measure_pulse_us", "", 3, FASM_BUILTIN_MEASURES },
     { "wait_us", "", 1, 0 },
     { "read_time_us", "", 0, 0 },

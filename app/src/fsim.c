@@ -39,6 +39,11 @@ bool fsim_call(struct fsim *sim, const struct fasm_env *env, uint32_t index, con
         sim->pins_on = args[1] != 0 ? before | bit : before & ~bit;
         sim->pin_changes += sim->pins_on != before;
     }
+    else if (strcmp(env->builtins[index].name, "send_pulse_us") == 0) {
+        sim->pin_changes += ((sim->pins_on & bit) != 0) == (args[1] != 0) ? 1 : 2;
+        sim->pins_on = args[1] != 0 ? sim->pins_on & ~bit : sim->pins_on | bit;
+        sim->time_us += args[2];
+    }
     else if (strcmp(env->builtins[index].name, "read_pin") == 0) {
         value = (sim->pins_on & bit) != 0;
     }

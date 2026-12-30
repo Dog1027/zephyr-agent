@@ -322,7 +322,7 @@ def conversation(b):
     assert "error: measure_pulse_us returned -1" in b.say("! function call measure_pulse_us button 1 20000")[0]
     out = b.say("x", [call("function manual"), call("function load <<EOF\n.func f\nli a0, led\nli a1, 1\nli a2, 9\ncall measure_pulse_us\nret\nEOF"),
                       reply("no"), reply("no")])[0]
-    assert "led is an output, this only measures. To send a pulse: set_pin, wait_us, set_pin" in out, out
+    assert "led is an output, this only measures. To send a pulse: call send_pulse_us" in out, out
     b.say("/clear")
     for c in ("every 1 do call read_pin led when temp.die_temp -gt 20 do pin led on", "every 1 do call read_pin led; when temp.die_temp -gt 20 do pin led on"):
         assert "Make two rules" in (out := b.say(f"! rule create x {c}")[0]) and out.endswith("rule create NAME2 when temp.die_temp -gt 20 do pin led on"), out

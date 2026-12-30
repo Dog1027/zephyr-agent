@@ -45,7 +45,7 @@ stop:
   at first and keep their values from run to run in a rule. All are 32-bit integers. Sensors with a driver are only for conditions and
   commands, not for functions.
 * **Hardware**: only through firmware functions. `function call NAME NUMBER...` in the shell calls the same ones, except
-  `set_pin`, `wait_us` and `notify_user`. All return a number, 0 if there is nothing to say.
+  `set_pin`, `send_pulse_us`, `wait_us` and `notify_user`. All return a number, 0 if there is nothing to say.
 
 | Function | Arguments | Result |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ stop:
 | `write_i2c` | device, register, value, 0–3 bytes | 0; -1 on error |
 | `read_i2c_direct` | device, bytes to skip, 1–3 bytes | as `read_i2c`, without sending a register |
 | `wait_us` | microseconds | 0 |
+| `send_pulse_us` | output pin, 1 or 0, µs | 0; the pin is on (1) or off (0) for so long, then the other way round |
 | `measure_pulse_us` | input pin, 1 or 0, longest wait in µs | how long the next pulse is on (1) or off (0) in µs; -1 if there is none |
 | `read_analog_mv` | GPIO number of an analog input | its voltage right now in mV, -1 if there is no such input |
 | `read_time_us` | | time in microseconds, for differences |
@@ -71,12 +72,8 @@ For 16-bit commands, use the high byte as the register and the low byte as the v
 again:
         li   a0, led
         li   a1, 1
-        call set_pin
-        li   a0, 500
-        call wait_us
-        li   a0, led
-        li   a1, 0
-        call set_pin
+        li   a2, 500
+        call send_pulse_us
         li   a0, 500
         call wait_us
         addi t0, t0, -1
@@ -89,7 +86,7 @@ again:
 * While a function runs, no other thread does, but interrupts still come. Everything else waits, so keep it short.
 * Measured on the ESP32-C6: a call of `set_pin` takes about 2 µs. While Wi-Fi was connected, 12,000 times
   `wait_us` with 500 µs and a `set_pin` took 508 to 527 µs each.
-* The pin of `set_pin` must be set after the label, because it must be known in every round.
+* The pin of `set_pin` and `send_pulse_us` must be set after the label, because it must be known in every round.
 
 ### Values for rules
 
@@ -125,7 +122,7 @@ error: line 7 "call set_pin": UNINIT: set_pin needs 2 arguments, number 2 is not
 * Only known names, instructions and registers, with values in range
 * The end is `ret`, `fail` or `j`, and loops are limited, so every run ends
 * Registers are written before they are read, and all arguments of a call are set
-* The pin for `set_pin` is a constant, set with `li` shortly before
+* The pin for `set_pin` and `send_pulse_us` is a constant, set with `li` shortly before
 * At most 128 instructions
 
 This guarantees that a function stays within its limits, **not that its logic is right**. The user sees the

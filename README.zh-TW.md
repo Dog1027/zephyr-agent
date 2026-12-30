@@ -226,12 +226,8 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 .func   measure_distance_cm     # 超音波感測器 HC-SR04，TRIG 接 d2，ECHO 接 d3
         li   a0, d2             # 觸發：10 us 的脈波
         li   a1, 1
-        call set_pin
-        li   a0, 10
-        call wait_us
-        li   a0, d2
-        li   a1, 0
-        call set_pin
+        li   a2, 10
+        call send_pulse_us
         li   a0, d3
         li   a1, 1
         li   a2, 30000          # 等待回波，最多 30 ms

@@ -350,6 +350,8 @@ SIMULATE = [
     ("mul a0, a0, a1\nret", ["a0=-9 a1=5 result"], ["0 off off 0 0 -45"]),
     ("mv t0, a0\ncall wait_us\nsub a0, a1, t0\nret", ["a0=2 a1=5 result"], ["0 off off 0 0 3"]),
     (LED_ON + "ret", ["result"], ["0 on off 0 0 0"]),
+    ("li a0, led\nli a1, 1\nli a2, 10\ncall send_pulse_us\nret", ["count result"], ["0 off off 0 0 2 10 0"]),
+    ("li a0, led\nli a1, 0\nli a2, 10\ncall send_pulse_us\nret", ["count"], ["0 on off 0 0 1 10"]),
     ("li a0, 5\nfail 3", ["result"], ["3 off off 0 0 5"]),
     # loops: backwards, nested, entered in the middle, and endless ones
     ("li t0, 5\nli t1, 0\na:\nadd t1, t1, t0\naddi t0, t0, -1\nbnez t0, a\nsw t1, ctx.s0\nret", ["x1"], ["0 off off 15 0"]),

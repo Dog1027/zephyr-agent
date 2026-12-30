@@ -47,6 +47,14 @@ static int32_t builtin_wait_us(const int32_t *a)
     return 0;
 }
 
+static int32_t builtin_send_pulse_us(const int32_t *a)
+{
+    board_pin_set((uint8_t)a[0], a[1] != 0);
+    builtin_wait_us(&a[2]);
+    board_pin_set((uint8_t)a[0], a[1] == 0);
+    return 0;
+}
+
 #if AGENT_NUM_ANALOG > 0
 static int32_t builtin_read_analog_mv(const int32_t *a)
 {

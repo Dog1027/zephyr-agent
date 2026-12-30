@@ -250,12 +250,8 @@ condition of a rule, its name is like a sensor, and the rule runs it once per se
 .func   measure_distance_cm     # ultrasonic sensor HC-SR04, TRIG at d2, ECHO at d3
         li   a0, d2             # trigger: a pulse of 10 us
         li   a1, 1
-        call set_pin
-        li   a0, 10
-        call wait_us
-        li   a0, d2
-        li   a1, 0
-        call set_pin
+        li   a2, 10
+        call send_pulse_us
         li   a0, d3
         li   a1, 1
         li   a2, 30000          # wait for the echo, 30 ms at most

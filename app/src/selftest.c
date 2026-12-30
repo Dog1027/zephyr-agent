@@ -224,6 +224,12 @@ static void test_loops(void)
     printk("  1000 times set_pin: %d us\n", us);
     check("1000 times set_pin", us > 0 && us < 50000);
     board_pin_set(LED, false);
+    us = run(HEAD("pulse") "call read_time_us\nmv t1, a0\nli a0, led\nli a1, 1\nli a2, 3000\ncall send_pulse_us\n"
+                           "call read_time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
+    check("send_pulse_us, and the pin is off again", us >= 3000 && us < 4000 && !led_is_on());
+    run(HEAD("low") "li a0, led\nli a1, 0\nli a2, 10\ncall send_pulse_us\nret\n");
+    check("send_pulse_us, off and on again", led_is_on());
+    board_pin_set(LED, false);
     check("endless loop", is_timeout(HEAD("endless") "again:\nj again\n", 200));
     check("endless loop with divisions", is_timeout(HEAD("divide") "li t0, -7\nli t1, 3\nagain:\ndiv t2, t0, t1\n"
         "div t2, t0, t1\ndiv t2, t0, t1\ndiv t2, t0, t1\nj again\n", 400));

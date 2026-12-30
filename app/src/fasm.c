@@ -426,8 +426,8 @@ static bool is_no_output(struct fasm *as, uint8_t r)
 
     for (size_t i = 0; (as->known & BIT32(r)) != 0 && i < env->num_pins; i++) {
         if (as->value[r] == env->pins[i].gpio && !env->pins[i].input) {
-            return FASM_FAIL(as, FASM_E_PIN, "%s is an output, this only measures. To send a pulse: set_pin, "
-                "wait_us, set_pin", env->pins[i].name);
+            return FASM_FAIL(as, FASM_E_PIN, "%s is an output, this only measures. To send a pulse: call "
+                "send_pulse_us", env->pins[i].name);
         }
     }
     return true;
