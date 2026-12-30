@@ -75,8 +75,8 @@ if an answer changed nothing on the board.
 
 ## Commands
 
-The LLM has a single tool, `shell`, with a single argument, `command`. Names and syntax follow Unix shells
-and U-Boot, because LLMs know them.
+The LLM has a single tool, `shell`, with a single argument, `command`. It is the Zephyr shell of the
+board, with commands of Zephyr and some that only this firmware has.
 
 | Command | Purpose |
 | --- | --- |

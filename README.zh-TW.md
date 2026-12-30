@@ -69,7 +69,7 @@ LLM 伺服器（相容 OpenAI API）
 
 ## 指令
 
-LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 LLM 熟悉的 Unix shell 與 U-Boot。
+LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zephyr shell，有 Zephyr 的指令，也有這個韌體獨有的指令。
 
 | 指令 | 用途 |
 | --- | --- |
