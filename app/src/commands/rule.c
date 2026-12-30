@@ -353,31 +353,96 @@ void command_print_rules(const struct shell *sh)
     }
 }
 
-/* argv[1] is all the text after the command. What does not start with one of the words is taken as
- * create: LLMs may leave it out, and older versions saved rules like this.
+static const char rules[] =
+    "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is temp, a pin, a "
+    "value of input, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
+    "off. After it, for SECONDS: it must be true for so long.\n"
+    "ACTIONS, separated by ;: pin PIN on|off|toggle / pin PIN blink MS / sleep SECONDS / notify TEXT (tells the user) "
+    "/ call FUNCTION / call FUNCTION NUMBER...\n"
+    "SECONDS can also be 500ms, 10m or 2h. At fixed times: rule create bell at 08:00,12:30 mon-fri do ACTIONS\n"
+    "They run once each time CONDITION gets true, not again and again while it is. Without else, they are finished "
+    "even if it is no longer true, and start again when it gets true again.\n"
+    "Several cases, the first true one counts: rule create heat when temp -gt 60 do pin led on else when temp -gt 45 "
+    "do pin led blink 200 else pin led off\n"
+    "Another limit for the way back: rule create cool when temp -gt 40 for 10 do pin led on until temp -lt 35 for 5 "
+    "do pin led off\n"
+    "On and off with a button: rule create lamp when button on do pin led toggle\n"
+    "Several rules may use the same pin: the last action counts. rule create with the same NAME replaces a rule.";
+
+/* argv[1] is all the text after the word create or test, or rm: a name may have several words */
+static int cmd_create(const struct shell *sh, size_t argc, char **argv)
+{
+    if (argc < 2) {
+        shell_help(sh);
+        return -EINVAL;
+    }
+    return make_rule(sh, argv[1], strcmp(argv[0], "test") != 0);
+}
+
+static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
+{
+    if (argc < 2) {
+        shell_help(sh);
+        return -EINVAL;
+    }
+    return remove_rule(sh, argv[1]);
+}
+
+static int cmd_list(const struct shell *sh, size_t argc, char **argv)
+{
+    command_print_rules(sh);
+    return 0;
+}
+
+static int cmd_manual(const struct shell *sh, size_t argc, char **argv)
+{
+    shell_print(sh, "%s", rules);
+    return SHELL_CMD_HELP_PRINTED;
+}
+
+/* What does not start with one of the subcommands is taken as create: LLMs may leave it out, and
+ * older versions saved rules like this.
  */
 static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
 {
-    const char *text, *rest;
+    const char *text = after_word(command_input.line, "rule");
+    const char *rest;
 
-    text = argv[1];
-    if (strcmp(text, "list") == 0) {
-        command_print_rules(sh);
-        return 0;
+    if (text == NULL || *text == '\0') {
+        shell_help(sh);
+        return SHELL_CMD_HELP_PRINTED;
     }
-    if ((rest = after_word(text, "rm")) != NULL) {
-        return remove_rule(sh, rest);
-    }
-    if ((rest = after_word(text, "test")) != NULL) {
-        return make_rule(sh, rest, false);
-    }
-    if ((rest = after_word(text, "create")) != NULL || (rest = after_word(text, "add")) != NULL) {
-        return make_rule(sh, rest, true);
-    }
-    return make_rule(sh, text, true);
+    rest = after_word(text, "add");
+    return make_rule(sh, rest != NULL ? rest : text, true);
 }
-/* 1, although it is never run without arguments: otherwise, the shell would split them */
-SHELL_CMD_ARG_REGISTER(rule, NULL, "what to do when", cmd_rule, 1, SHELL_OPT_ARG_RAW);
+
+SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
+    /* 1 is the command itself. With 2, the shell would split the text. */
+    SHELL_CMD_ARG(create, NULL,
+        "rule create NAME when CONDITION [for SECONDS] do ACTIONS [else ACTIONS] - from now on, each time CONDITION "
+        "gets true. ACTIONS are pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the "
+        "user) and call, separated by ;. Examples: rule create fan when temp -gt 40 and button off for 10 do pin led "
+        "on else pin led off. With another limit for off: rule create warm when temp -gt 45 do pin led on else when "
+        "temp -lt 42 do pin led off. From one time to another: rule create night when clock -ge 22:00 or clock -lt "
+        "06:00 do pin led on else pin led off. for means: only after CONDITION was true for so long. To switch "
+        "something on for some time, use sleep: rule create door when button on do pin led on; sleep 5; pin led off\n"
+        "rule create NAME every SECONDS do ACTIONS - from now on, again and again, for example: rule create flash "
+        "every 10 do pin led on; sleep 2; pin led off\n"
+        "rule create NAME at HH:MM [once|DAYS] do ACTIONS - at a time of the day. Every day, only once, or on some "
+        "days, for example: rule create water at 07:00 mon,wed,fri do pin led on; sleep 30; pin led off, or: rule "
+        "create lunch at 12:00 once do notify time for lunch\n"
+        "rule create NAME after SECONDS do ACTIONS - only once, for everything that is to happen in some time, for "
+        "example in 10 minutes: rule create bye after 10m do pin led off. What is to happen now is not part of the "
+        "rule: do it with a command first", cmd_create, 1, SHELL_OPT_ARG_RAW),
+    SHELL_CMD_ARG(test, NULL, "rule test NAME when|every|at|after ... do ACTIONS - only if the user wants to test or "
+        "try a rule: the same as rule create, but it is gone after a restart", cmd_create, 1, SHELL_OPT_ARG_RAW),
+    SHELL_CMD_ARG(rm, NULL, "rule rm NAME - end and delete a rule, its pins are switched off", cmd_rm, 1,
+        SHELL_OPT_ARG_RAW),
+    SHELL_CMD_ARG(list, NULL, "rule list - all rules. The LLM is told them with every message", cmd_list, 1, 0),
+    SHELL_CMD_ARG(manual, NULL, "rule manual - all ACTIONS and more about rules: several cases, another limit for "
+        "the way back", cmd_manual, 1, 0),
+    SHELL_SUBCMD_SET_END);
+SHELL_CMD_ARG_REGISTER(rule, &rule_commands, "what to do when", cmd_rule, 1, SHELL_OPT_ARG_CHECK_SKIP);
 
 /* A function that provides the result of a built-in one. It is called once before, to see whether it
  * works; not at boot, where the device may not be ready yet.
@@ -414,7 +479,15 @@ static int cmd_input(const struct shell *sh, size_t argc, char **argv)
     source.len = strlen(text);
     return start(sh, name, command_input.line, true, &rule, &source, 1, note);
 }
-SHELL_CMD_ARG_REGISTER(input, NULL, "provides an input", cmd_input, 3, COMMAND_MAX_ARGS);
+#ifdef BOARD_I2C
+#define INPUT_HELP                                                                                \
+    "input NAME i2c_read DEVICE REGISTER BYTES - only for a rule about an I2C device whose address and register " \
+    "the user gave, before the rule: from now on, read it every second and provide the number as NAME for " \
+    "conditions. Instead of i2c_read, also a function of yours or i2c_direct_read DEVICE SKIP BYTES"
+#else
+#define INPUT_HELP "input NAME FUNCTION NUMBER... - provide a value for conditions, read every second"
+#endif
+SHELL_CMD_ARG_REGISTER(input, NULL, INPUT_HELP, cmd_input, 3, COMMAND_MAX_ARGS);
 
 int command_blink(const struct shell *sh, const struct fasm_pin *pin, uint32_t ms)
 {

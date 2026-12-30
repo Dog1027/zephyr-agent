@@ -30,7 +30,8 @@ static int cmd_create(const struct shell *sh, size_t argc, char **argv)
     int ret;
 
     if (argc < 2) {
-        return -EINVAL; /* the usage follows */
+        shell_help(sh);
+        return -EINVAL;
     }
     name = argv[1] + strspn(argv[1], " \t");
     name_len = strcspn(name, " \t");
@@ -94,16 +95,11 @@ static int cmd_list(const struct shell *sh, size_t argc, char **argv)
     return 0;
 }
 
-static int cmd_memory(const struct shell *sh, size_t argc, char **argv)
-{
-    shell_print(sh, "error: '%s' must be create, rm or list", argv[1]);
-    return -EINVAL;
-}
-
 SHELL_STATIC_SUBCMD_SET_CREATE(memory_commands,
     /* 1 is the command itself. With 2, the shell would split the text. */
-    SHELL_CMD_ARG(create, NULL, "remember a text", cmd_create, 1, SHELL_OPT_ARG_RAW),
-    SHELL_CMD_ARG(rm, NULL, "forget it", cmd_rm, 2, 0),
-    SHELL_CMD_ARG(list, NULL, "everything that is remembered", cmd_list, 1, 0),
+    SHELL_CMD_ARG(create, NULL, "memory create NAME TEXT - only if the user asks you to remember something: keep TEXT "
+        "for later conversations, in one line. Replaces what has the same NAME", cmd_create, 1, SHELL_OPT_ARG_RAW),
+    SHELL_CMD_ARG(rm, NULL, "memory rm NAME - forget it", cmd_rm, 2, 0),
+    SHELL_CMD_ARG(list, NULL, "memory list - everything that is remembered. The LLM is told it with every message", cmd_list, 1, 0),
     SHELL_SUBCMD_SET_END);
-SHELL_CMD_ARG_REGISTER(memory, &memory_commands, "what the LLM remembers", cmd_memory, 2, COMMAND_MAX_ARGS);
+SHELL_CMD_REGISTER(memory, &memory_commands, "what the LLM remembers", NULL);

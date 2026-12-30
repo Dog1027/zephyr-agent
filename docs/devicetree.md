@@ -208,8 +208,8 @@ agent {
 };
 ```
 
-With it, you can use the `i2c` commands of Zephyr with `!`, for example to test a new device. The LLM is not told about them:
-small LLMs misread their output. For the LLM, `input` provides a value of such a device: say that it is on I2C, with its
+With it, you can use the `i2c` commands of Zephyr with `!`, for example to test a new device. The LLM can find them
+with `help`, but is not told how to use them: small LLMs misread their output. For the LLM, `input` provides a value of such a device: say that it is on I2C, with its
 address and register. Sensors with a driver do not need this property. The pins and the speed belong to the node of the
 bus, here `&i2c0`.
 

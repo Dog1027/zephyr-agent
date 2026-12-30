@@ -78,4 +78,6 @@ static int cmd_pin(const struct shell *sh, size_t argc, char **argv)
     shell_print(sh, "ok: %s is %s", pin->name, on ? "on" : "off");
     return 0;
 }
-SHELL_CMD_ARG_REGISTER(pin, NULL, "switches a pin", cmd_pin, 3, 1);
+SHELL_CMD_ARG_REGISTER(pin, NULL, "pin PIN on|off|toggle - switch an output pin once, right now\n"
+    "pin PIN blink MS - flash: toggle the pin every MS milliseconds until it is switched again, so blink 500 flashes "
+    "once per second. It never ends by itself: for a number of pulses or for microseconds, write a function", cmd_pin, 3, 1);

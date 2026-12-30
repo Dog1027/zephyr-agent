@@ -7,6 +7,7 @@
 
 #include "builtins.h"
 #include "commands.h"
+#include "shell.h"
 #include "console.h"
 #include "function_list.h"
 #include "isa.h"
@@ -111,6 +112,38 @@ static int load(const struct shell *sh, const char *source, size_t len)
     return 0;
 }
 
+static void print_manual(const struct shell *sh)
+{
+    shell_print(sh, SHELL_MANUAL_TITLE);
+    shell_print(sh, "The first line is .func name. function load only loads it. Then run it: function call NAME runs "
+        "it once, and with rule create RULE every 1 do call NAME, it runs every second. Each run must reach "
+                    "ret. To return a number, only store it: sw t0, ctx.s0. After function call, you get s0-s7 as "
+                    "decimal numbers; there "
+                    "is no screen and nothing to print or convert. The numbers in function call NAME NUMBER... are in "
+                    "ctx.s0, ctx.s1, ... at first.");
+    shell_fprintf(sh, SHELL_NORMAL, "%s", isa_manual);
+    for (size_t i = 0; i < NUM_BUILTINS; i++) {
+        shell_print(sh, "call %s - %s", builtins[i].name, builtins[i].help);
+    }
+    shell_print(sh, "Not needed for a calculation with function call: a function in a rule can provide its result to "
+        "the conditions of rules. Add the line .out NAME after .func and store it with sw t0, ctx.NAME. Leave the "
+        "limits to "
+                    "the rules. If reading a device fails, use fail.");
+    shell_print(sh, "%s", isa_example);
+    /* Without this, LLMs take the example for their own function and say that it is loaded */
+    shell_print(sh, "\nThis was only the manual: nothing is loaded yet. Next, call the tool shell with your "
+                    "own function as the command, and run it in the next line:\nfunction load <<EOF\n.func "
+                    "name\n...\nEOF\nfunction call name");
+}
+
+static int cmd_manual(const struct shell *sh, size_t argc, char **argv)
+{
+    print_manual(sh);
+    return SHELL_CMD_HELP_PRINTED;
+}
+SHELL_SUBCMD_ADD((function), manual, NULL, "function manual - the assembly manual, read it before function load",
+    cmd_manual, 1, 0);
+
 static int cmd_load(const struct shell *sh, size_t argc, char **argv)
 {
     const char *start = strstr(command_input.body, ".func");
@@ -120,7 +153,7 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
     if (!command_input.knows_manual) {
         shell_print(sh, "Not loaded yet, because you have not read the manual. Here it is. Write the "
                         "function according to it and use function load again.");
-        command_print_manual(sh);
+        print_manual(sh);
         return SHELL_CMD_HELP_PRINTED;
     }
     if (start == NULL || start >= end) {
@@ -137,7 +170,8 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
     }
     return load(sh, start, (size_t)(last - start));
 }
-SHELL_SUBCMD_ADD((function), load, NULL, "loads one", cmd_load, 1, 1);
+SHELL_SUBCMD_ADD((function), load, NULL, "function load <<EOF - only for calculations and very fast signals: load the assembly "
+    "function in the next lines, up to EOF. It only runs with function call, or with call in a rule", cmd_load, 1, 1);
 
 /* --- call: loaded functions, and those of builtins.h that they use --- */
 
@@ -287,7 +321,8 @@ static int cmd_call(const struct shell *sh, size_t argc, char **argv)
     }
     return ret;
 }
-SHELL_SUBCMD_ADD((function), call, NULL, "runs one once", cmd_call, 2, COMMAND_MAX_ARGS);
+SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a loaded function or one of the firmware once. "
+    "Numbers are decimal, or hexadecimal with 0x. Of the firmware: see function manual", cmd_call, 2, COMMAND_MAX_ARGS);
 
 /* --- save, rm, list --- */
 
@@ -330,7 +365,7 @@ static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
     }
     return 0;
 }
-SHELL_SUBCMD_ADD((function), rm, NULL, "deletes one", cmd_rm, 2, 0);
+SHELL_SUBCMD_ADD((function), rm, NULL, "function rm NAME - delete a loaded function", cmd_rm, 2, 0);
 
 static int cmd_save(const struct shell *sh, size_t argc, char **argv)
 {
@@ -347,7 +382,8 @@ static int cmd_save(const struct shell *sh, size_t argc, char **argv)
     shell_print(sh, "ok: function %s is saved, it is still there after a restart", name);
     return 0;
 }
-SHELL_SUBCMD_ADD((function), save, NULL, "keeps one over a restart", cmd_save, 2, 0);
+SHELL_SUBCMD_ADD((function), save, NULL, "function save NAME - only if the user asks: keep a loaded function over a restart. "
+    "Those that rules call are kept anyway", cmd_save, 2, 0);
 
 void command_print_functions(const struct shell *sh)
 {
@@ -369,13 +405,7 @@ static int cmd_list(const struct shell *sh, size_t argc, char **argv)
     print_builtins(sh);
     return 0;
 }
-SHELL_SUBCMD_ADD((function), list, NULL, "lists them", cmd_list, 1, 0);
+SHELL_SUBCMD_ADD((function), list, NULL, "function list - all functions", cmd_list, 1, 0);
 
-static int cmd_function(const struct shell *sh, size_t argc, char **argv)
-{
-    shell_print(sh, "error: '%s' must be load, call, save, rm or list", argv[1]);
-    return -EINVAL;
-}
 SHELL_SUBCMD_SET_CREATE(function_commands, (function));
-SHELL_CMD_ARG_REGISTER(function, &function_commands, "loaded and built-in "
-    "functions", cmd_function, 2, COMMAND_MAX_ARGS);
+SHELL_CMD_REGISTER(function, &function_commands, "assembly functions", NULL);

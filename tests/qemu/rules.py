@@ -164,7 +164,7 @@ def errors():
         assert "a is a rule, not a function. To delete it: rule rm a" in board.say("! function rm a")[0]
         assert "ok: rule a is deleted, its pins are off" in board.say("! rule rm a")[0]
         out = board.say("! rule")[0]
-        assert "\nrule create NAME every SECONDS do ACTIONS\n" in out and "\nrule rm NAME\nrule list" in out and "error" not in out and "active" not in out, out
+        assert "\nrule create NAME every SECONDS do ACTIONS - " in out and ": rule rm NAME - " in out and "error" not in out and "active" not in out, out
         # Without create, or with add. Names of several words.
         assert "ok: a is active, also" in board.say("! rule a every 5 do pin led on")[0]
         assert "ok: a is active, also" in board.say("! rule add a every 6 do pin led on")[0]
@@ -245,7 +245,7 @@ def errors():
         assert "ok: t is active as a test" in out and "every 9 do pin led off (gone after a restart)" in board.say("! rule list")[0] + "\n", out
         assert "ok: rule t is deleted" in board.say("! rule rm t")[0]
         assert "there is no function 'nope', only" in board.say("! function save nope")[0]
-        assert "the rule is too long" in board.say("! rule long every 1 do " + "pin led on; " * 18 + "pin led off")[0]
+        assert "the rule is too long" in board.say("! rule create long every 1 do " + "pin led on; " * 18 + "pin led off")[0]
         # Too many
         for i in range(10):
             board.say(f"! rule create r{i} every 1 do call pin_get led" if i < 7 else f"! rule create r{i} every 1 do pin led off")

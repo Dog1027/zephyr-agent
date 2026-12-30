@@ -352,7 +352,7 @@ static bool actions(struct parser *ps, size_t branch)
             }
             if (step->arg < RUNTIME_ROUND_MS) {
                 return fail(ps, "rules are not that fast, sleep needs at least %dms. For shorter signals, write a "
-                    "function with delay_us, see help function", RUNTIME_ROUND_MS);
+                    "function with delay_us, see function manual", RUNTIME_ROUND_MS);
             }
         }
         else if (accept(ps, "notify")) {

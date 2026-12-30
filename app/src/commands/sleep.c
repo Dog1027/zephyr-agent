@@ -49,4 +49,4 @@ static int cmd_sleep(const struct shell *sh, size_t argc, char **argv)
     shell_print(sh, "ok: waited %d ms", (int)ms);
     return 0;
 }
-SHELL_CMD_ARG_REGISTER(sleep, NULL, "waits", cmd_sleep, 2, 0);
+SHELL_CMD_ARG_REGISTER(sleep, NULL, "sleep SECONDS - wait, up to 60 seconds", cmd_sleep, 2, 0);

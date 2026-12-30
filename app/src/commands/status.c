@@ -45,4 +45,4 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
     command_print_functions(sh);
     return 0;
 }
-SHELL_CMD_ARG_REGISTER(status, NULL, "status", cmd_status, 1, 0);
+SHELL_CMD_ARG_REGISTER(status, NULL, "inputs, pins, rules and functions", cmd_status, 1, 0);

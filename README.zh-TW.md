@@ -85,9 +85,9 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | `function list` | 列出所有函式 |
 | `sleep SECONDS` | 等待，最多 60 秒 |
 | `memory create NAME TEXT`、`memory rm NAME`、`memory list` | 長期記憶 |
-| `help`、`help COMMAND` | 所有指令，或只看一個。`help rule` 說明規則的完整寫法，`help function` 是組語手冊 |
+| `help`、`COMMAND -h` | 所有指令，以及某個指令的用法，和一般 Zephyr shell 相同。`rule manual` 說明規則的完整寫法，`function manual` 是組語手冊 |
 
-`i2c` 是 Zephyr 內建的指令，`i2c0` 是匯流排名稱；只給你用，因為小模型容易看錯它的輸出。需要參數的指令，單獨輸入時會顯示用法，例如 `! rule`。
+`i2c` 是 Zephyr 內建的指令，`i2c0` 是匯流排名稱；LLM 可以用 `help` 找到，但不會主動告訴它用法，因為小模型容易看錯它的輸出。需要參數的指令，單獨輸入時會顯示用法，例如 `! rule`。
 
 以下是給你用的。LLM 不會被告知有這些指令，因為同一件事有好幾種指令時，它常常選錯：
 
@@ -98,7 +98,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。名稱與語法比照 
 | `i2c direct_read i2c0 ADDR [COUNT]` | 不送暫存器，直接讀 |
 
 * `i2c` 指令的數字都是十六進位。`function call` 與 `input` 是十進位，十六進位要加 `0x`。
-* 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。`help` 與給 LLM 的說明由同一張表產生。
+* 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。每個指令自己帶著說明，也就是給 LLM 的說明。
 * devicetree 中標示 `confirm` 的腳位，每次用指令開啟，或建立會用到它的規則時，都要使用者同意；關閉則不用。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
 

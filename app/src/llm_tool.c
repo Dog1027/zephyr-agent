@@ -6,7 +6,7 @@
 
 static const char description[] =
     "Runs a command in the shell of the board and returns its output. This is the only way to do "
-    "something on the board. This is not Linux, there are only these commands, one per line:\n";
+    "something on the board. This is not Linux. The commands, with their own help:\n";
 
 void llm_tool_describe(struct mj_out *out)
 {

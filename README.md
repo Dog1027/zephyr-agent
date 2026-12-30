@@ -92,9 +92,9 @@ and U-Boot, because LLMs know them.
 | `function list` | All functions |
 | `sleep SECONDS` | Wait up to 60 s |
 | `memory create NAME TEXT`, `memory rm NAME`, `memory list` | Long-term memory |
-| `help`, `help COMMAND` | All commands, or only one. `help rule` explains all of its language, `help function` is the assembly manual |
+| `help`, `COMMAND -h` | All commands, and how to use one, as in every Zephyr shell. `rule manual` explains all of its language, `function manual` is the assembly manual |
 
-The `i2c` commands are those of Zephyr; `i2c0` is the bus. They are only for you: small LLMs misread their output. A command that needs arguments shows how to use it if you enter it alone, for example `! rule`.
+The `i2c` commands are those of Zephyr; `i2c0` is the bus. The LLM can find them with `help`, but is not told how to use them: small LLMs misread their output. A command that needs arguments shows how to use it if you enter it alone, for example `! rule`.
 
 These are for you. The LLM is not told about them, because with several commands for the same thing, it often takes
 the wrong one:
@@ -106,8 +106,8 @@ the wrong one:
 | `i2c direct_read i2c0 ADDR [COUNT]` | Read without sending a register first |
 
 * All numbers in `i2c` commands are hexadecimal. In `function call` and `input`, they are decimal, or hexadecimal with `0x`.
-* The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. The help and the
-  description for the LLM come from the same table.
+* The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. Each command
+  brings its own help, which is also the description for the LLM.
 * Pins marked `confirm` in the devicetree need a yes from the user each time a command switches them on, and
   when a rule that uses them starts. Switching off needs none.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed

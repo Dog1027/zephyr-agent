@@ -7,7 +7,7 @@
 
 #include "minijson.h"
 
-/* The allowed commands, for the description of the tool */
+/* The help of the commands, for the description of the tool */
 void shell_describe(struct mj_out *out);
 
 /* The first command in s, including the text up to the end mark of "<<EOF". The next one starts
@@ -18,7 +18,7 @@ const char *shell_find(const char *s, size_t *len);
 /* Whether s starts with an allowed command */
 bool shell_is_command(const char *s);
 
-/* The output of help function contains this */
+/* The output of function manual contains this */
 #define SHELL_MANUAL_TITLE "ASSEMBLY MANUAL"
 
 struct shell_result {

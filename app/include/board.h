@@ -28,9 +28,6 @@
 #if !DT_NODE_HAS_STATUS(BOARD_I2C, okay)
 #error "agent: i2c points to a disabled node"
 #endif
-/* Its first label in the devicetree, for the commands of Zephyr: "i2c0" */
-#define BOARD_I2C_LABEL(label) STRINGIFY(label),
-#define BOARD_I2C_NAME GET_ARG_N(1, DT_FOREACH_NODELABEL(BOARD_I2C, BOARD_I2C_LABEL))
 #endif
 
 /* Configures all agent pins and switches the outputs off */

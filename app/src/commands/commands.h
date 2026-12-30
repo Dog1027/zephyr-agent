@@ -4,11 +4,13 @@
  *   1. write a file here that registers it with SHELL_CMD_ARG_REGISTER, as for any Zephyr
  *      shell, and add the file to CMakeLists.txt
  *   2. add a line to the list in shell.c; this is enough for a command of Zephyr itself
+ * The help text is what COMMAND -h prints and what the LLM is told: the complete command line, then
+ * what it does. No % in it.
  *
  * A command prints its result for the LLM with shell_print(), errors as "error: ..." with
  * what to do about it. It returns
  *   0
- *   -EINVAL                 wrong arguments: the usage is added to the output
+ *   -EINVAL                 wrong arguments
  *   -EIO                    the hardware did not answer: the same command may be run again
  *   another negative error
  *   -ECANCELED              refused by the user
@@ -32,8 +34,7 @@ struct command_input {
     const char *line; /* the command as it was written */
     const char *body; /* the lines after the command, including the end mark */
     size_t len;
-    bool knows_manual; /* the LLM still sees the output of "help function" */
-    char name[16]; /* first word of the command */
+    bool knows_manual; /* the LLM still sees the output of "function manual" */
 };
 extern struct command_input command_input;
 
@@ -42,12 +43,6 @@ void command_print_rules(const struct shell *sh);
 
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);
-
-/* The allowed commands, all or only those that start with the word name. Returns how many: shell.c */
-size_t command_print_list(const struct shell *sh, const char *name);
-
-/* The assembly manual: help.c */
-void command_print_manual(const struct shell *sh);
 
 /* By name, "GPIO8" or "8". Prints an error and returns NULL if there is no such output: pin.c */
 const struct fasm_pin *command_find_output(const struct shell *sh, const char *name);
