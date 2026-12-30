@@ -1,7 +1,8 @@
 /* The node /agent of the devicetree: what the LLM may use, see dts/bindings/agent.yaml.
  *
  * Its child nodes are of three kinds, which follow from the node that device points to.
- * AGENT_PINS(fn), AGENT_ANALOG(fn) and AGENT_SENSORS(fn) expand fn(node) for each of a kind.
+ * AGENT_PINS(fn) and AGENT_ANALOG(fn) expand fn(node) for each of a kind. Nothing
+ * reads the sensors at the moment.
  */
 #ifndef AGENT_NODE_H
 #define AGENT_NODE_H
@@ -23,25 +24,20 @@
 #define AGENT_TOKEN(node)  DT_NODE_FULL_NAME_TOKEN(node)
 #define AGENT_NAME(node)   STRINGIFY(AGENT_TOKEN(node))
 
-/* 1 or 0 */
-#define AGENT_IS_SENSOR(node) DT_NODE_HAS_PROP(node, channel)
-#define AGENT_IS_ANALOG(node)                                                                     \
-    COND_CODE_1(AGENT_IS_SENSOR(node), (0), (DT_NODE_HAS_PROP(AGENT_DEVICE(node), io_channels)))
+/* 1 or 0. What is neither is another device, for example a sensor. */
+#define AGENT_IS_ANALOG(node) DT_NODE_HAS_PROP(AGENT_DEVICE(node), io_channels)
 #define AGENT_IS_PIN(node)                                                                        \
-    COND_CODE_1(AGENT_IS_SENSOR(node), (0), (DT_NODE_HAS_PROP(AGENT_DEVICE(node), gpios)))
+    UTIL_OR(DT_NODE_HAS_COMPAT(DT_PARENT(AGENT_DEVICE(node)), gpio_leds), AGENT_IS_INPUT_PIN(node))
 #define AGENT_IS_INPUT_PIN(node) DT_NODE_HAS_COMPAT(DT_PARENT(AGENT_DEVICE(node)), gpio_keys)
 
 #define AGENT_IF_PIN(node, fn)    COND_CODE_1(AGENT_IS_PIN(node), (fn(node)), ())
 #define AGENT_IF_ANALOG(node, fn) COND_CODE_1(AGENT_IS_ANALOG(node), (fn(node)), ())
-#define AGENT_IF_SENSOR(node, fn) COND_CODE_1(AGENT_IS_SENSOR(node), (fn(node)), ())
 #define AGENT_PINS(fn)    DT_FOREACH_CHILD_STATUS_OKAY_VARGS(AGENT_NODE, AGENT_IF_PIN, fn)
 #define AGENT_ANALOG(fn)  DT_FOREACH_CHILD_STATUS_OKAY_VARGS(AGENT_NODE, AGENT_IF_ANALOG, fn)
-#define AGENT_SENSORS(fn) DT_FOREACH_CHILD_STATUS_OKAY_VARGS(AGENT_NODE, AGENT_IF_SENSOR, fn)
 
 /* Also for #if */
 #define AGENT_PLUS_ONE(node) +1
 #define AGENT_NUM_PINS    (0 AGENT_PINS(AGENT_PLUS_ONE))
 #define AGENT_NUM_ANALOG  (0 AGENT_ANALOG(AGENT_PLUS_ONE))
-#define AGENT_NUM_SENSORS (0 AGENT_SENSORS(AGENT_PLUS_ONE))
 
 #endif

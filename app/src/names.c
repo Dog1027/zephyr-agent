@@ -23,11 +23,6 @@ const struct fasm_pin pins[NUM_PINS] = { AGENT_PINS(PIN) };
 #define CHECK_NODE(node)                                                                          \
     BUILD_ASSERT(DT_NODE_HAS_STATUS(AGENT_DEVICE(node), okay),                                    \
         "agent: device of " AGENT_NAME(node) " points to a disabled node");                       \
-    BUILD_ASSERT(AGENT_IS_PIN(node) + AGENT_IS_ANALOG(node) + AGENT_IS_SENSOR(node) == 1,         \
-        "agent: device of " AGENT_NAME(node) " must be a child of gpio-leds or gpio-keys, "       \
-        "a voltage-divider, or a sensor, which also needs channel and unit");                     \
-    BUILD_ASSERT(AGENT_IS_SENSOR(node) == DT_NODE_HAS_PROP(node, unit),                           \
-        "agent: " AGENT_NAME(node) ": a sensor needs channel and unit, others neither");          \
     BUILD_ASSERT(!DT_PROP(node, confirm) || (AGENT_IS_PIN(node) && !AGENT_IS_INPUT_PIN(node)),    \
         "agent: " AGENT_NAME(node) ": confirm is only for outputs");                              \
     BUILD_ASSERT(sizeof(AGENT_NAME(node)) <= MAX_PIN_NAME + 1,                                    \
@@ -55,14 +50,11 @@ BUILD_ASSERT((0 AGENT_PINS(PLUS_BIT)) == PINS_MASK, "agent: a GPIO number is use
         .name = (_name), .offset = offsetof(struct fn_ctx, _member), .perm = (_perm)              \
     }
 
-#define INPUT_FIELD(_name, _unit, _description, _period_ms, _read) FIELD(#_name, in[INPUT_##_name], FASM_R),
-
 /* pin[] has the same order as pins[] */
 #define PIN_FIELD(node) FIELD(AGENT_NAME(node), pin[PIN_INDEX(node)], FASM_R),
 
 static const struct fasm_field fields[] = {
     FIELD("time_ms", time_ms, FASM_R),
-    INPUTS(INPUT_FIELD)
     AGENT_PINS(PIN_FIELD)
     FIELD("s0", s[0], FASM_R | FASM_W),
     FIELD("s1", s[1], FASM_R | FASM_W),
@@ -73,14 +65,6 @@ static const struct fasm_field fields[] = {
     FIELD("s6", s[6], FASM_R | FASM_W),
     FIELD("s7", s[7], FASM_R | FASM_W),
 };
-
-BUILD_ASSERT(ARRAY_SIZE(fields) <= 64);
-
-uint32_t names_inputs(const struct fasm *as)
-{
-    /* The inputs are behind time_ms */
-    return (uint32_t)((as->fields_in >> 1) & BIT64_MASK(NUM_INPUTS));
-}
 
 const struct fasm_env names_env = {
     .fields = fields,

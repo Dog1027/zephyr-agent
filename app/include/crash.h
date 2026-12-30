@@ -23,9 +23,11 @@ struct crash_info {
 /* Call once at boot, before the runtime starts: returns and clears the record */
 void crash_boot(struct crash_info *info);
 
-/* For the runtime: entry is the index in its function table */
+/* For the runtime: entry is the index in its function table. Several can be running, if they wait for
+ * the hardware.
+ */
 void crash_set_name(size_t entry, const char *name);
 void crash_enter(size_t entry);
-void crash_leave(void);
+void crash_leave(size_t entry);
 
 #endif

@@ -51,8 +51,6 @@
 
         temp {
             device = <&coretemp>; /* in the chip */
-            channel = "die_temp";
-            unit = "C";
             description = "chip temperature";
         };
 

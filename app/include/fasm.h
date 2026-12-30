@@ -86,7 +86,6 @@ struct fasm {
     char name[FASM_MAX_NAME + 1];
     uint32_t gpio_used;
     fasm_vars vars; /* those of the environment and the new ones */
-    uint64_t fields_in; /* fields that it reads, bits are indexes; there must not be more than 64 */
     uint32_t vars_in; /* read, bits are indexes */
     uint32_t vars_out; /* written */
     uint32_t code[FASM_MAX_WORDS];

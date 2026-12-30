@@ -14,16 +14,13 @@
 
 /* The only check, and the same for all commands: what does not start with one of these is not run.
  * The first line that fits counts. A command of Zephyr is allowed with all its subcommands, so that
- * its help is right.
+ * its help is right. What the LLM should know about it is text here, not code.
  * What a command does and how it is written is told by itself, see COMMAND -h.
  */
 static const struct allowed {
     const char *cmd; /* first word or words */
     bool changes; /* the board, if it succeeds */
-    /* Only for commands of Zephyr, see struct command_hook */
-    int (*before)(struct command_hook *hook);
-    void (*after)(struct command_hook *hook, const char *output);
-    const char *note; /* what its help does not say, for all its subcommands */
+    const char *zephyr; /* a command of Zephyr: what its help does not say, for the LLM */
 } allowed[] = {
     { "help" },
     { "status" },
@@ -38,11 +35,14 @@ static const struct allowed {
     { "memory list" },
     { "memory", true },
 #ifdef BOARD_I2C
-    { "i2c scan", false, command_before_i2c, command_after_i2c_scan },
-    { "i2c read", false, command_before_i2c, command_after_i2c_read },
-    { "i2c read_byte", false, command_before_i2c, command_after_i2c_read },
-    { "i2c direct_read", false, command_before_i2c, command_after_i2c_read },
-    { "i2c", true, command_before_i2c, NULL, command_note_i2c },
+    { "i2c scan" },
+    { "i2c read" },
+    { "i2c read_byte" },
+    { "i2c direct_read" },
+    { "i2c", true, "The only bus is i2c0. All numbers are hexadecimal, with or without 0x, also in the output. "
+        "Example: i2c read i2c0 50 40 2 reads 2 bytes from register 40 on of the device with the address 50. "
+        "If it prints 01 2c, that is 0x012c = 300 if the high byte is first. i2c scan i2c0 prints a table: a number in "
+        "it is the address of a device, -- is nothing" },
 #endif
 };
 
@@ -128,8 +128,8 @@ static const struct allowed *find_allowed(const char *line)
 static const char *find_note(const char *line)
 {
     for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
-        if (allowed[i].note != NULL && matches(line, allowed[i].cmd)) {
-            return allowed[i].note;
+        if (allowed[i].zephyr != NULL && matches(line, allowed[i].cmd)) {
+            return allowed[i].zephyr;
         }
     }
     return NULL;
@@ -214,24 +214,15 @@ void shell_describe(struct mj_out *out)
         "COMMAND -h\n");
 }
 
-/* Splits words, which is changed. Quotes would make it differ from what Zephyr does, and the commands
- * with hooks do not need any.
- */
-static int call_before(const struct allowed *entry, struct command_hook *hook, char *words)
+/* Several commands of Zephyr do not check for negative numbers, and write behind their buffer */
+static bool has_negative_number(const char *line)
 {
-    *hook = (struct command_hook){ 0 };
-    if (strpbrk(words, "\"'\\") != NULL) {
-        snprintf(hook->text, sizeof(hook->text), "error: write %s without quotes", entry->cmd);
-        return -EINVAL;
-    }
-    for (char *s = strtok_r(words, " \t", &words); s != NULL; s = strtok_r(NULL, " \t", &words)) {
-        if (hook->argc == ARRAY_SIZE(hook->argv)) {
-            snprintf(hook->text, sizeof(hook->text), "error: too many arguments");
-            return -EINVAL;
+    for (const char *s = strchr(line, '-'); s != NULL; s = strchr(s + 1, '-')) {
+        if (s[1] >= '0' && s[1] <= '9') {
+            return true;
         }
-        hook->argv[hook->argc++] = s;
     }
-    return entry->before != NULL ? entry->before(hook) : 0;
+    return false;
 }
 
 struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
@@ -242,10 +233,7 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     char line[CONFIG_SHELL_CMD_BUFF_SIZE];
     struct shell_result result = { 0 };
     const struct allowed *entry;
-    static struct command_hook hook;
-    static char words[sizeof(line)];
-    bool hooks;
-    const char *more;
+    const char *note;
     char *comment, *out;
     int ret;
 
@@ -269,16 +257,11 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
         result.failed = true;
         return result;
     }
-    hooks = entry != NULL && (entry->before != NULL || entry->after != NULL) && !asks_for_help(line);
-    if (hooks) {
-        strcpy(words, line);
-        ret = call_before(entry, &hook, words);
-        if (ret != 0) {
-            result.output = hook.text;
-            result.refused = ret == -ECANCELED;
-            result.failed = !result.refused;
-            return result;
-        }
+    note = find_note(line);
+    if (note != NULL && has_negative_number(line)) {
+        result.output = "error: negative numbers are not possible here";
+        result.failed = true;
+        return result;
     }
     command_input = (struct command_input){
         .line = line,
@@ -295,17 +278,9 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     result.changed = ret == 0 && entry != NULL && entry->changes;
     out = output(sh, result.failed);
     result.output = out;
-    more = NULL;
-    if (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL) { /* wrong number of arguments */
-        more = find_note(line);
-    }
-    else if (hooks && ret == 0 && entry->after != NULL) {
-        entry->after(&hook, out);
-        more = hook.text[0] != '\0' ? hook.text : NULL;
-    }
-    if (more != NULL) {
+    if (note != NULL && (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL)) { /* wrong number of arguments */
         n = strlen(out);
-        snprintf(out + n, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE - n, "\n%s", more);
+        snprintf(out + n, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE - n, "\n%s", note);
     }
     return result;
 }

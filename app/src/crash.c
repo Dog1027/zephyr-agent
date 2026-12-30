@@ -7,7 +7,9 @@
 #include <zephyr/fatal.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log_ctrl.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/reboot.h>
+#include <zephyr/sys/util.h>
 
 #include "board.h"
 #include "isa.h"
@@ -17,7 +19,8 @@
 
 static PORT_RETAINED struct {
     uint32_t magic;
-    uint32_t running; /* table entry + 1, 0 = none */
+    atomic_t running; /* bits are table entries */
+    uint32_t last; /* the one that began last */
     uint32_t fault;
     uint32_t pc;
     uint32_t cause;
@@ -49,9 +52,9 @@ void crash_boot(struct crash_info *info)
         else if (was_reset_by(RESET_WATCHDOG)) { /* not by the user in the middle of a call */
             info->kind = CRASH_HANG;
         }
-        if (info->kind != CRASH_NONE && record.running >= 1
-            && record.running <= RUNTIME_ENTRIES) {
-            memcpy(info->name, record.names[record.running - 1], sizeof(info->name) - 1);
+        if (info->kind != CRASH_NONE && record.last < RUNTIME_ENTRIES
+            && (record.running & BIT(record.last)) != 0) {
+            memcpy(info->name, record.names[record.last], sizeof(info->name) - 1);
         }
     }
 
@@ -70,14 +73,15 @@ void crash_set_name(size_t entry, const char *name)
 
 void crash_enter(size_t entry)
 {
-    record.running = entry + 1;
+    record.last = entry;
+    atomic_or(&record.running, (atomic_val_t)BIT(entry));
     compiler_barrier();
 }
 
-void crash_leave(void)
+void crash_leave(size_t entry)
 {
     compiler_barrier();
-    record.running = 0;
+    atomic_and(&record.running, ~(atomic_val_t)BIT(entry));
 }
 
 /* Checked functions cannot fault, so a fault means a bug in the firmware: do not

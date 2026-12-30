@@ -104,8 +104,8 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 | `i2c write i2c0 ADDR REG [BYTE...]`, `i2c write_byte i2c0 ADDR REG BYTE` | Write, without a count. `REG` can be a 16-bit command such as `2400` |
 | `i2c direct_read i2c0 ADDR [COUNT]` | Read without sending a register first |
 
-* For the LLM, say that the device is on I2C, with its address and register. The firmware refuses wrong arguments, which
-  Zephyr would take as 0, and adds a line to the output with the addresses or decimal numbers.
+* For the LLM, say that the device is on I2C, with its address and register. Zephyr takes
+  arguments that are not numbers as 0.
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
 * The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. Each command
   brings its own help, which is also the description for the LLM.

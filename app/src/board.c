@@ -38,9 +38,6 @@ int board_init(void)
             return ret;
         }
     }
-#ifdef PORT_SIMULATED_TEMP
-    board_simulate_sensor("temp", PORT_SIMULATED_TEMP);
-#endif
     return init_analog();
 }
 
@@ -88,8 +85,6 @@ void board_simulate_input(uint8_t gpio, bool on)
 #include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/adc/voltage_divider.h>
 
-#define NUM_SAMPLES 16
-
 #define CHECK_ANALOG(node)                                                                        \
     BUILD_ASSERT((PINS_MASK & BIT(PORT_ADC_GPIO(DT_IO_CHANNELS_INPUT(AGENT_DEVICE(node))))) == 0,               \
         "agent: the GPIO of " AGENT_NAME(node) " is used as a pin as well");
@@ -101,11 +96,6 @@ AGENT_ANALOG(CHECK_ANALOG)
 #define AND_ADC(node) & ANALOG_ADC(node)
 BUILD_ASSERT((0 AGENT_ANALOG(OR_ADC)) == (-1 AGENT_ANALOG(AND_ADC)),
     "agent: all analog channels must be of the same ADC");
-
-/* Index in analog[] */
-#define ANALOG_INDEX(node) _CONCAT(ANALOG_INDEX_, AGENT_TOKEN(node))
-#define ANALOG_INDEX_ITEM(node) ANALOG_INDEX(node),
-enum { AGENT_ANALOG(ANALOG_INDEX_ITEM) };
 
 #define ANALOG_SPEC(node) VOLTAGE_DIVIDER_DT_SPEC_GET(AGENT_DEVICE(node)),
 static const struct voltage_divider_dt_spec analog[] = { AGENT_ANALOG(ANALOG_SPEC) };
@@ -122,20 +112,16 @@ static int init_analog(void)
     return 0;
 }
 
-static int read_analog(const struct voltage_divider_dt_spec *divider, size_t samples, int32_t *mv)
+static int read_analog(const struct voltage_divider_dt_spec *divider, int32_t *mv)
 {
     const struct adc_dt_spec *spec = &divider->port;
-    uint32_t sum = 0;
     uint16_t raw;
     struct adc_sequence sequence = { .buffer = &raw, .buffer_size = sizeof(raw) };
     int ret = adc_sequence_init_dt(spec, &sequence);
 
-    for (size_t i = 0; ret == 0 && i < samples; i++) {
-        ret = adc_read_dt(spec, &sequence);
-        sum += raw;
-    }
+    ret = ret != 0 ? ret : adc_read_dt(spec, &sequence);
     if (ret == 0) {
-        *mv = (int32_t)(sum / samples);
+        *mv = raw;
         ret = adc_raw_to_millivolts_dt(spec, mv);
         /* The voltage before the resistors; does nothing without full-ohms */
         voltage_divider_scale_dt(divider, mv);
@@ -143,19 +129,12 @@ static int read_analog(const struct voltage_divider_dt_spec *divider, size_t sam
     return ret;
 }
 
-#define DEFINE_ANALOG(node)                                                                       \
-    int BOARD_READ(node)(int32_t *mv)                                                      \
-    {                                                                                             \
-        return read_analog(&analog[ANALOG_INDEX(node)], NUM_SAMPLES, mv);                    \
-    }
-AGENT_ANALOG(DEFINE_ANALOG)
-
 int32_t board_sample_analog(uint8_t gpio)
 {
     for (size_t i = 0; i < ARRAY_SIZE(analog); i++) {
         if (PORT_ADC_GPIO(analog[i].port.channel_id) == gpio) {
             int32_t mv = 0;
-            int ret = read_analog(&analog[i], 1, &mv);
+            int ret = read_analog(&analog[i], &mv);
 
             return ret != 0 ? ret : mv;
         }
@@ -189,64 +168,6 @@ static int init_analog(void)
     return 0;
 }
 
-#endif
-
-/* --- Sensors --- */
-
-#ifdef BOARD_SENSORS
-#include <zephyr/drivers/sensor.h>
-
-static int read_sensor(const struct device *dev, enum sensor_channel channel, int32_t scale, int32_t *value)
-{
-    struct sensor_value v;
-    int ret = device_is_ready(dev) ? sensor_sample_fetch(dev) : -ENODEV;
-
-    if (ret == 0) {
-        ret = sensor_channel_get(dev, channel, &v);
-    }
-    if (ret == 0) {
-        int64_t micro = sensor_value_to_micro(&v) * scale;
-
-        *value = (int32_t)((micro + (micro < 0 ? -500000 : 500000)) / 1000000);
-    }
-    return ret;
-}
-
-#define DEFINE_SENSOR(node)                                                                       \
-    int BOARD_READ(node)(int32_t *value)                                                          \
-    {                                                                                             \
-        return read_sensor(DEVICE_DT_GET(AGENT_DEVICE(node)),                                     \
-            _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)), DT_PROP(node, scale), value); \
-    }
-AGENT_SENSORS(DEFINE_SENSOR)
-
-#ifdef CONFIG_SENSOR_GENERIC_EMUL
-#include <string.h>
-
-#include <zephyr/drivers/emul_sensor.h>
-
-bool board_simulate_sensor(const char *name, int32_t value)
-{
-#define SIMULATED_SENSOR(node)                                                                    \
-    { AGENT_NAME(node), EMUL_DT_GET(AGENT_DEVICE(node)),            \
-        _CONCAT(SENSOR_CHAN_, DT_STRING_UPPER_TOKEN(node, channel)) },
-    static const struct {
-        const char *name;
-        const struct emul *emul;
-        enum sensor_channel channel;
-    } sensors[] = { AGENT_SENSORS(SIMULATED_SENSOR) };
-    const int8_t shift = 12;
-    q31_t q = value * (1 << (31 - shift));
-
-    for (size_t i = 0; i < ARRAY_SIZE(sensors); i++) {
-        if (strcmp(sensors[i].name, name) == 0) {
-            return emul_sensor_backend_set_channel(sensors[i].emul,
-                (struct sensor_chan_spec){ .chan_type = sensors[i].channel }, &q, shift) == 0;
-        }
-    }
-    return false;
-}
-#endif
 #endif
 
 /* --- Watchdog --- */

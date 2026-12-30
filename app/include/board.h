@@ -1,5 +1,5 @@
 /* Hardware access. Most of it goes through Zephyr's drivers and the devicetree and works on
- * every board: the pins and inputs (agent) and the watchdog (alias
+ * every board: the pins and analog inputs (agent) and the watchdog (alias
  * watchdog0).
  *
  * What Zephyr does not offer is in src/port/<name>/port.h, selected by CONFIG_APP_PORT:
@@ -8,7 +8,6 @@
  *   PORT_GPIO_USABLE(n)     whether an agent pin may be GPIO n
  *   PORT_EXEC_ADDR(ptr)     where the CPU executes code that was written to ptr
  *   PORT_RETAINED           for variables that keep their value over a reset
- * and optionally PORT_SIMULATED_TEMP, see src/port/sim.
  */
 #ifndef BOARD_H
 #define BOARD_H
@@ -47,14 +46,6 @@ void board_pins_off(uint32_t mask);
 void board_simulate_input(uint8_t gpio, bool on);
 #endif
 
-/* int board_read_<name>(int32_t *value) for each analog input and sensor of the node agent: 0
- * or a negative error. See inputs.h for their names.
- */
-#define BOARD_READ(node)    _CONCAT(board_read_, AGENT_TOKEN(node))
-#define BOARD_DECLARE(node) int BOARD_READ(node)(int32_t *value);
-AGENT_ANALOG(BOARD_DECLARE)
-AGENT_SENSORS(BOARD_DECLARE)
-
 #if AGENT_NUM_ANALOG > 0
 #ifndef CONFIG_ADC
 #error "agent: analog inputs need CONFIG_ADC"
@@ -65,17 +56,6 @@ int32_t board_sample_analog(uint8_t gpio);
 #ifdef CONFIG_ADC_EMUL
 /* False if there is no such input */
 bool board_simulate_analog(const char *name, int32_t mv);
-#endif
-#endif
-
-#if AGENT_NUM_SENSORS > 0
-#ifndef CONFIG_SENSOR
-#error "agent: sensors need CONFIG_SENSOR"
-#endif
-#define BOARD_SENSORS
-#ifdef CONFIG_SENSOR_GENERIC_EMUL
-/* False if there is no such value. Before scale, up to 4000. */
-bool board_simulate_sensor(const char *name, int32_t value);
 #endif
 #endif
 

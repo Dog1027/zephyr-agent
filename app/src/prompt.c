@@ -65,10 +65,6 @@ static void write_hardware(struct mj_out *out)
 
     mj_text(out, "What is connected, with the names for commands and conditions. Use what fits the user's words best; "
         "if nothing does, tell the user that it is not set up:\n");
-    for (size_t i = 0; i < NUM_INPUTS; i++) {
-        snprintf(kind, sizeof(kind), "Input, a number in %s", inputs[i].unit);
-        write_item(out, inputs[i].name, inputs[i].description, kind);
-    }
     write_item(out, "clock", "time of the day", "Input, for example 18:30");
     for (size_t i = 0; i < NUM_PINS; i++) {
         const struct fasm_pin *p = &pins[i];

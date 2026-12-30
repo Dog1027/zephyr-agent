@@ -426,7 +426,6 @@ bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
         if ((f->perm & (store ? FASM_W : FASM_R)) == 0) {
             return FASM_FAIL(as, FASM_E_PERM, "%s cannot be %s", f->name, store ? "written" : "read");
         }
-        as->fields_in |= store ? 0 : (uint64_t)1 << i;
         *offset = f->offset;
         return true;
     }

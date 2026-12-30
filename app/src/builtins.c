@@ -7,17 +7,14 @@
 #include "events.h"
 #include "runtime.h"
 
-static uint32_t began; /* in cycles */
-
 void builtins_begin(void)
 {
-    began = k_cycle_get_32();
+    *runtime_began() = k_cycle_get_32();
 }
 
 bool builtins_time_is_up(void)
 {
-    /* Signed: a function may interrupt a call from the shell just now and begin later */
-    return (int32_t)(k_cycle_get_32() - began) >= (int32_t)k_ms_to_cyc_floor32(BUILTINS_MAX_MS);
+    return k_cycle_get_32() - *runtime_began() >= k_ms_to_cyc_floor32(BUILTINS_MAX_MS);
 }
 
 /* The assembler has checked the pin */

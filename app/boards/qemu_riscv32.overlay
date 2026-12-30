@@ -104,8 +104,6 @@
 
         temp {
             device = <&temp_sensor>;
-            channel = "die_temp";
-            unit = "C";
             description = "chip temperature";
         };
 
@@ -116,8 +114,6 @@
 
         co2 {
             device = <&co2_sensor>;
-            channel = "co2";
-            unit = "ppm";
             description = "CO2 in the air of the room, higher when the air is bad";
         };
     };

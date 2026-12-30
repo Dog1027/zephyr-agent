@@ -171,7 +171,6 @@ static bool term(struct parser *ps, bool or_before)
     }
     *t = (struct rule_term){ .input = (uint8_t)input, .or_before = or_before };
     rule->vars_in |= runtime_input_vars(input);
-    rule->inputs_in |= input < NUM_INPUTS ? BIT(input) : 0;
     rule->needs_clock |= strcmp(ps->word, "clock") == 0;
     strcpy(name, ps->word);
     next(ps);

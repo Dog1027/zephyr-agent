@@ -1,4 +1,6 @@
-/* Runs the rules, and the functions that they or the user call. All functions run from RAM. */
+/* Runs the rules, each in a thread of its own, and the functions that they or the user call. All
+ * functions run from RAM.
+ */
 #ifndef RUNTIME_H
 #define RUNTIME_H
 
@@ -23,7 +25,7 @@ enum runtime_err {
     RUNTIME_E_ASM, /* details in struct fasm */
     RUNTIME_E_FULL,
     RUNTIME_E_NOT_FOUND,
-    RUNTIME_E_NO_VALUE, /* a shared value or an input that it reads */
+    RUNTIME_E_NO_VALUE, /* a shared value that it reads */
 };
 
 struct runtime_info {
@@ -33,7 +35,6 @@ struct runtime_info {
     bool once; /* ends by itself */
     bool disabled; /* after too many failures */
     bool waiting; /* because something that it reads has no value */
-    uint32_t inputs_in; /* inputs that it reads, bits are indexes in inputs[] */
     uint32_t vars_in; /* shared values that it reads, bits are indexes */
     uint32_t gpio_used;
     /* Of its functions */
@@ -45,7 +46,7 @@ struct runtime_info {
     int32_t var[FASM_MAX_VARS];
 };
 
-/* Starts the loop thread and the watchdog */
+/* Starts the watchdog */
 int runtime_init(void);
 
 /* --- Functions. as is working memory. --- */
@@ -79,7 +80,7 @@ enum runtime_err runtime_stop_rule(const char *name);
 bool runtime_get_rule(size_t i, struct runtime_info *info);
 bool runtime_find_rule(const char *name, struct runtime_info *info);
 
-/* --- What conditions can read: the inputs, time_ms, clock (minutes of the day), all
+/* --- What conditions can read: time_ms, clock (minutes of the day), all
  * pins and the shared values ---
  */
 
@@ -109,8 +110,10 @@ int32_t runtime_input_value(int input);
 /* False if it failed */
 bool runtime_run_function(int index);
 
-/* For the built-in functions: name of the rule that is just running */
+/* For the built-in functions: name of the rule that calls them */
 const char *runtime_running(void);
+/* When the function that runs in this thread began, in cycles */
+uint32_t *runtime_began(void);
 
 #ifdef CONFIG_APP_SELFTEST
 size_t runtime_functions_used(void);

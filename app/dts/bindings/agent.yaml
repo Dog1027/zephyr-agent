@@ -10,10 +10,7 @@ description: |
     a child of gpio-leds                      an output, off at boot; also for relays
     a child of gpio-keys                      an input, on or off; also for switches
     a voltage-divider                         an input in mV
-    a sensor with a driver, plus channel      an input in unit
-
-  A voltage or sensor is only read while a rule uses it, every 100 ms or every second, and when
-  status shows it.
+    anything else, such as a sensor           a device; nothing reads it yet
 
   See docs/devicetree.md for more.
 
@@ -46,25 +43,6 @@ child-binding:
       description: |
         Only for outputs: always ask the user before it is switched on, e.g. for motors
         and heaters
-
-    channel:
-      type: string
-      description: |
-        Only for sensors, required: what to read. It is a sensor channel of Zephyr in lower
-        case and without SENSOR_CHAN_, for example ambient_temp, humidity, press, light,
-        co2 or distance. For several values of one sensor, add a node for each.
-
-    unit:
-      type: string
-      description: Only for sensors, required. The unit of the result, for example "%"
-
-    scale:
-      type: int
-      default: 1
-      description: |
-        Only for sensors: the value of the driver is multiplied by this before it is
-        rounded to a whole number, for example 10 for a temperature in 0.1 C. State it in
-        unit.
 
 examples:
   - |
@@ -112,8 +90,6 @@ examples:
 
             humidity {
                 device = <&sht31>;
-                channel = "humidity";
-                unit = "%";
                 description = "humidity in the room";
             };
         };

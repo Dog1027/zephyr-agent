@@ -7,7 +7,7 @@
  *   at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
  *   after 10m do pin led off
  *
- * The loop of the runtime runs it step by step, so sleep holds nothing up.
+ * Its thread runs it step by step, so it still checks its condition during a sleep.
  */
 #ifndef RULE_H
 #define RULE_H
@@ -64,7 +64,6 @@ struct rule {
     bool needs_clock;
     uint32_t gpio_used; /* bits are GPIO numbers */
     uint32_t vars_in; /* shared values, bits are indexes */
-    uint32_t inputs_in; /* bits are indexes in inputs[] */
 };
 
 struct rule_state {

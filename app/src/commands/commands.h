@@ -39,28 +39,8 @@ struct command_input {
 };
 extern struct command_input command_input;
 
-/* Commands of Zephyr cannot be changed, but the list in shell.c can name a function to call before
- * and one to call after them:
- *   before  only lets the command run, or refuses it. It returns 0 or, with a message in text, a
- *           negative error as above. It never changes the command.
- *   after   only adds something: text is appended to the output of a command that succeeded.
- * A command that needs a lot of this, or that is dangerous, is not made for the LLM: rather write
- * one here instead of all of it.
- */
-struct command_hook {
-    size_t argc;
-    char *argv[CONFIG_SHELL_ARGC_MAX]; /* as the handler of the command gets them, but from the first word on */
-    char text[256];
-};
-
-/* For i2c of Zephyr: i2c.c */
-extern const char command_note_i2c[];
-int command_before_i2c(struct command_hook *hook);
-void command_after_i2c_scan(struct command_hook *hook, const char *output);
-void command_after_i2c_read(struct command_hook *hook, const char *output);
-
-/* All rules, active or saved, details: with the inputs that they read: rule.c */
-void command_print_rules(const struct shell *sh, bool details);
+/* All rules, active or saved: rule.c */
+void command_print_rules(const struct shell *sh);
 
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);

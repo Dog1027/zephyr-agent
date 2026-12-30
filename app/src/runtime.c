@@ -13,8 +13,8 @@
 #include "events.h"
 #include "isa.h"
 
-#define LOOP_STACK_SIZE 3072 /* the called firmware functions use it as well */
-#define LOOP_PRIORITY   K_PRIO_PREEMPT(1)
+#define RULE_STACK_SIZE 1536 /* with the called firmware functions; at most 750 measured on the ESP32-C6 */
+#define RULE_PRIORITY   K_PRIO_PREEMPT(1)
 #define RUN_PRIORITY    K_PRIO_COOP(0) /* while a function runs, for exact times. Interrupts still come. */
 
 BUILD_ASSERT(RUNTIME_TIMEOUT == ISA_TIMEOUT);
@@ -25,7 +25,6 @@ static volatile uint32_t code[RUNTIME_ENTRIES][FASM_MAX_WORDS] __aligned(16);
 struct function {
     bool used;
     uint32_t gpio_used;
-    uint32_t inputs_in;
     uint32_t vars_in;
     uint32_t vars_out;
     struct fn_ctx ctx;
@@ -33,13 +32,17 @@ struct function {
 static struct function functions[RUNTIME_ENTRIES];
 #define ONCE (RUNTIME_ENTRIES - 1) /* for runtime_call_function() */
 
+/* Each has a thread of its own, so a slow one only delays itself */
 struct active_rule {
     bool used;
+    bool started; /* there is a thread, which may have ended by itself */
+    struct k_thread thread;
+    struct k_sem stop; /* given to end the thread */
+    uint32_t began; /* see runtime_began() */
     bool disabled;
     bool waiting;
     char name[FASM_MAX_NAME + 1];
     uint32_t gpio_used; /* with those of its functions, as the following */
-    uint32_t inputs_in;
     uint32_t vars_in;
     uint32_t vars_out;
     uint8_t fails_in_a_row;
@@ -50,20 +53,37 @@ struct active_rule {
     struct rule_state state;
 };
 static struct active_rule rules[RUNTIME_MAX_RULES];
-static struct active_rule *running;
+static K_THREAD_STACK_ARRAY_DEFINE(stacks, RUNTIME_MAX_RULES, RULE_STACK_SIZE);
 
 /* Shared values. A name stays as long as a rule uses it, even without one that writes it. */
 static fasm_vars var_names;
 static int32_t var_values[FASM_MAX_VARS];
 static uint32_t vars_valid;
 
-/* Held by the loop during a whole round, so everything above only changes between two rounds.
- * Never held while assembling: that and all changes are done by the main thread.
+/* For the tables and shared values above. Only held for a short time, never while a rule or function
+ * runs. Rules and functions are only added, replaced and stopped by the main thread; a rule can also
+ * end by itself.
  */
 static K_MUTEX_DEFINE(lock);
 
-static K_THREAD_STACK_DEFINE(loop_stack, LOOP_STACK_SIZE);
-static struct k_thread loop_thread;
+/* The rule whose thread this is, NULL for the main thread */
+static struct active_rule *current(void)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
+        if (k_current_get() == &rules[i].thread) {
+            return &rules[i];
+        }
+    }
+    return NULL;
+}
+
+uint32_t *runtime_began(void)
+{
+    static uint32_t began_main;
+    struct active_rule *r = current();
+
+    return r != NULL ? &r->began : &began_main;
+}
 
 /* --- Running a function --- */
 
@@ -75,45 +95,46 @@ static int32_t run(int index)
     int32_t ret;
 
     p->ctx.time_ms = (int32_t)k_uptime_get();
-    for (size_t i = 0; i < NUM_INPUTS; i++) {
-        inputs_get(i, &p->ctx.in[i]);
-    }
     for (size_t i = 0; i < NUM_PINS; i++) {
         p->ctx.pin[i] = board_pin_is_on(pins[i].gpio);
     }
+    k_mutex_lock(&lock, K_FOREVER);
     for (size_t i = 0; i < FASM_MAX_VARS; i++) {
         p->ctx.var[i] = (vars_valid & BIT(i)) != 0 ? var_values[i] : FN_NO_VALUE;
     }
+    k_mutex_unlock(&lock);
 
     crash_enter((size_t)index);
     k_thread_priority_set(k_current_get(), RUN_PRIORITY);
     builtins_begin();
     ret = isa_call(PORT_EXEC_ADDR(code[index]), &p->ctx);
     k_thread_priority_set(k_current_get(), priority);
-    board_watchdog_feed();
-    crash_leave();
+    crash_leave((size_t)index);
     return ret;
 }
 
 bool runtime_run_function(int index)
 {
     const struct function *p = &functions[index];
+    struct active_rule *r = current();
     int32_t ret = run(index);
 
-    running->runs++;
+    r->runs++;
     if (ret != 0) {
-        running->fails++;
-        running->fails_in_a_row++;
-        running->last_fail = ret;
+        r->fails++;
+        r->fails_in_a_row++;
+        r->last_fail = ret;
         return false;
     }
-    running->fails_in_a_row = 0;
+    r->fails_in_a_row = 0;
+    k_mutex_lock(&lock, K_FOREVER);
     for (size_t i = 0; i < FASM_MAX_VARS; i++) {
         if ((p->vars_out & BIT(i)) != 0 && p->ctx.var[i] != FN_NO_VALUE) {
             var_values[i] = p->ctx.var[i];
             vars_valid |= BIT(i);
         }
     }
+    k_mutex_unlock(&lock);
     return true;
 }
 
@@ -129,21 +150,17 @@ static struct active_rule *find(const char *name)
     return NULL;
 }
 
-/* After a rule started or ended: values that nobody writes any more, names that nobody uses, and the
- * inputs that must be read
- */
-static void update_used(void)
+/* After a rule started or ended: values that nobody writes any more, and names that nobody uses */
+static void update_vars(void)
 {
-    uint32_t used = 0, written = 0, inputs_in = 0;
+    uint32_t used = 0, written = 0;
 
     for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
         if (rules[i].used) {
             used |= rules[i].vars_in | rules[i].vars_out;
             written |= rules[i].disabled ? 0 : rules[i].vars_out;
-            inputs_in |= rules[i].disabled ? 0 : rules[i].inputs_in;
         }
     }
-    inputs_use(inputs_in);
     vars_valid &= written;
     for (size_t i = 0; i < FASM_MAX_VARS; i++) {
         if ((used & BIT(i)) == 0) {
@@ -161,6 +178,7 @@ static void free_functions(const struct rule *rule)
     }
 }
 
+/* After its thread has ended */
 static void end(struct active_rule *r)
 {
     board_pins_off(r->gpio_used);
@@ -177,11 +195,6 @@ static bool has_values(struct active_rule *r)
     struct clock_time now;
     bool missing = (r->vars_in & ~vars_valid) != 0 || (r->rule.needs_clock && !clock_get(&now));
 
-    for (size_t i = 0; i < NUM_INPUTS; i++) {
-        int32_t value;
-
-        missing |= (r->inputs_in & BIT(i)) != 0 && !inputs_get(i, &value);
-    }
     if (missing && !r->waiting) {
         board_pins_off(r->gpio_used);
         rule_state_init(&r->rule, &r->state, k_uptime_get_32());
@@ -190,53 +203,81 @@ static bool has_values(struct active_rule *r)
     return !missing;
 }
 
-static void run_round(void)
+static size_t count_rules(void)
 {
-    for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
-        struct active_rule *r = &rules[i];
+    size_t n = 0;
 
-        if (!r->used || r->disabled || !has_values(r)) {
-            continue;
-        }
-        running = r;
-        if (!rule_run(&r->rule, &r->state, k_uptime_get_32(), r->name)) {
-            free_functions(&r->rule); /* finished: its pins stay as they are */
-            r->used = false;
-            update_used();
-        }
-        running = NULL;
-        if (r->fails_in_a_row >= RUNTIME_MAX_FAILS) {
-            r->disabled = true;
-            board_pins_off(r->gpio_used);
-            update_used();
-            events_add(EVENT_STOPPED, r->name, r->last_fail);
-        }
+    for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
+        n += rules[i].used && !rules[i].disabled;
     }
+    return n;
 }
 
-static void loop(void *p1, void *p2, void *p3)
+/* False if the rule has ended */
+static bool run_round(struct active_rule *r)
 {
+    if (!has_values(r)) {
+        return true;
+    }
+    if (!rule_run(&r->rule, &r->state, k_uptime_get_32(), r->name)) {
+        k_mutex_lock(&lock, K_FOREVER);
+        free_functions(&r->rule); /* finished: its pins stay as they are */
+        r->used = false;
+        update_vars();
+        k_mutex_unlock(&lock);
+        return false;
+    }
+    if (r->fails_in_a_row >= RUNTIME_MAX_FAILS) {
+        k_mutex_lock(&lock, K_FOREVER);
+        r->disabled = true;
+        board_pins_off(r->gpio_used);
+        update_vars();
+        k_mutex_unlock(&lock);
+        events_add(EVENT_STOPPED, r->name, r->last_fail);
+        return false;
+    }
+    return true;
+}
+
+static void run_rule(void *p1, void *p2, void *p3)
+{
+    struct active_rule *r = p1;
     int64_t next = k_uptime_get();
 
-    ARG_UNUSED(p1);
     ARG_UNUSED(p2);
     ARG_UNUSED(p3);
 
-    while (true) {
-        int64_t now, end;
+    do {
+        int64_t began = k_uptime_get(), now;
 
-        k_mutex_lock(&lock, K_FOREVER);
-        now = k_uptime_get();
-        run_round();
-        k_mutex_unlock(&lock);
-        board_watchdog_feed();
-
-        /* After a long round, a pause of the same length: otherwise, functions with long loops
-         * would leave no time for the console
+        if (!run_round(r)) {
+            return;
+        }
+        /* After a long round, a longer pause: otherwise, rules with long loops would together leave
+         * no time for the console
          */
-        end = k_uptime_get();
-        next = MAX(next + RUNTIME_ROUND_MS, end + (end - now));
-        k_sleep(K_TIMEOUT_ABS_MS(next));
+        now = k_uptime_get();
+        next = MAX(next + RUNTIME_ROUND_MS, now + (now - began) * (int64_t)count_rules());
+    } while (k_sem_take(&r->stop, K_TIMEOUT_ABS_MS(next)) != 0);
+}
+
+/* The rule must be complete */
+static void start_thread(struct active_rule *r)
+{
+    k_sem_init(&r->stop, 0, 1);
+    r->started = true;
+    k_thread_create(&r->thread, stacks[r - rules], K_THREAD_STACK_SIZEOF(stacks[0]), run_rule, r, NULL, NULL,
+        RULE_PRIORITY, 0, K_NO_WAIT);
+    k_thread_name_set(&r->thread, r->name); /* for debugging, if it is configured */
+}
+
+/* Waits until it has finished what it is doing. Without the lock, which it may need for that. */
+static void stop_thread(struct active_rule *r)
+{
+    if (r->started) {
+        k_sem_give(&r->stop);
+        k_thread_join(&r->thread, K_FOREVER);
+        r->started = false;
     }
 }
 
@@ -261,7 +302,6 @@ static void install(size_t index, const struct fasm *as)
     memset(p, 0, sizeof(*p));
     p->used = true;
     p->gpio_used = as->gpio_used;
-    p->inputs_in = names_inputs(as);
     p->vars_in = as->vars_in;
     p->vars_out = as->vars_out;
     crash_set_name(index, as->name);
@@ -281,16 +321,15 @@ enum runtime_err runtime_call_function(const char *src, size_t len, const int32_
     if (assemble(src, len, as) != FASM_OK) {
         return RUNTIME_E_ASM;
     }
-    if (!inputs_read(names_inputs(as))) {
-        return RUNTIME_E_NO_VALUE;
-    }
-    k_mutex_lock(&lock, K_FOREVER); /* so the rules wait until it is finished */
+    k_mutex_lock(&lock, K_FOREVER);
     if ((as->vars_in & ~vars_valid) == 0) {
         install(ONCE, as);
         memcpy(p->ctx.s, args, sizeof(p->ctx.s));
         memset(result, 0, sizeof(*result));
         strcpy(result->name, as->name);
+        k_mutex_unlock(&lock);
         result->last_fail = run(ONCE);
+        k_mutex_lock(&lock, K_FOREVER);
         memcpy(result->s, p->ctx.s, sizeof(result->s));
         memcpy(result->var, p->ctx.var, sizeof(result->var));
         p->used = false;
@@ -300,7 +339,7 @@ enum runtime_err runtime_call_function(const char *src, size_t len, const int32_
     return err;
 }
 
-/* Assembles one and puts it into a free place. The loop does not see it before a rule uses it. */
+/* Assembles one and puts it into a free place, for the rule that is started next */
 static enum runtime_err add_function(const struct runtime_source *src, struct fasm *as, uint8_t *index)
 {
     size_t i = 0;
@@ -327,7 +366,6 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
     enum runtime_err err = RUNTIME_OK;
     struct active_rule *r;
     size_t n = 0, in_use = 0;
-    uint32_t inputs_in = rule->inputs_in;
 
     k_mutex_lock(&lock, K_FOREVER);
     r = find(name);
@@ -347,10 +385,6 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
             *failed = n;
             break;
         }
-        inputs_in |= functions[index[n]].inputs_in;
-    }
-    if (err == RUNTIME_OK) {
-        inputs_read(inputs_in); /* now, so that it does not start with waiting */
     }
 
     k_mutex_lock(&lock, K_FOREVER);
@@ -364,6 +398,9 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
         err = RUNTIME_E_FULL;
     }
     if (err == RUNTIME_OK) {
+        k_mutex_unlock(&lock);
+        stop_thread(r);
+        k_mutex_lock(&lock, K_FOREVER);
         if (r->used) {
             end(r);
         }
@@ -371,7 +408,6 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
         strncpy(r->name, name, sizeof(r->name) - 1);
         r->rule = *rule;
         r->gpio_used = rule->gpio_used;
-        r->inputs_in = inputs_in;
         r->vars_in = rule->vars_in;
         for (size_t i = 0; i < num_calls; i++) {
             const struct function *p = &functions[index[i]];
@@ -388,13 +424,14 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
         }
         rule_state_init(&r->rule, &r->state, k_uptime_get_32());
         r->used = true;
+        start_thread(r);
     }
     else {
         while (n > 0) {
             functions[index[--n]].used = false;
         }
     }
-    update_used();
+    update_vars();
     k_mutex_unlock(&lock);
     return err;
 }
@@ -405,25 +442,25 @@ enum runtime_err runtime_stop_rule(const char *name)
 
     k_mutex_lock(&lock, K_FOREVER);
     r = find(name);
-    if (r != NULL) {
-        end(r);
-        update_used();
-    }
     k_mutex_unlock(&lock);
+    if (r != NULL) {
+        stop_thread(r);
+        k_mutex_lock(&lock, K_FOREVER);
+        if (r->used) { /* it may have ended just now */
+            end(r);
+            update_vars();
+        }
+        k_mutex_unlock(&lock);
+    }
     return r != NULL ? RUNTIME_OK : RUNTIME_E_NOT_FOUND;
 }
 
 /* --- Inputs --- */
 
-enum { INPUT_TIME_MS = NUM_INPUTS, INPUT_CLOCK, INPUT_PINS, INPUT_VARS = INPUT_PINS + NUM_PINS };
+enum { INPUT_TIME_MS, INPUT_CLOCK, INPUT_PINS, INPUT_VARS = INPUT_PINS + NUM_PINS };
 
 int runtime_find_input(const char *name)
 {
-    for (int i = 0; i < NUM_INPUTS; i++) {
-        if (strcmp(name, inputs[i].name) == 0) {
-            return i;
-        }
-    }
     if (strcmp(name, "time_ms") == 0) {
         return INPUT_TIME_MS;
     }
@@ -451,7 +488,6 @@ uint32_t runtime_input_vars(int input)
 int32_t runtime_input_value(int input)
 {
     struct clock_time now;
-    int32_t value = 0;
 
     if (input >= INPUT_VARS) {
         return var_values[input - INPUT_VARS];
@@ -463,22 +499,13 @@ int32_t runtime_input_value(int input)
         clock_get(&now);
         return now.minute;
     }
-    if (input == INPUT_TIME_MS) {
-        return (int32_t)k_uptime_get();
-    }
-    inputs_get((size_t)input, &value);
-    return value;
+    return (int32_t)k_uptime_get();
 }
 
 void runtime_input_names(char *buf, size_t cap)
 {
-    size_t n = 0;
+    size_t n = (size_t)snprintf(buf, cap, " clock");
 
-    buf[0] = '\0';
-    for (size_t i = 0; i < NUM_INPUTS; i++) {
-        n += snprintf(buf + MIN(n, cap), cap - MIN(n, cap), " %s", inputs[i].name);
-    }
-    n += snprintf(buf + MIN(n, cap), cap - MIN(n, cap), " clock");
     for (size_t i = 0; i < NUM_PINS; i++) {
         n += snprintf(buf + MIN(n, cap), cap - MIN(n, cap), " %s", pins[i].name);
     }
@@ -493,7 +520,9 @@ void runtime_input_names(char *buf, size_t cap)
 
 const char *runtime_running(void)
 {
-    return running != NULL ? running->name : "call";
+    const struct active_rule *r = current();
+
+    return r != NULL ? r->name : "call";
 }
 
 bool runtime_get_rule(size_t i, struct runtime_info *info)
@@ -511,7 +540,6 @@ bool runtime_get_rule(size_t i, struct runtime_info *info)
         info->once = r->rule.once || (r->rule.kind == RULE_AFTER && r->rule.period_ms > 0);
         info->disabled = r->disabled;
         info->waiting = r->waiting && !r->disabled;
-        info->inputs_in = r->inputs_in;
         info->vars_in = r->vars_in;
         info->gpio_used = r->gpio_used;
         info->runs = r->runs;
@@ -557,17 +585,22 @@ bool runtime_get_var(size_t i, struct runtime_var *var)
     return used;
 }
 
+/* On the work queue: if something of a higher priority hangs, such as a function, this does not run */
+static void feed(struct k_work *work)
+{
+    board_watchdog_feed();
+    k_work_schedule(k_work_delayable_from_work(work), K_MSEC(100));
+}
+static K_WORK_DELAYABLE_DEFINE(feed_work, feed);
+
 int runtime_init(void)
 {
     int ret = board_watchdog_start();
 
-    if (ret != 0) {
-        return ret;
+    if (ret == 0) {
+        k_work_schedule(&feed_work, K_NO_WAIT);
     }
-    k_thread_create(&loop_thread, loop_stack, K_THREAD_STACK_SIZEOF(loop_stack), loop, NULL, NULL,
-        NULL, LOOP_PRIORITY, 0, K_NO_WAIT);
-    k_thread_name_set(&loop_thread, "rules");
-    return 0;
+    return ret;
 }
 
 #ifdef CONFIG_APP_SELFTEST
@@ -595,6 +628,7 @@ void runtime_inject(const char *name, const uint32_t *words, size_t num_words)
     strncpy(as.name, name, sizeof(as.name) - 1);
     memcpy(as.code, words, num_words * sizeof(*words));
     as.num_words = num_words;
+    stop_thread(&rules[0]);
     k_mutex_lock(&lock, K_FOREVER);
     install(0, &as);
     memset(&rules[0], 0, sizeof(rules[0]));
@@ -602,6 +636,7 @@ void runtime_inject(const char *name, const uint32_t *words, size_t num_words)
     rules[0].rule = rule;
     rule_state_init(&rules[0].rule, &rules[0].state, k_uptime_get_32());
     rules[0].used = true;
+    start_thread(&rules[0]);
     k_mutex_unlock(&lock);
 }
 

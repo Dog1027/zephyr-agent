@@ -387,31 +387,22 @@ def conversation(b):
     out, req = b.say("search", [call("i2c scan i2c0"), call(
         "i2c write i2c0 50 4 92 34 56\nsleep 0.1\ni2c read i2c0 50 4 3", "i2c write i2c0 0x50 0x05\ni2c direct_read i2c0 50 2\ni2c read i2c0 50 6 1"),
         reply("fine")])
-    assert "\n50: 50 -- " in outputs(req[1])[0] and outputs(req[1])[0].endswith("\n1 devices found on i2c0\naddresses that answer: 0x50"), req[1]
+    assert "\n50: 50 -- " in outputs(req[1])[0] and outputs(req[1])[0].endswith("\n1 devices found on i2c0"), req[1]
     out = outputs(req[2])
-    assert re.fullmatch(r"ok\nok: waited 100 ms\n00000000: 92 34 56 .*\ndecimal: 146 52 86", out[0]) and re.fullmatch(
-        r"ok\n00000000: 34 56 .*\ndecimal: 13398 if .*\n00000000: 56 .*\ndecimal: 86", out[1]), out
+    assert re.fullmatch(r"ok\nok: waited 100 ms\n00000000: 92 34 56 .*", out[0]) and re.fullmatch(
+        r"ok\n00000000: 34 56 .*\n00000000: 56 .*", out[1]), out
     # It may not be ready yet, so the same command may be tried again
     absent = call("i2c read i2c0 51 0 1")
     out, req = b.say("read", [absent, absent, absent, reply("fine"), reply("fine")])
     assert all(outputs(x)[0] == "error: Failed to read from device: 51" for x in req[1:4]), req[-1]
-    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "error: '50' is not the bus. Its name comes first: i2c0", "i2c scan": "\nExample: i2c read i2c0",
-                 "i2c read i2c0 a0 0 1": "error: 'a0' is not a 7-bit address", "i2c write i2c0 50 4 zz": "error: 'zz' is not one byte", "i2c write i2c0 50 4 100": "error: '100' is not one",
-                 "i2c read i2c0 50 0 0": "error: '0' is not a number of bytes", "i2c read i2c0 50 0 21": "error: '21' is not", "i2c read i2c0 50 xy 1": "error: 'xy' is not a register",
-                 "i2c direct_read i2c0 50 -1": "error: '-1' is not", "i2c read i2c0 50 0 \"-1\"": "error: write i2c read without quotes",
-                 "i2c read i2c0 50 0 -1": "error: '-1' is not a number of bytes",
-                 "i2c speed i2c0 x y": "wrong parameter count", "i2c -h": "\nExample: i2c read i2c0 50 40 2 reads", "i2c read -h": "\nExample: i2c read", "i2c write_byte i2c0 50 4 zz": "error: 'zz' is not one byte"}.items():
+    negative = "error: negative numbers are not possible here"
+    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "error: ", "i2c scan": "\nThe only bus is i2c0.", "i2c -h": "\nThe only bus is i2c0.",
+                 "i2c read -h": "Example: i2c read i2c0 50 40 2 reads", "i2c speed i2c0 x y": "wrong parameter count",
+                 "i2c read i2c0 50 0 -1": negative, "i2c read i2c0 50 0 \"-1\"": negative, "i2c direct_read i2c0 50 -1": negative}.items():
         out = b.say(f"! {c}")[0]
         assert e.lower() in out.lower(), (c, out)
-    b.say("! i2c write i2c0 50 40 01 2c ff fe 85")
-    for args, expected in {
-            "40 2": "decimal: 300 if the high byte is first, 11265 if the low byte is first",
-            "42 2": "decimal: 65534 (signed -2) if the high byte is first, 65279 (signed -257) if the low byte is first",
-            "44 1": "decimal: 133 (signed -123)", "40 3": "decimal: 1 44 255"}.items():
-        assert b.say(f"! i2c read i2c0 50 {args}")[0].endswith("|\n" + expected), (args, expected)
     b.say("! i2c write_byte i2c0 50 48 85")
-    assert b.say("! i2c read_byte i2c0 50 48")[0].endswith("\ndecimal: 133 (signed -123)")
-    assert "decimal" not in b.say("! i2c read i2c0 50 40 9")[0] + b.say("! i2c read i2c0 50 40")[0]
+    assert b.say("! i2c read_byte i2c0 50 48")[0].endswith("Output: 0x85")
     many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
     assert many in b.say(f"! i2c write i2c0 50 40 {many}")[0] + b.say("! i2c read i2c0 50 40 8")[0]
     b.say("! i2c write i2c0 50 4 " + "0 " * 32)  # the longest one

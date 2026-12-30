@@ -76,14 +76,9 @@ static int find_source(const struct shell *sh, const struct rule_call *call, cha
 static void print_hints(const struct shell *sh, const char *name, uint32_t gpio_used)
 {
     struct runtime_info info, other;
-    char reads[128];
 
     if (console_is_unattended() || !runtime_find_rule(name, &info)) {
         return;
-    }
-    if (info.inputs_in != 0) {
-        inputs_describe(info.inputs_in, reads, sizeof(reads));
-        shell_print(sh, "It reads %s", reads);
     }
     for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
         if (runtime_get_rule(i, &other) && strcmp(other.name, name) != 0 && (other.gpio_used & gpio_used) != 0) {
@@ -332,7 +327,7 @@ static void print_rule(const struct shell *sh, const struct runtime_info *info)
     shell_print(sh, "");
 }
 
-void command_print_rules(const struct shell *sh, bool details)
+void command_print_rules(const struct shell *sh)
 {
     struct runtime_info info;
     size_t active = 0;
@@ -340,12 +335,6 @@ void command_print_rules(const struct shell *sh, bool details)
     for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
         if (runtime_get_rule(i, &info)) {
             print_rule(sh, &info);
-            if (details && info.inputs_in != 0 && !info.disabled) {
-                char reads[128];
-
-                inputs_describe(info.inputs_in, reads, sizeof(reads));
-                shell_print(sh, "  reads %s", reads);
-            }
             active++;
         }
     }
@@ -398,7 +387,7 @@ static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_list(const struct shell *sh, size_t argc, char **argv)
 {
-    command_print_rules(sh, true);
+    command_print_rules(sh);
     return 0;
 }
 

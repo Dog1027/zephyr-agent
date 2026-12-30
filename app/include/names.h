@@ -12,7 +12,6 @@
 
 #include "agent_node.h"
 #include "fasm.h"
-#include "inputs.h"
 
 #if AGENT_NUM_PINS == 0
 #error "The node agent needs at least one pin that is not disabled"
@@ -37,7 +36,6 @@ extern const struct fasm_pin pins[NUM_PINS];
 /* Passed to every function; each function has its own copy */
 struct fn_ctx {
     int32_t time_ms;
-    int32_t in[NUM_INPUTS]; /* ctx.temp and so on, see inputs.h */
     int32_t s[FN_NUM_STATE]; /* kept between calls, cleared on load */
     int32_t var[FASM_MAX_VARS]; /* shared values */
     int32_t pin[NUM_PINS]; /* 1 if on. ctx.led and so on */
@@ -45,9 +43,6 @@ struct fn_ctx {
 
 /* By name, "GPIO8" or "8". NULL if there is none. */
 const struct fasm_pin *names_find_pin(const char *name);
-
-/* The inputs that an assembled function reads, bits are indexes in inputs[] */
-uint32_t names_inputs(const struct fasm *as);
 
 /* The runtime fills in the shared values */
 extern const struct fasm_env names_env;

@@ -9,7 +9,7 @@
 | Pin, analog input or sensor with a Zephyr driver | A node in `agent`, see [From the devicetree to the LLM](devicetree.md) |
 | Another kind of hardware | `agent_node.h`, and where the other kinds are used: `names.c`, `board.c`, `inputs.h` |
 | Command | A file in `app/src/commands/` and a line in `allowed[]`; see `commands/commands.h` |
-| Zephyr's own shell command | Its `CONFIG_` option and a line in `allowed[]`, with all its subcommands. If needed, a check before it, a line after its output and an example for its help: see `struct command_hook` in `commands/commands.h`, and `commands/i2c.c` |
+| Zephyr's own shell command | Its `CONFIG_` option and a line in `allowed[]`, with all its subcommands. What the LLM should know about it is a text there, not code |
 | Built-in function, for `function call` and rules | `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
 | Other CPU | A folder in `app/src/isa/` that implements `isa.h`, selected in `app/CMakeLists.txt` |

@@ -97,8 +97,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | `i2c write i2c0 ADDR REG [BYTE...]`、`i2c write_byte i2c0 ADDR REG BYTE` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
 | `i2c direct_read i2c0 ADDR [COUNT]` | 不送暫存器，直接讀 |
 
-* 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。Zephyr 會把錯誤的參數當成 0，所以韌體會先拒絕；
-  輸出後面也會補一行位址或十進位數值。
+* 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
 * 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。每個指令自己帶著說明，也就是給 LLM 的說明。
 * devicetree 中標示 `confirm` 的腳位，每次用指令開啟，或建立會用到它的規則時，都要使用者同意；關閉則不用。

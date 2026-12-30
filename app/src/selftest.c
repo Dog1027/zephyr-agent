@@ -153,7 +153,7 @@ static void test_calls(void)
     for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
         n += snprintf(src + n, sizeof(src) - n, "add a0, a0, %s\n", regs[i]);
     }
-    snprintf(src + n, sizeof(src) - n, "sw a0, ctx.s0\nlw a0, ctx.temp\nsw a0, ctx.s4\nret\n");
+    snprintf(src + n, sizeof(src) - n, "sw a0, ctx.s0\nret\n");
     err = runtime_call_function(src, strlen(src), no_args, &as, &info);
     check("calls keep all registers but a0", err == RUNTIME_OK && info.s[0] == (1 << ARRAY_SIZE(regs)) - 1);
     check("calls return results", info.s[1] == 0 && info.s[2] == 1 && info.s[3] == LED);
