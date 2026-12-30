@@ -38,20 +38,14 @@ static const struct allowed {
     { "function", true },
     { "memory list" },
     { "memory", true },
-#ifdef BOARD_I2C
     { "i2c", true, "The only bus is i2c0. All numbers are hexadecimal, with or without 0x, also in the output. "
         "Example: i2c read i2c0 50 40 2 reads 2 bytes from register 40 on of the device with the address 50. "
         "If it prints 01 2c, that is 0x012c = 300 if the high byte is first. i2c scan i2c0 prints a table: a number in "
         "it is the address of a device, -- is nothing" },
-#endif
 };
 
 /* Whose help the LLM is told at once. It finds the others with help. */
-static const char *const described[] = { "status", "led", "rule", "function", "memory",
-#ifdef BOARD_I2C
-    "i2c",
-#endif
-};
+static const char *const described[] = { "status", "led", "rule", "function", "memory", "i2c" };
 
 /* --- Finding commands --- */
 

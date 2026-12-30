@@ -22,6 +22,7 @@
 #include "agent_node.h"
 #include "port.h"
 
+/* The bus of i2c_read and i2c_write in assembly. The command i2c does not need it. */
 #if defined(CONFIG_I2C) && DT_NODE_HAS_PROP(AGENT_NODE, i2c)
 #define BOARD_I2C DT_PHANDLE(AGENT_NODE, i2c)
 #if !DT_NODE_HAS_STATUS(BOARD_I2C, okay)
