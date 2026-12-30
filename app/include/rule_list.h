@@ -14,8 +14,6 @@
 
 /* Reads the saved ones, without starting them. After chat_config_load(). False if there are none. */
 bool rule_list_load(void);
-/* Starts them, without asking the user */
-void rule_list_start(void);
 
 /* Whether rule_list_add() has a place for it */
 bool rule_list_has_room(const char *name, bool save);

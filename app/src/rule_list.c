@@ -8,8 +8,6 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/util.h>
 
-#include "console.h"
-#include "shell.h"
 
 /* The place in the list is also that in flash. A name has up to two: a saved one and one that is not. */
 static struct item {
@@ -188,34 +186,3 @@ bool rule_list_load(void)
     return any;
 }
 
-void rule_list_start(void)
-{
-    static char command[RULE_LIST_MAX_COMMAND + 1];
-    uint32_t left = 0, before;
-
-    for (size_t i = 0; i < ARRAY_SIZE(items); i++) {
-        left |= items[i].saved ? BIT(i) : 0;
-    }
-    console_set_unattended(true);
-    /* One that reads a shared value can only start after the one that provides it */
-    do {
-        before = left;
-        for (size_t i = 0; i < ARRAY_SIZE(items); i++) {
-            if ((left & BIT(i)) == 0) {
-                continue;
-            }
-            strcpy(command, items[i].command); /* starting it writes to the list */
-            if (!shell_run(command, strlen(command), true).failed) {
-                left &= ~BIT(i);
-                printk("Started %s\n", items[i].name);
-            }
-        }
-    } while (left != 0 && left != before);
-    for (size_t i = 0; i < ARRAY_SIZE(items); i++) {
-        if ((left & BIT(i)) != 0) {
-            strcpy(command, items[i].command);
-            printk("%s was not started: %s\n", items[i].name, shell_run(command, strlen(command), true).output);
-        }
-    }
-    console_set_unattended(false);
-}

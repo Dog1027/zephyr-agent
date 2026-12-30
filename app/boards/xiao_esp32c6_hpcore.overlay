@@ -1,10 +1,6 @@
 /* Devicetree overlay for xiao_esp32c6/esp32c6/hpcore. The console is the USB port. */
 
 / {
-    aliases {
-        sw0 = &button; /* hardware test */
-    };
-
     /* Pins that the LLM may use; see dts/bindings/agent-pins.yaml. To add one,
      * add a node here. Not possible: GPIO12-13 (USB) and GPIO24-30 (flash). This board uses
      * GPIO3 and GPIO14 for the antenna. GPIO8, 9 and 15 are read at boot: what is connected

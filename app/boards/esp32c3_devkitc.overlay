@@ -12,10 +12,6 @@
         zephyr,shell-uart = &usb_serial;
     };
 
-    aliases {
-        led0 = &led; /* hardware test */
-    };
-
     /* Pins that the LLM may use; see dts/bindings/agent-pins.yaml. To add one,
      * add a node here. Not possible: GPIO12-17 (flash) and GPIO18-19 (USB).
      * GPIO2, 8 and 9 select the boot mode: what is connected must not pull them low.

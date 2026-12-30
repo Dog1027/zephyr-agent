@@ -3,10 +3,11 @@
 #include "builtins.h"
 #include "commands.h"
 #include "isa.h"
+#include "shell.h"
 
 void command_print_manual(const struct shell *sh)
 {
-    shell_print(sh, COMMAND_MANUAL_TITLE);
+    shell_print(sh, SHELL_MANUAL_TITLE);
     shell_print(sh, "The first line is .func name. function load only loads it. Then run it: function call NAME runs "
         "it once, and with rule create RULE every 1 do call NAME, it runs every second. Each run must reach "
                     "ret. To return a number, only store it: sw t0, ctx.s0. After function call, you get s0-s7 as "

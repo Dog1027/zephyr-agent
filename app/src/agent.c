@@ -7,7 +7,6 @@
 #include <zephyr/sys/util.h>
 
 #include "chat_config.h"
-#include "commands/commands.h"
 #include "console.h"
 #include "events.h"
 #include "history.h"
@@ -167,7 +166,7 @@ static struct shell_result run_command(struct turn *turn, const char *cmd, size_
  */
 static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
 {
-    bool knows_manual = history_contains(COMMAND_MANUAL_TITLE);
+    bool knows_manual = history_contains(SHELL_MANUAL_TITLE);
     size_t len = 0;
     const char *cmd = llm_tool_command(call, text, sizeof(text)) > 0 ? shell_find(text, &len) : NULL;
 
@@ -178,7 +177,7 @@ static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
     }
     while (cmd != NULL) {
         struct shell_result result = run_command(turn, cmd, len, knows_manual);
-        bool manual = strstr(result.output, COMMAND_MANUAL_TITLE) != NULL;
+        bool manual = strstr(result.output, SHELL_MANUAL_TITLE) != NULL;
 
         turn->manual = manual;
         turn->reminded = false;

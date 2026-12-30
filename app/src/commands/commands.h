@@ -46,8 +46,7 @@ void command_print_functions(const struct shell *sh);
 /* The allowed commands, all or only those that start with the word name. Returns how many: shell.c */
 size_t command_print_list(const struct shell *sh, const char *name);
 
-/* The assembly manual, starting with this title: help.c */
-#define COMMAND_MANUAL_TITLE "ASSEMBLY MANUAL"
+/* The assembly manual: help.c */
 void command_print_manual(const struct shell *sh);
 
 /* By name, "GPIO8" or "8". Prints an error and returns NULL if there is no such output: pin.c */

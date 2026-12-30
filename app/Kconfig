@@ -10,10 +10,6 @@ config APP_PORT
 	  What the application needs to know about the chip besides the
 	  devicetree, see include/board.h.
 
-config APP_HW_TEST
-	bool "Hardware test instead of the application"
-	depends on SOC_FAMILY_ESPRESSIF_ESP32
-
 config APP_SELFTEST
 	bool "Test the function runtime at boot"
 	help

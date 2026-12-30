@@ -29,7 +29,7 @@ monitor:
 test-asm:
     python3 {{topdir}}/tests/fasm/run_tests.py
 
-# Build, flash and monitor a test firmware: just board-test hwtest | selftest
+# Build, flash and monitor a test firmware: just board-test selftest
 board-test name: check-env
     {{west}} build -b {{board}} -d {{build_dir}}-{{name}} {{app_dir}} -- -DEXTRA_CONF_FILE={{name}}.conf
     {{west}} flash -d {{build_dir}}-{{name}} {{flash_args}}

@@ -155,7 +155,7 @@ void clock_start(void)
     k_thread_name_set(&thread, "clock");
 }
 
-#else /* QEMU, hardware test */
+#else /* QEMU */
 
 void clock_start(void)
 {

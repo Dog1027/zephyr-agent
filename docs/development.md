@@ -61,4 +61,3 @@ Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just
 | `just test-http` | HTTP client with a fake server | no |
 | `just test-qemu` | Rules, and whole conversations with a scripted LLM | no |
 | `just board-test selftest` | Rules and functions on the chip, including crashes | yes |
-| `just board-test hwtest` | RAM, flash, temperature, BLE | yes |

@@ -18,6 +18,9 @@ const char *shell_find(const char *s, size_t *len);
 /* Whether s starts with an allowed command */
 bool shell_is_command(const char *s);
 
+/* The output of help function contains this */
+#define SHELL_MANUAL_TITLE "ASSEMBLY MANUAL"
+
 struct shell_result {
     const char *output; /* valid until the next command; starts with "error" if it failed */
     bool failed;

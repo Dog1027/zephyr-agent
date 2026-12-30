@@ -72,7 +72,6 @@ else()
   target_sources(app PRIVATE src/llm_serial.c)
 endif()
 
-target_sources_ifdef(CONFIG_APP_HW_TEST app PRIVATE src/hwtest.c)
 target_sources_ifdef(CONFIG_APP_SELFTEST app PRIVATE
   src/fsim.c
   src/isa/${ISA}/sim.c
