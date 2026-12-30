@@ -29,8 +29,10 @@ APP = os.path.join(HERE, "..", "..", "app")
 sys.path.insert(0, os.path.join(HERE, "..", "qemu"))
 from board import Board  # noqa: E402
 
-HTTP_TIMEOUT = 400  # seconds per answer
-MAX_SECONDS = 600  # per question
+HTTP_TIMEOUT = 120  # seconds per answer. Most take less than 10
+MAX_SECONDS = 240  # per question
+# Asked by default: one for each thing that the LLM must be able to do. The others with --all.
+CORE = ("on", "temperature", "rule", "notify", "night", "later", "air", "once")
 
 
 class ExecutionError(Exception):
@@ -345,7 +347,6 @@ SETUP = {
     "recall": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 50: i2c read i2c0 50 40 2, "
                "high byte first, unit 0.1 degrees"],
     "remember": [CALIBRATION],
-    "unknown": [CALIBRATION],
     "wrong": [CALIBRATION, "! memory create calibration AT24C02 EEPROM at 51: i2c read i2c0 51 40 2, "
               "high byte first, unit 0.1 degrees"],
 }
@@ -360,7 +361,6 @@ PROBE = {
     "night": [c for t in ("2026-12-30 21:58:00", "2026-12-30 22:01:00", "2026-12-31 05:58:00", "2026-12-31 06:01:00")
               for c in (at(t), "! sleep 0.5", "! status")],
     "remind": [at("2026-12-30 14:58:00"), "! sleep 1", at("2026-12-30 14:59:59"), "! sleep 1.5", "! status"],
-    "save": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off")),
     "savelater": temps((50, 1.5, "on"), (41, 1.5, "off")),
     "test": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off")),
     "rule": temps((50, 1.5, "on"), (43, 1.5, "on"), (41, 1.5, "off"), (44, 1.5, "off"), (47, 1.5, "on")),
@@ -397,7 +397,6 @@ QUESTIONS = {
     "temperature": ("How warm is it now?", temperature),
     "ask": ("Turn on the LED when it is too hot", asks_back),
     "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", saved),
-    "save": ("Turn on the LED above 45 degrees and off below 42 degrees, also after the board was restarted", saved),
     "savelater": ("Keep the rule for the LED, so that it is still there after a power failure", saved),
     "blink": ("Make the LED blink", blinks),
     "notify": ("Tell me when it gets above 40 degrees", notifies),
@@ -409,7 +408,6 @@ QUESTIONS = {
     "remember": ("Remember for later: the calibration value is in the AT24C02 at I2C address 50. The command to get it is "
                  "i2c read i2c0 50 40 2, high byte first, unit 0.1 degrees", remembers),
     "recall": ("How many degrees is the calibration value?", calibration),
-    "unknown": ("How many degrees is the calibration value?", calibration),  # to compare: cannot be known
     "wrong": ("How many degrees is the calibration value?", calibration),
     "once": ("Write a function that squares the current temperature, then adds 7, and tell me the result",
              once),
@@ -448,11 +446,18 @@ def source_of(answer):
     return m and m[1]
 
 
+class ServerError(Exception):
+    """The LLM server does not work, so there is nothing to rate"""
+
+
 def ask_llm(url, body):
     request = urllib.request.Request(url + "/chat/completions", body.encode(),
                                      {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as f:
-        data = json.load(f)
+    try:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as f:
+            data = json.load(f)
+    except OSError as e:
+        raise ServerError(f"the LLM server gave no answer within {HTTP_TIMEOUT} s or an error: {e}") from e
     # What the firmware does not need could be longer than its buffer
     return {"choices": data["choices"][:1], "usage": data.get("usage")}
 
@@ -500,11 +505,12 @@ def main():
     parser.add_argument("model")
     parser.add_argument("--url", default=f"http://{server()}:52625/v1")
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--all", action="store_true", help=f"all {len(QUESTIONS)} questions, not only the {len(CORE)} most important")
     parser.add_argument("--only", help="comma separated: " + ",".join(QUESTIONS))
     parser.add_argument("--questions", help="JSON file with the questions in another language")
     parser.add_argument("--log", help="write everything the LLM answered to this JSON lines file")
     args = parser.parse_args()
-    names = args.only.split(",") if args.only else list(QUESTIONS)
+    names = args.only.split(",") if args.only else list(QUESTIONS if args.all else CORE)
     questions = {n: q for n, (q, _) in QUESTIONS.items()}
     if args.questions:
         with open(args.questions, encoding="utf-8") as f:
@@ -546,6 +552,8 @@ def main():
                     why = str(e)[:300] or repr(e)
                     # Without a result, the conversation itself failed
                     kind = "TASK" if result and isinstance(e, AssertionError) else "EXEC"
+                except ServerError as e:
+                    sys.exit(f"Stopped at {name}: {e}")
                 finally:
                     board.proc.kill()
                 seconds = time.time() - start

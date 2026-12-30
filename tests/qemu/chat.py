@@ -6,6 +6,7 @@ import re
 import sys
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 
 from board import CANCEL, Board, call, reply
 
@@ -62,7 +63,91 @@ sw a0, ctx.s5
 ret"""
 
 
-def test(b):
+def start(b):
+    b.wait(r"type /help for help\n")
+    b.wait(r"> ")
+    b.say("/model qwen3:4b")
+
+
+def notifications(b):
+    start(b)
+    # Notifications: shown at once, above the line that is being typed, and told to the LLM once
+    out, req = b.say("tell me", [call("rule create warm when temp -gt 20 do notify it is warm"), reply("fine")])
+    assert outputs(req[1])[0].startswith("ok: warm is active, also after a restart"), req[1]
+    b.send("turn on")
+    b.wait(r"\[notify\] warm: it is warm\n> turn on")
+    messages = b.say(" the LED", [reply("fine")])[1][0]["messages"]
+    assert re.search(r"\nnew: warm notified the user: it is warm, 1 times, the last \d+ s ago\]\n\nturn on the LED$", messages[-1]["content"]), messages[-1]
+    time.sleep(1.5)  # still true: not again
+    assert b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"].count("new:") == 0 and b.log.count("[notify]") == 1
+    b.say("! rule rm warm")
+    # A function that reports all the time does not flood the screen
+    b.say("/clear")
+    b.say("! function manual")
+    before = b.log.count("[notify]")
+    b.say("keep talking", [call(load(".func noisy\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify\nret") + "\nrule create noisy every 10ms do call noisy"),
+                    call(load(".func broken\nfail 7") + "\nrule create broken every 100ms do call broken"), reply("fine")], ["y", "y"])
+    b.wait(r"\[notify\] broken kept failing and was stopped \(error code 7\)\n> ")
+    time.sleep(1)
+    content = b.say("what happened", [reply("fine")])[1][0]["messages"][-1]["content"]
+    assert "\nnew: broken was stopped after failures, last code 7, 1 times" in content and "active: rule create broken every 100ms do call broken. It was stopped after failures, last code 7" in content, content
+    assert int(re.search(r"new: noisy notified the user: \d+, (\d+) times", content)[1]) > 50, content
+    assert b.log.count("[notify] noisy") == 1 and b.log.count("[notify]") == before + 2, b.log[-800:]
+    b.say("! rule rm noisy")
+    b.say("! function rm noisy")
+    b.say("! rule rm broken")
+    b.say("! function rm broken")
+    # Nothing old after its end
+    time.sleep(8)
+    assert b.log.count("[notify] noisy") == 1 and "[notify]" not in b.say("/status")[0], b.log[-800:]
+    yield "notifications"
+
+
+def failures(b):
+    start(b)
+    # Failures must not leave half a turn behind
+    b.say("/clear")  # so that no old turns are dropped while counting
+    before = len(b.say("howdy", [reply("howdy")])[1][0]["messages"])
+    out, _ = b.say("this fails", ["", reply("howdy")])
+    assert "Connection lost" in out and "again in 2 s (1/3)" in out and "howdy" in out, out
+    before += 2
+    assert "3/3" in b.say("this fails", ["", "", "", ""])[0]
+    out, _ = b.say("this fails", [CANCEL])
+    assert "Cancelled. The board was not changed" in out, out
+    assert "Cannot understand" in b.say("this fails", ['{"error":"x"}'])[0]
+    assert "Cannot understand" in b.say("this fails", ["<html>"])[0]
+    assert "too long" in b.say("this fails", [reply("x" * 45000)])[0]
+    out, req = b.say("this fails", [reply(""), reply("")])
+    assert out.count("gave no answer") == 2 and "try again in other words" in out, out
+    assert "was empty" in req[1]["messages"][-1]["content"]
+    # A cut off answer: not even its complete calls are executed
+    cut_off = call("pin led on", "function load <<EOF\n.fu", reason="length")
+    out, req = b.say("this fails", [cut_off, cut_off])
+    assert "cut off because" in out and "led is on" not in out and "cut off" in req[1]["messages"][-1]["content"], out
+    assert "led (GPIO8): off" in b.say("/status")[0]
+    b.say("this fails", [call("status"), "{}"])
+    out, req = b.say("howdy", [reply("<think>hmm\n</think>\n\nAll done")])
+    assert "hmm" not in out and "All done" in out
+    assert len(req[0]["messages"]) == before + 2, "failed turns must be dropped"
+    # Limit of rounds: a report without tools, or stop
+    status = call("status")
+    out, req = b.say("keep trying", [status] * 19 + [reply("It is not finished")])
+    assert "last step" in req[-1]["messages"][-1]["content"] and "It is not finished" in out, out
+    b.say("/clear")
+    out, _ = b.say("keep trying", [status] * 19 + [call("pin led on")])
+    assert "not finished after 20 tries" in out and "led is on" not in out and "The board was not changed" in out, out
+    # What was done is remembered, although the turn failed
+    out, _ = b.say("turn on the LED", [call("pin led on"), CANCEL])
+    assert "Cancelled. What was done before still applies" in out, out
+    messages = b.say("what did you do", [reply("turn on the LED")])[1][0]["messages"]
+    assert [m["role"] for m in messages] == ["system", "user", "assistant", "tool", "assistant", "user"]
+    assert messages[3]["content"] == "ok: led is on"
+    assert messages[4]["content"].startswith("(Stopped here"), messages[4]
+    b.say("turn off the LED", [call("pin led off"), reply("fine")])
+    yield "failures, reasoning text, round limit"
+
+
+def conversation(b):
     b.wait(r"type /help for help\n")
     b.wait(r"> ")
 
@@ -206,37 +291,6 @@ def test(b):
         assert 15000 < us < 25000, us
     b.say("! pin led off")
     yield "input pins"
-
-    # Notifications: shown at once, above the line that is being typed, and told to the LLM once
-    out, req = b.say("tell me", [call("rule create warm when temp -gt 20 do notify it is warm"), reply("fine")])
-    assert outputs(req[1])[0].startswith("ok: warm is active, also after a restart"), req[1]
-    b.send("turn on")
-    b.wait(r"\[notify\] warm: it is warm\n> turn on")
-    messages = b.say(" the LED", [reply("fine")])[1][0]["messages"]
-    assert re.search(r"\nnew: warm notified the user: it is warm, 1 times, the last \d+ s ago\]\n\nturn on the LED$", messages[-1]["content"]), messages[-1]
-    time.sleep(1.5)  # still true: not again
-    assert b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"].count("new:") == 0 and b.log.count("[notify]") == 1
-    b.say("! rule rm warm")
-    # A function that reports all the time does not flood the screen
-    b.say("/clear")
-    b.say("! function manual")
-    before = b.log.count("[notify]")
-    b.say("keep talking", [call(load(".func noisy\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify\nret") + "\nrule create noisy every 10ms do call noisy"),
-                    call(load(".func broken\nfail 7") + "\nrule create broken every 100ms do call broken"), reply("fine")], ["y", "y"])
-    b.wait(r"\[notify\] broken kept failing and was stopped \(error code 7\)\n> ")
-    time.sleep(1)
-    content = b.say("what happened", [reply("fine")])[1][0]["messages"][-1]["content"]
-    assert "\nnew: broken was stopped after failures, last code 7, 1 times" in content and "active: rule create broken every 100ms do call broken. It was stopped after failures, last code 7" in content, content
-    assert int(re.search(r"new: noisy notified the user: \d+, (\d+) times", content)[1]) > 50, content
-    assert b.log.count("[notify] noisy") == 1 and b.log.count("[notify]") == before + 2, b.log[-800:]
-    b.say("! rule rm noisy")
-    b.say("! function rm noisy")
-    b.say("! rule rm broken")
-    b.say("! function rm broken")
-    # Nothing old after its end
-    time.sleep(8)
-    assert b.log.count("[notify] noisy") == 1 and "[notify]" not in b.say("/status")[0], b.log[-800:]
-    yield "notifications"
 
     # Without the manual, nothing is loaded and nobody is asked. The rest of the answer was
     # written without it as well.
@@ -464,47 +518,6 @@ def test(b):
     assert "---" not in b.say("howdy", [reply("howdy")])[0]
     yield "/debug"
 
-    # Failures must not leave half a turn behind
-    b.say("/clear")  # so that no old turns are dropped while counting
-    before = len(b.say("howdy", [reply("howdy")])[1][0]["messages"])
-    out, _ = b.say("this fails", ["", reply("howdy")])
-    assert "Connection lost" in out and "again in 2 s (1/3)" in out and "howdy" in out, out
-    before += 2
-    assert "3/3" in b.say("this fails", ["", "", "", ""])[0]
-    out, _ = b.say("this fails", [CANCEL])
-    assert "Cancelled. The board was not changed" in out, out
-    assert "Cannot understand" in b.say("this fails", ['{"error":"x"}'])[0]
-    assert "Cannot understand" in b.say("this fails", ["<html>"])[0]
-    assert "too long" in b.say("this fails", [reply("x" * 45000)])[0]
-    out, req = b.say("this fails", [reply(""), reply("")])
-    assert out.count("gave no answer") == 2 and "try again in other words" in out, out
-    assert "was empty" in req[1]["messages"][-1]["content"]
-    # A cut off answer: not even its complete calls are executed
-    cut_off = call("pin led on", "function load <<EOF\n.fu", reason="length")
-    out, req = b.say("this fails", [cut_off, cut_off])
-    assert "cut off because" in out and "led is on" not in out and "cut off" in req[1]["messages"][-1]["content"], out
-    assert "led (GPIO8): off" in b.say("/status")[0]
-    b.say("this fails", [call("status"), "{}"])
-    out, req = b.say("howdy", [reply("<think>hmm\n</think>\n\nAll done")])
-    assert "hmm" not in out and "All done" in out
-    assert len(req[0]["messages"]) == before + 2, "failed turns must be dropped"
-    # Limit of rounds: a report without tools, or stop
-    status = call("status")
-    out, req = b.say("keep trying", [status] * 19 + [reply("It is not finished")])
-    assert "last step" in req[-1]["messages"][-1]["content"] and "It is not finished" in out, out
-    b.say("/clear")
-    out, _ = b.say("keep trying", [status] * 19 + [call("pin led on")])
-    assert "not finished after 20 tries" in out and "led is on" not in out and "The board was not changed" in out, out
-    # What was done is remembered, although the turn failed
-    out, _ = b.say("turn on the LED", [call("pin led on"), CANCEL])
-    assert "Cancelled. What was done before still applies" in out, out
-    messages = b.say("what did you do", [reply("turn on the LED")])[1][0]["messages"]
-    assert [m["role"] for m in messages] == ["system", "user", "assistant", "tool", "assistant", "user"]
-    assert messages[3]["content"] == "ok: led is on"
-    assert messages[4]["content"].startswith("(Stopped here"), messages[4]
-    b.say("turn off the LED", [call("pin led off"), reply("fine")])
-    yield "failures, reasoning text, round limit"
-
     # Editing: backspace over wide characters, arrow keys, Ctrl-C, CR LF
     line = "\u95dc\u71c8".encode() + b"\x7f\x7f" + "\u958bx".encode() + b"\x08\x1b[D\x1b[3~" + "\u71c8".encode()
     req = b.say(line, [reply("fine")])[1]
@@ -592,19 +605,30 @@ def test(b):
     yield "a turn that is too long"
 
 
-def main():
+def run(test):
+    """In a QEMU of its own. Returns what to print, and whether it passed."""
     board = Board(sys.argv[1])
+    lines = []
     try:
         for name in test(board):
-            print(f"[PASS] {name}", flush=True)
+            lines.append(f"[PASS] {name}")
     except AssertionError as e:
-        line = traceback.extract_tb(e.__traceback__)[1].lineno
-        print(f"[FAIL] line {line}: {e}\n--- last output ---\n{board.log[-1500:]}")
-        return 1
+        line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.name == test.__name__][-1]
+        return "\n".join(lines + [f"[FAIL] line {line}: {e}\n--- last output ---\n{board.log[-1500:]}"]), False
     finally:
         board.proc.kill()
-    print("CHAT TEST PASSED")
-    return 0
+    return "\n".join(lines), True
+
+
+def main():
+    passed = True
+    # The last two mostly wait
+    with ThreadPoolExecutor(3) as pool:
+        for text, ok in pool.map(run, [conversation, notifications, failures]):
+            print(text, flush=True)
+            passed = passed and ok
+    print("CHAT TEST PASSED" if passed else "CHAT TEST FAILED")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

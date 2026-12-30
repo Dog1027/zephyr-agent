@@ -45,16 +45,22 @@ test-http: check-env
     {{west}} build -b native_sim/native/64 -d {{topdir}}/build-http {{topdir}}/tests/llm_http
     python3 {{topdir}}/tests/llm_http/run.py {{topdir}}/build-http/zephyr/zephyr.exe
 
-# Runtime self-test and chat with a scripted LLM in QEMU (no board needed)
+# Runtime self-test, rules and chat with a scripted LLM in QEMU, all at once (no board needed)
 test-qemu: check-env
-    {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
-    python3 {{topdir}}/tests/qemu/run.py {{topdir}}/build-qemu/zephyr/zephyr.elf
-    {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
-    python3 {{topdir}}/tests/qemu/chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf
-    python3 {{topdir}}/tests/qemu/rules.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
+    cd {{topdir}}/tests/qemu
+    python3 run.py {{topdir}}/build-qemu/zephyr/zephyr.elf & selftest=$!
+    python3 chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf & chat=$!
+    python3 rules.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf & rules=$!
+    failed=0
+    for test in $selftest $chat $rules; do wait $test || failed=1; done
+    exit $failed
 
 # Rate a real LLM with fixed questions in QEMU, before using it on the board:
-# just eval qwen3.5-dflash2:9b --repeat 3
+# just eval qwen3.5-dflash2:9b, with --all for all questions
 eval model *args: check-env
-    {{west}} build -p -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
     python3 {{topdir}}/tests/llm/eval.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf {{model}} {{args}}

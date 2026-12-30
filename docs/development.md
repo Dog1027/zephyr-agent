@@ -43,8 +43,11 @@ The CPU must be 32-bit RISC-V, unless you add an instruction set. If something i
 Before you use a model or a changed prompt on the board, rate it on the PC:
 
 ```
-just eval qwen3.5-dflash2:9b --repeat 3
+just eval qwen3.5-dflash2:9b
 ```
+
+It asks the 8 most important questions, which takes about 3 minutes. Use `--all` for all of them, for example before a
+release, and `--only rule,night` for some. It stops at once if the LLM server gives no answer.
 
 This runs the real firmware in QEMU with the real LLM. `EXEC` means that nothing was executed, which the
 prompt and firmware should prevent. `TASK` means that it did the wrong thing, which needs a better model. The
