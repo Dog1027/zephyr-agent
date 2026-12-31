@@ -78,6 +78,13 @@ struct runtime_source {
 enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, const struct runtime_source *calls,
     size_t num_calls, struct fasm *as, size_t *failed);
 
+/* The rules that use a loaded function: starts with *i = 0, returns the next one with its call, or NULL */
+const char *runtime_next_user(const char *function, size_t *i, const struct rule_call **call);
+/* They run the new version in as from now on, and otherwise go on as before. One that was stopped after failures starts
+ * again.
+ */
+void runtime_update_function(const struct fasm *as);
+
 /* Ends a rule and switches its pins off */
 enum runtime_err runtime_stop_rule(const char *name);
 

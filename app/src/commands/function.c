@@ -78,10 +78,61 @@ static bool user_agrees(const struct shell *sh, const char *source, size_t len)
     return true;
 }
 
+/* The rules that use it can only go on with a new version that gets the same numbers. Returns like a command. */
+static int check_users(const struct shell *sh, bool *used)
+{
+    const struct fasm *as = &command_fasm;
+    const struct rule_call *call;
+    const char *rule;
+    size_t i = 0;
+
+    *used = false;
+    while ((rule = runtime_next_user(as->name, &i, &call)) != NULL) {
+        *used = true;
+        if (call->num_args != as->num_args) {
+            shell_print(sh, "error: rule %s uses %s with %u numbers, but this version needs %u. Use another name for it, or "
+                "delete the rule first with rule rm %s", rule, as->name, call->num_args, as->num_args, rule);
+            return -EINVAL;
+        }
+    }
+    return 0;
+}
+
+/* Those that run get the new version at once, and saved ones also after a restart */
+static void update_users(const struct shell *sh)
+{
+    const char *name = command_fasm.name, *rule, *before = NULL;
+    const struct rule_call *call;
+    size_t i = 0;
+    int ret = 0;
+
+    runtime_update_function(&command_fasm);
+    for (size_t k = 0; k < RULE_LIST_MAX; k++) {
+        const char *saved = rule_list_name(k) != NULL ? rule_list_saved_command(rule_list_name(k)) : NULL;
+
+        if (saved != NULL && rule_list_uses(saved, name)) {
+            ret = function_list_save(name);
+            break;
+        }
+    }
+    shell_fprintf(sh, SHELL_NORMAL, "ok: the new version of %s is loaded, and these rules use it from now on:", name);
+    while ((rule = runtime_next_user(name, &i, &call)) != NULL) {
+        if (rule != before) {
+            shell_fprintf(sh, SHELL_NORMAL, " %s", rule);
+        }
+        before = rule;
+    }
+    if (ret != 0) {
+        shell_fprintf(sh, SHELL_NORMAL, ". But it cannot be saved (%d), so after a restart they use the old one", ret);
+    }
+    shell_print(sh, ". To run it once: function call %s%s", name, command_fasm.num_args > 0 ? " NUMBER..." : "");
+}
+
 static int load(const struct shell *sh, const char *source, size_t len)
 {
     const char *name = command_fasm.name;
     enum runtime_err err = runtime_check_function(source, len, &command_fasm);
+    bool used;
     int ret;
 
     if (err != RUNTIME_OK) {
@@ -91,7 +142,12 @@ static int load(const struct shell *sh, const char *source, size_t len)
         shell_print(sh, "error: %s is a function of the firmware, use another name", name);
         return -EINVAL;
     }
-    if (!user_agrees(sh, source, len)) {
+    ret = check_users(sh, &used);
+    if (ret != 0) {
+        return ret;
+    }
+    /* If rules use it, loading also starts it */
+    if (!user_agrees(sh, source, len) || (used && !command_confirm_pins(sh, command_fasm.gpio_used))) {
         return -ECANCELED;
     }
     ret = function_list_add(name, source, len);
@@ -102,6 +158,10 @@ static int load(const struct shell *sh, const char *source, size_t len)
     if (ret != 0) {
         shell_print(sh, "error: there is no room for more functions, see status. Delete one with function rm");
         return ret;
+    }
+    if (used) {
+        update_users(sh);
+        return 0;
     }
     if (command_fasm.num_args > 0) {
         shell_print(sh, "ok: function %s is loaded, but not running. It needs %u numbers. To run it once: function call %s "

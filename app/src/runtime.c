@@ -431,6 +431,80 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
     return err;
 }
 
+static struct function *find_function(const struct active_rule *r, const char *name)
+{
+    for (size_t i = 0; r->used && i < r->num_functions; i++) {
+        if (strcmp(functions[r->function[i]].call.name, name) == 0) {
+            return &functions[r->function[i]];
+        }
+    }
+    return NULL;
+}
+
+const char *runtime_next_user(const char *function, size_t *i, const struct rule_call **call)
+{
+    const char *name = NULL;
+
+    k_mutex_lock(&lock, K_FOREVER);
+    /* A rule may call the same function twice */
+    for (; name == NULL && *i < RUNTIME_MAX_RULES * RULE_MAX_CALLS; (*i)++) {
+        const struct active_rule *r = &rules[*i / RULE_MAX_CALLS];
+        size_t k = *i % RULE_MAX_CALLS;
+
+        if (r->used && k < r->num_functions && strcmp(functions[r->function[k]].call.name, function) == 0) {
+            name = r->name;
+            *call = &functions[r->function[k]].call;
+        }
+    }
+    k_mutex_unlock(&lock);
+    return name;
+}
+
+static void update_rule(struct active_rule *r, const struct fasm *as)
+{
+    r->gpio_used = r->rule.gpio_used;
+    for (size_t i = 0; i < r->num_functions; i++) {
+        size_t index = r->function[i];
+
+        if (strcmp(functions[index].call.name, as->name) == 0) {
+            struct rule_call call = functions[index].call;
+
+            install(index, as);
+            functions[index].call = call;
+        }
+        r->gpio_used |= functions[index].gpio_used;
+    }
+    r->runs = 0;
+    r->fails = 0;
+    r->fails_in_a_row = 0;
+    if (r->disabled) {
+        r->disabled = false;
+        rule_state_init(&r->rule, &r->state, k_uptime_get_32());
+    }
+}
+
+void runtime_update_function(const struct fasm *as)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
+        struct active_rule *r = &rules[i];
+        uint32_t before;
+
+        k_mutex_lock(&lock, K_FOREVER);
+        if (find_function(r, as->name) != NULL) {
+            k_mutex_unlock(&lock);
+            stop_thread(r);
+            k_mutex_lock(&lock, K_FOREVER);
+            if (r->used) { /* it may have ended just now */
+                before = r->gpio_used;
+                update_rule(r, as);
+                board_pins_off(before & ~r->gpio_used); /* nobody would switch them off any more */
+                start_thread(r);
+            }
+        }
+        k_mutex_unlock(&lock);
+    }
+}
+
 enum runtime_err runtime_stop_rule(const char *name)
 {
     struct active_rule *r;

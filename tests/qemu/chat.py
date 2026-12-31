@@ -572,6 +572,45 @@ def conversation(b):
     assert "function count: saved" in out and "do call count\n" in out, out
     b.say("! rule rm tick")
     b.say("! function rm count")
+
+    # Rules go on with a new version of their function, without starting again
+    give = lambda n: load(f".func give_number\nli a0, {n}\nret")
+    b.say("/clear")
+    b.say("rules", [call("function manual"), call(give(5) + "\nrule create big when give_number -gt 7 do pin led on else pin led off\n"
+                    "rule test soon after 3 do call give_number; notify soon"), reply("fine")], ["y"])
+    time.sleep(1.5)
+    assert "Now give_number is 5" in b.say("! rule list")[0]
+    begin = time.time()
+    _, req = b.say("fix it", [call(give(9)), reply("fine")], ["y"])
+    assert outputs(req[1]) == ["ok: the new version of give_number is loaded, and these rules use it from now on: big soon. "
+                               "To run it once: function call give_number"], req[1]
+    time.sleep(0.3)
+    out = b.say("/status")[0]
+    assert "Now give_number is 9" in out and "pin led (GPIO8): on" in out and "function give_number: saved" in out, out
+    b.wait(r"\[notify\] soon: soon\n> ")
+    assert time.time() - begin < 2.5, "the delay began again"
+    # Not with other numbers, and pins with confirm need a yes
+    _, req = b.say("numbers", [call(load(".func give_number\naddi a0, a0, 1\nret")), reply("fine"), reply("fine")])
+    assert "error: rule big uses give_number with 0 numbers, but this version needs 1" in outputs(req[1])[0], req[1]
+    pump = load(".func give_number\nli a0, water_pump\nli a1, 1\ncall set_pin\nli a0, 3\nret")
+    b.say("pump", [call(pump)], ["y", "n"])
+    assert "Now give_number is 9" in b.say("! rule list")[0]
+    b.say("pump", [call(pump), reply("fine")], ["y", "y"])
+    time.sleep(0.3)
+    out = b.say("/status")[0]
+    assert "Now give_number is 3" in out and "pin led (GPIO8): off" in out and "water_pump (GPIO5): on" in out, out
+    # The pins of the old version do not stay on
+    b.say("fail", [call(load(".func give_number\nfail 3")), reply("fine")], ["y"])
+    assert "water_pump (GPIO5): off" in b.say("/status")[0]
+    # A rule that was stopped goes on
+    b.say("! rule create often every 10ms do call give_number")
+    b.wait(r"often kept failing and was stopped \(error code 3\)\n> ")
+    assert "It was stopped after failures" in b.say("! rule list")[0]
+    b.say("fixed", [call(give(1)), reply("fine")], ["y"])
+    assert "stopped" not in b.say("! rule list")[0].replace("[notify]", "")
+    b.say("! rule rm big")
+    b.say("! rule rm often")
+    b.say("! function rm give_number")
     out = b.say("/status")[0]
     assert "no rules are active" in out and "\nfunction" not in out, out
     yield "save"

@@ -9,10 +9,10 @@ a driver. **Numbers go in, one number comes out.** The board checks and assemble
 
 | Command | Effect |
 | --- | --- |
-| `function load <<EOF` … `EOF` | Checks the function, asks the user and keeps its source. Nothing runs yet |
+| `function load <<EOF` … `EOF` | Checks the function, asks the user and keeps its source. Nothing runs yet, but rules that use a function with this name go on with the new version at once |
 | `function call NAME [NUMBER...]` | Runs it once and shows the result. The numbers are in `a0`, `a1`, … at first. A sensor value such as `temp.die_temp` is rounded |
 | `rule create RULE when NAME -lt 20 do …` | Its result is a value in the condition, like that of a sensor: the rule runs it once per second |
-| `rule create RULE every 1 do call NAME` | Runs it again and again, or as an action on any condition; numbers may follow. A new version is used when the rule is made again |
+| `rule create RULE every 1 do call NAME` | Runs it again and again, or as an action on any condition; numbers may follow |
 | `function save NAME`, `function rm NAME` | Keeps it over a restart, deletes it. Rules keep the functions that they use by themselves |
 
 ## Format
