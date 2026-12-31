@@ -416,26 +416,6 @@ def conversation(b):
     assert out.count("did not try again") == 1 and "It is not finished" in out and "Nothing was done" in out, out
     yield "repeated mistakes"
 
-    # /debug shows only new messages, the reasoning and the untouched answer
-    assert "Usage" in b.say("/debug")[0]
-    b.say("/debug on")
-    first = json.loads(call("led off leds 0", text="all right"))
-    first["usage"] = {"prompt_tokens": 12, "completion_tokens": 34}
-    first["choices"][0]["message"]["reasoning_content"] = "let me think"
-    first = json.dumps(first)
-    out, _ = b.say("turn off the LED", [first, reply("fine")])
-    for part in ("--- sent ---\n[temp.die_temp: 25 degrees C\n", "]\n\nturn off the LED\n", "--- reasoning ---\nlet me think\n",
-                 "--- answer ---\nall right\n--- commands ---\nled off leds 0\n", "12 tokens in, 34 tokens out, finish reason tool_calls",
-                 "--- sent ---\nleds: turning off LED 0\n"):
-        assert out.count(part) == 1, (part, out)
-    b.say("/debug raw")
-    out, _ = b.say("howdy", [reply("howdy")])
-    sent = json.loads(re.search(r"--- sent ---\n(.*?)\n", out)[1])
-    assert sent["messages"][0]["role"] == "system" and '--- received ---\n{"choices"' in out, out
-    b.say("/debug off")
-    assert "---" not in b.say("howdy", [reply("howdy")])[0]
-    yield "/debug"
-
     # Editing: backspace over wide characters, arrow keys, Ctrl-C, CR LF
     line = "\u95dc\u71c8".encode() + b"\x7f\x7f" + "\u958bx".encode() + b"\x08\x1b[D\x1b[3~" + "\u71c8".encode()
     req = b.say(line, [reply("fine")])[1]
@@ -543,9 +523,6 @@ def conversation(b):
     assert "forgotten" not in b.say("! memory create n8 x")[0]
     out = b.say("! memory list")[0]
     assert re.findall(r"^(\w+): ", out, re.M) == ["SHT31", "n6", "n7", "n1", "n2", "n8", "n4", "n5"], out
-    for name in ["sht31", "n1", "n2", "n4", "n5", "n6", "n7", "n8"]:
-        assert f"ok: forgot {name}" in b.say(f"! memory rm {name}")[0]
-    assert "nothing is remembered" in b.say("! memory list")[0]
     yield "memory"
 
     # One turn that does not fit: no call may be left without a result

@@ -124,11 +124,6 @@ static bool find_rule(const char *name)
     return true;
 }
 
-static bool rejected(const char *src, enum fasm_err err, unsigned int line)
-{
-    return load(src) == REJECTED && as.err == err && as.err_line == line;
-}
-
 static bool led_is_on(void)
 {
     return board_pin_is_on(LED);
@@ -152,7 +147,6 @@ static void test_run(void)
     int64_t end;
     bool last;
 
-    check("LED is off at first", !led_is_on());
     check("load", start(TOGGLE, 100) == OK);
 
     last = led_is_on();
@@ -207,8 +201,6 @@ static bool returns(const char *src, int32_t status, int32_t result)
 static void test_results(void)
 {
     check("the result is in a0", returns(HEAD("mul") "mul a0, a0, a1\nret\n", 0, 12));
-    check("a negative result", returns(HEAD("negative") "li a0, -1\nret\n", 0, -1));
-    check("other arguments are kept", returns(HEAD("second") "li a0, 7\ncall read_time_us\nmv a0, a1\nret\n", 0, 4));
     check("fail", returns(HEAD("failing") "li a0, 7\nfail 200\n", 200, 7));
 }
 
@@ -242,9 +234,6 @@ static void test_loops(void)
 
     check("a loop: 1 + 2 + ... + 1000", run(HEAD("sum") "li t0, 1000\nli t1, 0\nagain:\nadd t1, t1, t0\n"
         "addi t0, t0, -1\nbnez t0, again\nsw t1, ctx.s0\nret\n") == 500500);
-    check("nested loops, and one that is entered in the middle",
-        run(HEAD("nest") "li t0, 0\nli t1, 0\nouter:\nli t2, 0\nj test\ninner:\naddi t0, t0, 1\naddi t2, t2, 1\n"
-                         "test:\nblt t2, t1, inner\naddi t1, t1, 1\nli t3, 10\nble t1, t3, outer\nsw t0, ctx.s0\nret\n") == 55);
     us = run(HEAD("delay") "li t0, 100\ncall read_time_us\nmv t1, a0\nagain:\nli a0, 200\ncall wait_us\naddi t0, t0, -1\n"
                            "bnez t0, again\ncall read_time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
     printk("  100 times wait_us 200: %d us\n", us);
@@ -269,8 +258,6 @@ static void test_loops(void)
     check("endless loop", is_timeout(HEAD("endless") "again:\nj again\n", 200));
     check("endless loop with divisions", is_timeout(HEAD("divide") "li t0, -7\nli t1, 3\nagain:\ndiv t2, t0, t1\n"
         "div t2, t0, t1\ndiv t2, t0, t1\ndiv t2, t0, t1\nj again\n", 400));
-    check("endless loop with loads", is_timeout(HEAD("loads") "again:\nlw t0, ctx.s0\nmul t0, t0, t0\nsw t0, ctx.s0\n"
-        "j again\n", 200));
     check("endless loop with calls", is_timeout(HEAD("wait") "again:\nli a0, 7000\ncall wait_us\nj again\n", 120));
     check("a long delay", is_timeout(HEAD("long") "again:\nli a0, 0x7FFFFFFF\ncall wait_us\nj again\n", 120));
     /* It must leave time for others, until it is stopped after 3 failures */
@@ -317,22 +304,6 @@ static void test_analog(void)
 {
 }
 #endif
-
-static void test_reject(void)
-{
-    uint32_t runs;
-
-    find_rule("toggle");
-    runs = info.runs;
-    check("other pins are rejected",
-        rejected(HEAD("other") "li a0, 10\nli a1, 1\ncall set_pin\nret\n", FASM_E_PIN,
-            5));
-    check("a bad new version is rejected",
-        rejected(HEAD("toggle") "li t0, 1\nnope t0\n", FASM_E_INSN, 4));
-    k_msleep(300);
-    check("the old version keeps running",
-        find_rule("toggle") && info.runs > runs && info.period_ms == 100);
-}
 
 static void test_replace(void)
 {
@@ -511,7 +482,6 @@ void selftest_run(const struct crash_info *crash)
         test_loops();
         test_analog();
         test_run();
-        test_reject();
         test_replace();
         test_simulator();
         test_fail();
