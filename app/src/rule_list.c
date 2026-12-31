@@ -8,7 +8,6 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/util.h>
 
-
 /* The place in the list is also that in flash. A name has up to two: a saved one and one that is not. */
 static struct item {
     char name[FASM_MAX_NAME + 1]; /* empty: not used */

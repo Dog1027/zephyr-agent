@@ -2,7 +2,7 @@
  * call, here or in a rule.
  */
 #include <errno.h>
-#include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "builtins.h"
@@ -13,39 +13,6 @@
 #include "isa.h"
 #include "rule_list.h"
 #include "runtime.h"
-
-struct fasm command_fasm;
-
-/* "error: line 5 "li a7, 3": ". LLMs are bad at counting lines, so quote it. */
-int command_print_error(const struct shell *sh, enum runtime_err err, const char *source, size_t len)
-{
-    const struct fasm *as = &command_fasm;
-    const char *end = source + len;
-
-    if (err == RUNTIME_E_FULL) {
-        shell_print(sh, "error: there are too many rules or functions in them, see status. Delete one first");
-        return -EBUSY;
-    }
-    if (as->err_line == 0) {
-        shell_print(sh, "error: %s: %s", fasm_err_name(as->err), as->err_msg);
-        return -ENOEXEC;
-    }
-    for (unsigned int i = 1; i < as->err_line; i++) {
-        const char *next = memchr(source, '\n', (size_t)(end - source));
-
-        source = next != NULL ? next + 1 : end;
-    }
-    while (source < end && (*source == ' ' || *source == '\t')) {
-        source++;
-    }
-    len = 0;
-    while (source + len < end && len < 80 && source[len] != '\r' && source[len] != '\n') {
-        len++;
-    }
-    shell_print(sh, "error: line %u \"%.*s\": %s: %s", as->err_line, (int)len, source,
-        fasm_err_name(as->err), as->err_msg);
-    return -ENOEXEC;
-}
 
 /* --- load --- */
 
@@ -79,7 +46,7 @@ static bool user_agrees(const struct shell *sh, const char *source, size_t len)
 }
 
 /* The rules that use it can only go on with a new version that gets the same numbers. Returns like a command. */
-static int check_users(const struct shell *sh, bool *used)
+static int check_rules_using(const struct shell *sh, bool *used)
 {
     const struct fasm *as = &command_fasm;
     const struct rule_call *call;
@@ -87,7 +54,7 @@ static int check_users(const struct shell *sh, bool *used)
     size_t i = 0;
 
     *used = false;
-    while ((rule = runtime_next_user(as->name, &i, &call)) != NULL) {
+    while ((rule = runtime_next_rule_using(as->name, &i, &call)) != NULL) {
         *used = true;
         if (call->num_args != as->num_args) {
             shell_print(sh, "error: rule %s uses %s with %u numbers, but this version needs %u. Use another name for it, or "
@@ -99,7 +66,7 @@ static int check_users(const struct shell *sh, bool *used)
 }
 
 /* Those that run get the new version at once, and saved ones also after a restart */
-static void update_users(const struct shell *sh)
+static void update_rules_using(const struct shell *sh)
 {
     const char *name = command_fasm.name, *rule, *before = NULL;
     const struct rule_call *call;
@@ -116,7 +83,7 @@ static void update_users(const struct shell *sh)
         }
     }
     shell_fprintf(sh, SHELL_NORMAL, "ok: the new version of %s is loaded, and these rules use it from now on:", name);
-    while ((rule = runtime_next_user(name, &i, &call)) != NULL) {
+    while ((rule = runtime_next_rule_using(name, &i, &call)) != NULL) {
         if (rule != before) {
             shell_fprintf(sh, SHELL_NORMAL, " %s", rule);
         }
@@ -142,7 +109,7 @@ static int load(const struct shell *sh, const char *source, size_t len)
         shell_print(sh, "error: %s is a function of the firmware, use another name", name);
         return -EINVAL;
     }
-    ret = check_users(sh, &used);
+    ret = check_rules_using(sh, &used);
     if (ret != 0) {
         return ret;
     }
@@ -160,7 +127,7 @@ static int load(const struct shell *sh, const char *source, size_t len)
         return ret;
     }
     if (used) {
-        update_users(sh);
+        update_rules_using(sh);
         return 0;
     }
     if (command_fasm.num_args > 0) {
@@ -293,24 +260,6 @@ int command_find_builtin(const struct shell *sh, const char *name, size_t num_ar
         return -EINVAL;
     }
     return 0;
-}
-
-int command_check_args(const struct shell *sh, size_t num_args)
-{
-    const struct fasm *as = &command_fasm;
-
-    if (num_args == as->num_args) {
-        return 0;
-    }
-    if (as->num_args == 0) {
-        shell_print(sh, "error: %s uses no numbers, but got %u", as->name, (unsigned int)num_args);
-    }
-    else {
-        shell_print(sh, "error: %s needs %u numbers, but got %u: it reads %s to %s without writing them before. For example "
-            "function call %s 25, or a sensor value such as temp.die_temp. Conditions give no numbers", as->name, as->num_args,
-            (unsigned int)num_args, isa_arg_name(0), isa_arg_name(as->num_args - 1U), as->name);
-    }
-    return -EINVAL;
 }
 
 static int call_builtin(const struct shell *sh, const struct fasm_builtin *builtin, const int32_t *a, int32_t *result)

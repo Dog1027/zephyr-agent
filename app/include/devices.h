@@ -22,7 +22,7 @@
 
 #define NUM_SENSORS AGENT_NUM_SENSORS
 #define NUM_DEVICES (NUM_PINS + NUM_SENSORS)
-#define DEVICES_MAX_VALUE_NAME (MAX_PIN_NAME + 1 + 30) /* with the longest channel */
+#define DEVICES_MAX_VALUE_NAME (NAMES_MAX_PIN + 1 + 30) /* with the longest channel */
 
 /* Numbers are in thousandths */
 #define MILLI 1000

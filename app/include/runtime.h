@@ -30,7 +30,6 @@ enum runtime_err {
 
 struct runtime_info {
     char name[FASM_MAX_NAME + 1];
-    enum rule_kind kind;
     uint32_t period_ms;
     bool once; /* ends by itself */
     bool disabled; /* after too many failures */
@@ -54,7 +53,7 @@ struct runtime_info {
 /* Starts the watchdog */
 int runtime_init(void);
 
-/* --- Functions. as is working memory. --- */
+/* --- Functions. as is the working memory of the assembler. --- */
 
 /* Only checks and assembles it */
 enum runtime_err runtime_check_function(const char *src, size_t len, struct fasm *as);
@@ -79,7 +78,7 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
     size_t num_calls, struct fasm *as, size_t *failed);
 
 /* The rules that use a loaded function: starts with *i = 0, returns the next one with its call, or NULL */
-const char *runtime_next_user(const char *function, size_t *i, const struct rule_call **call);
+const char *runtime_next_rule_using(const char *function, size_t *i, const struct rule_call **call);
 /* They run the new version in as from now on, and otherwise go on as before. One that was stopped after failures starts
  * again.
  */

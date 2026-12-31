@@ -25,7 +25,7 @@ const struct fasm_pin pins[NUM_PINS] = { AGENT_PINS(PIN) };
         "agent: device of " AGENT_NAME(node) " points to a disabled node");                       \
     BUILD_ASSERT(!DT_PROP(node, confirm) || (AGENT_IS_PIN(node) && !AGENT_IS_INPUT_PIN(node)),    \
         "agent: " AGENT_NAME(node) ": confirm is only for outputs");                              \
-    BUILD_ASSERT(sizeof(AGENT_NAME(node)) <= MAX_PIN_NAME + 1,                                    \
+    BUILD_ASSERT(sizeof(AGENT_NAME(node)) <= NAMES_MAX_PIN + 1,                                    \
         "agent: the name " AGENT_NAME(node) " is too long");
 DT_FOREACH_CHILD_STATUS_OKAY(AGENT_NODE, CHECK_NODE)
 

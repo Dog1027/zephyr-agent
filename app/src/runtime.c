@@ -431,17 +431,7 @@ enum runtime_err runtime_start_rule(const char *name, const struct rule *rule, c
     return err;
 }
 
-static struct function *find_function(const struct active_rule *r, const char *name)
-{
-    for (size_t i = 0; r->used && i < r->num_functions; i++) {
-        if (strcmp(functions[r->function[i]].call.name, name) == 0) {
-            return &functions[r->function[i]];
-        }
-    }
-    return NULL;
-}
-
-const char *runtime_next_user(const char *function, size_t *i, const struct rule_call **call)
+const char *runtime_next_rule_using(const char *function, size_t *i, const struct rule_call **call)
 {
     const char *name = NULL;
 
@@ -485,21 +475,21 @@ static void update_rule(struct active_rule *r, const struct fasm *as)
 
 void runtime_update_function(const struct fasm *as)
 {
-    for (size_t i = 0; i < ARRAY_SIZE(rules); i++) {
-        struct active_rule *r = &rules[i];
-        uint32_t before;
+    const struct rule_call *call;
+    size_t i = 0;
 
+    while (runtime_next_rule_using(as->name, &i, &call) != NULL) {
+        struct active_rule *r = &rules[(i - 1) / RULE_MAX_CALLS];
+
+        i = ROUND_UP(i, RULE_MAX_CALLS); /* all calls of a rule at once */
+        stop_thread(r);
         k_mutex_lock(&lock, K_FOREVER);
-        if (find_function(r, as->name) != NULL) {
-            k_mutex_unlock(&lock);
-            stop_thread(r);
-            k_mutex_lock(&lock, K_FOREVER);
-            if (r->used) { /* it may have ended just now */
-                before = r->gpio_used;
-                update_rule(r, as);
-                board_pins_off(before & ~r->gpio_used); /* nobody would switch them off any more */
-                start_thread(r);
-            }
+        if (r->used) { /* it may have ended just now */
+            uint32_t before = r->gpio_used;
+
+            update_rule(r, as);
+            board_pins_off(before & ~r->gpio_used); /* nobody would switch them off any more */
+            start_thread(r);
         }
         k_mutex_unlock(&lock);
     }
@@ -589,7 +579,6 @@ bool runtime_get_rule(size_t i, struct runtime_info *info)
     if (used) {
         memset(info, 0, sizeof(*info));
         memcpy(info->name, r->name, sizeof(info->name));
-        info->kind = r->rule.kind;
         info->period_ms = r->rule.period_ms;
         info->once = r->rule.once || (r->rule.kind == RULE_AFTER && r->rule.period_ms > 0);
         info->disabled = r->disabled;

@@ -1,4 +1,4 @@
-/* The commands that only this firmware has, one file each.
+/* The commands that only this firmware has, one file each. What several of them need is in common.c.
  *
  * To add one:
  *   1. write a file here that registers it with SHELL_CMD_ARG_REGISTER, as for any Zephyr
@@ -45,28 +45,23 @@ void command_print_rules(const struct shell *sh);
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);
 
-/* Asks the user if one of the pins in mask requires it. False if refused, the second one prints it as well: rule.c */
+/* A function of builtins.h that the shell may use. Prints an error and returns it like a command: function.c */
+int command_find_builtin(const struct shell *sh, const char *name, size_t num_args, const struct fasm_builtin **builtin);
+
+/* --- common.c --- */
+
+/* Asks the user if one of the pins in mask requires it. False if refused, the second one prints it as well. */
 #define COMMAND_REFUSED "The user refused."
 bool command_ask_pins(uint32_t mask);
 bool command_confirm_pins(const struct shell *sh, uint32_t mask);
 
-/* Whether a new rule or function can have this name. Prints an error and returns it otherwise: rule.c */
-int command_check_name(const struct shell *sh, const char *name);
-
-/* Working memory of the assembler for all commands: function.c */
+/* Working memory of the assembler for all commands */
 extern struct fasm command_fasm;
 
-/* Prints an error and returns a negative number: function.c */
+/* Prints an error and returns a negative number */
 int command_print_error(const struct shell *sh, enum runtime_err err, const char *source, size_t len);
 
-/* Whether the function in command_fasm gets as many numbers as it uses. Prints an error and returns it otherwise:
- * function.c
- */
+/* Whether the function in command_fasm gets as many numbers as it uses. Prints an error and returns it otherwise. */
 int command_check_args(const struct shell *sh, size_t num_args);
-
-/* A function of builtins.h that the shell may use. Prints an error and returns it like a command:
- * function.c
- */
-int command_find_builtin(const struct shell *sh, const char *name, size_t num_args, const struct fasm_builtin **builtin);
 
 #endif

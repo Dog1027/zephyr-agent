@@ -24,7 +24,8 @@ static bool is_word(const char *s, const char *const *words)
     return *words != NULL;
 }
 
-int command_check_name(const struct shell *sh, const char *name)
+/* Prints an error and returns it if a rule cannot have this name */
+static int check_name(const struct shell *sh, const char *name)
 {
     static const char *const reserved[] = { "when", "if", "every", "after", "at", "create", "add", "test", "rm", "list",
         "NAME", NULL };
@@ -45,30 +46,6 @@ int command_check_name(const struct shell *sh, const char *name)
         return -EINVAL;
     }
     return 0;
-}
-
-bool command_ask_pins(uint32_t mask)
-{
-    for (size_t i = 0; i < NUM_PINS; i++) {
-        if ((mask & BIT(pins[i].gpio)) == 0 || !pins[i].confirm) {
-            continue;
-        }
-        printk("About to use %s (GPIO%u). ", pins[i].name, pins[i].gpio);
-        if (!console_confirm("Continue?")) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool command_confirm_pins(const struct shell *sh, uint32_t mask)
-{
-    bool ok = command_ask_pins(mask);
-
-    if (!ok) {
-        shell_print(sh, COMMAND_REFUSED);
-    }
-    return ok;
 }
 
 /* The source of a function that the rule uses: a loaded one, or one that calls one of the firmware */
@@ -235,7 +212,7 @@ static int make_rule(const struct shell *sh, const char *text, bool save)
     int ret;
 
     text = parse_name(text, name, sizeof(name));
-    ret = command_check_name(sh, name);
+    ret = check_name(sh, name);
     if (ret != 0) {
         return ret;
     }
@@ -368,7 +345,7 @@ void command_print_rules(const struct shell *sh)
     }
 }
 
-static const char rules[] =
+static const char rule_manual[] =
     "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is a sensor with "
     "its value, such as temp.die_temp, a pin, a loaded function, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
     "off. After it, for SECONDS: it must be true for so long. NUMBER can be 24.5. "
@@ -413,7 +390,7 @@ static int cmd_list(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_manual(const struct shell *sh, size_t argc, char **argv)
 {
-    shell_print(sh, "%s", rules);
+    shell_print(sh, "%s", rule_manual);
     return SHELL_CMD_HELP_PRINTED;
 }
 

@@ -17,7 +17,7 @@
 #error "The node agent needs at least one pin that is not disabled"
 #endif
 
-#define MAX_PIN_NAME  23
+#define NAMES_MAX_PIN  23
 #define NUM_PINS      AGENT_NUM_PINS
 #define PIN_GPIO(node) DT_GPIO_PIN(AGENT_DEVICE(node), gpios)
 #define PIN_BIT(node)  BIT(PIN_GPIO(node))

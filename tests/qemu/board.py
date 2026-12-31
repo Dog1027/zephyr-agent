@@ -1,4 +1,4 @@
-"""The firmware in QEMU, for a function that plays the user and the LLM"""
+"""The firmware in QEMU, for a test that plays the user and the LLM"""
 
 import codecs
 import json
