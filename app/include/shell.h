@@ -15,7 +15,7 @@ void shell_describe(struct mj_out *out);
  */
 const char *shell_find(const char *s, size_t *len);
 
-/* Whether s starts with an allowed command */
+/* Whether s starts with a command */
 bool shell_is_command(const char *s);
 
 /* The output of function manual contains this */
@@ -29,7 +29,11 @@ struct shell_result {
     bool refused; /* by the user */
 };
 
-/* Runs one command. knows_manual: see struct command_input. */
+/* Runs one command. knows_manual: see struct command_input.
+ *
+ * The only way in and out: the commands of the LLM, of the user and of the rules at boot all pass here. It does not judge
+ * what they do. Whatever is to be checked, asked or recorded for all commands belongs here, before or after running them.
+ */
 struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual);
 
 #endif

@@ -2,14 +2,11 @@
 
 #include <errno.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <zephyr/device.h>
-#include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/kernel.h>
-#include <zephyr/shell/shell.h>
 
 #include "board.h"
 
@@ -141,7 +138,9 @@ bool devices_command_example(const char *cmd, char *buf, size_t cap)
         return true;
     }
     if (strcmp(cmd, "gpio") == 0 && IS_ENABLED(CONFIG_GPIO_SHELL)) {
-        snprintf(buf, cap, "%s", command_name(GET_ARG_N(1, AGENT_PINS(CONTROLLER))));
+        const struct device *dev = GET_ARG_N(1, AGENT_PINS(CONTROLLER) NULL);
+
+        snprintf(buf, cap, "%s", dev != NULL ? command_name(dev) : "gpio0");
         return true;
     }
     if (strcmp(cmd, "i2c") == 0 && IS_ENABLED(CONFIG_I2C_SHELL)) {
@@ -150,70 +149,6 @@ bool devices_command_example(const char *cmd, char *buf, size_t cap)
         return true;
     }
     return false;
-}
-
-static bool is_help(const char *word)
-{
-    return word[0] == '\0' || strcmp(word, "-h") == 0 || strcmp(word, "--help") == 0;
-}
-
-/* Only the outputs that are in the node agent */
-static bool check_led(const struct device *dev, const char *device, const char *number, char *error, size_t cap)
-{
-    char *end;
-    uint32_t n = strtoul(number, &end, 0);
-    size_t used;
-
-    for (const struct led *led = leds; led->dev != NULL; led++) {
-        /* Without the number, the command only prints its help */
-        if (led->dev == dev && (is_help(number) || (*end == '\0' && n == led->number))) {
-            return true;
-        }
-    }
-    used = (size_t)snprintf(error, cap, "error: led %s %s is not available, only", device, number);
-    for (const struct led *led = leds; led->dev != NULL && used < cap; led++) {
-        used += (size_t)snprintf(error + used, cap - used, "%s %s %u", led > leds ? "," : "", command_name(led->dev),
-            (unsigned int)led->number);
-    }
-    return false;
-}
-
-bool devices_check_command(const char *line, char *error, size_t cap)
-{
-    char words[4][DEVICES_MAX_VALUE_NAME + 1] = { 0 };
-    const struct device *dev;
-
-    if (strpbrk(line, "\"'\\") != NULL) { /* the shell would remove them */
-        snprintf(error, cap, "error: write this command without quotes and \\");
-        return false;
-    }
-    for (size_t i = 0; i < ARRAY_SIZE(words); i++) {
-        size_t len;
-
-        line += strspn(line, " \t");
-        len = strcspn(line, " \t");
-        snprintf(words[i], sizeof(words[i]), "%.*s", (int)len, line);
-        line += len;
-    }
-    if (is_help(words[1]) || is_help(words[2])) {
-        return true;
-    }
-    /* As the commands do it, so that other names of the device and 0x1 are the same */
-    dev = shell_device_get_binding(words[2]);
-    if (strcmp(words[0], "led") == 0) {
-        return check_led(dev, words[2], words[3], error, cap);
-    }
-#ifdef CONFIG_I2C_SHELL
-    /* Zephyr does not check it, and would call functions of another driver */
-    if (strcmp(words[0], "i2c") == 0 && (dev == NULL || !DEVICE_API_IS(i2c, dev))) {
-        char example[24];
-
-        devices_command_example("i2c", example, sizeof(example));
-        snprintf(error, cap, "error: %s is not an I2C bus, use for example %s", words[2], example);
-        return false;
-    }
-#endif
-    return true;
 }
 
 /* --- Sensors --- */

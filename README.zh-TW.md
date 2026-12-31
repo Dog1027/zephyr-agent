@@ -51,7 +51,7 @@
 ```
 序列埠終端機
    │ USB：只有聊天文字
-板子：聊天、shell、白名單、規則、組譯器
+板子：聊天、shell、規則、組譯器
    │ Wi-Fi：HTTP
 LLM 伺服器（相容 OpenAI API）
 ```
@@ -96,7 +96,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 
 * 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
-* 白名單是 `app/src/shell.c` 的 `allowed[]`，決定能用哪些指令。`led` 還只能操作 devicetree 的 `agent` 節點裡的輸出。每個指令自己帶著說明，也就是給 LLM 的說明。
+* 編進韌體的 shell 指令，你和 LLM 都能用。要增加 Zephyr 的指令，只要打開它的 `CONFIG_` 選項，見 [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr)。韌體不檢查這些指令的參數：裝置寫錯可能讓板子當機並重新開機。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
 
 ### 規則

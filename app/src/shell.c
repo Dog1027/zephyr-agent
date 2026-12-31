@@ -13,45 +13,40 @@
 #include "devices.h"
 #include "rule_list.h"
 
-/* The only check, and the same for all commands: what does not start with one of these is not run.
- * The first line that fits counts. A command of Zephyr is allowed with all its subcommands, so that
- * its help is right. What the LLM should know about it is text here, not code.
+/* Every command in the firmware can be used: which ones of Zephyr there are is decided by its CONFIG_ options.
  * What a command does and how it is written is told by itself, see COMMAND -h.
+ *
+ * The LLM is told the whole help of these at once, in this order, and of all others only the first line. A new command
+ * need not be here.
  */
-static const struct allowed {
-    const char *cmd; /* first word or words */
-    bool changes; /* the board, if it succeeds. For a command of Zephyr, always true: its subcommands are not listed. */
-    /* A command of Zephyr: what its help does not say, for the LLM. $ is a device for it. Only
-     * available if it is configured, see devices_command_example().
+static const struct described {
+    const char *cmd;
+    /* Optional, for a command of Zephyr: what its help does not say. $ is a device for it, see
+     * devices_command_example(); without one, the command is of no use and not described.
      */
-    const char *zephyr;
-} allowed[] = {
-    { "help" },
+    const char *note;
+} described[] = {
     { "status" },
-    { "led", true, "Switches an output right now. DEVICE and LED are not its name but a device and a number: copy the command "
+    { "led", "Switches an output right now. DEVICE and LED are not its name but a device and a number: copy the command "
         "from the list of what is connected, for example led on $. "
         "They can only be on or off. To blink, or for anything that goes on: a rule, for example rule create blink "
         "after 0 do pin led blink 500. In rules, outputs have names instead of numbers" },
-    { "gpio", true, "Any pin by its GPIO number, if the user names one that is not in the list of what is connected. First "
+    { "gpio", "Any pin by its GPIO number, if the user names one that is not in the list of what is connected. First "
         "configure it: gpio conf $ 4 o for an output, i for an input, iu for an input with pull-up. Then gpio set "
         "$ 4 1 switches it on, gpio get $ 4 reads it. Pins in the list are already configured, never use conf for "
         "them. Rules cannot use other pins than those in the list" },
-    { "rule list" },
-    { "rule manual" },
-    { "rule", true },
-    { "function list" },
-    { "function manual" },
-    { "function", true },
-    { "memory list" },
-    { "memory", true },
-    { "i2c", true, "The bus is $. All numbers are hexadecimal, with or without 0x, also in the output. "
+    { "rule" },
+    { "function" },
+    { "memory" },
+    { "i2c", "The bus is $. All numbers are hexadecimal, with or without 0x, also in the output. "
         "Example: i2c read $ 50 40 2 reads 2 bytes from register 40 on of the device with the address 50. "
         "If it prints 01 2c, that is 0x012c = 300 if the high byte is first. i2c scan $ prints a table: a number in "
         "it is the address of a device, -- is nothing" },
 };
 
-/* Whose help the LLM is told at once. It finds the others with help. */
-static const char *const described[] = { "status", "led", "gpio", "rule", "function", "memory", "i2c" };
+/* These never change the board. Of all others it is assumed. */
+static const char *const only_read[] = { "help", "status", "rule list", "rule manual", "function list", "function manual",
+    "memory list" };
 
 /* --- Finding commands --- */
 
@@ -115,56 +110,51 @@ static bool matches(const char *line, const char *cmd)
     }
 }
 
-static const struct allowed *find_allowed(const char *line)
+static bool exists(const char *line)
 {
-    for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
-        char example[48];
+    TYPE_SECTION_FOREACH(const union shell_cmd_entry, shell_root_cmds, cmd) {
+        if (matches(line, cmd->entry->syntax)) {
+            return true;
+        }
+    }
+    return false;
+}
 
-        if (matches(line, allowed[i].cmd)
-            && (allowed[i].zephyr == NULL || devices_command_example(allowed[i].cmd, example, sizeof(example)))) {
-            return &allowed[i];
+static const struct described *find_described(const char *line)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(described); i++) {
+        if (matches(line, described[i].cmd)) {
+            return &described[i];
         }
     }
     return NULL;
 }
 
-/* NULL if it is not a command of Zephyr */
+/* NULL if there is none */
 static const char *find_note(const char *line)
 {
     static char note[640];
-    const struct allowed *entry = find_allowed(line);
+    const struct described *entry = find_described(line);
     char example[48];
     size_t n = 0;
 
-    if (entry == NULL || entry->zephyr == NULL) {
+    if (entry == NULL || entry->note == NULL || !devices_command_example(entry->cmd, example, sizeof(example))) {
         return NULL;
     }
-    devices_command_example(entry->cmd, example, sizeof(example));
-    for (const char *s = entry->zephyr; *s != '\0' && n < sizeof(note); s++) {
+    for (const char *s = entry->note; *s != '\0' && n < sizeof(note); s++) {
         n += (size_t)snprintf(note + n, sizeof(note) - n, *s == '$' ? "%s" : "%.1s", *s == '$' ? example : s);
     }
     return note;
 }
 
-/* i2c, i2c -h or i2c read -h: these only print something */
-static bool asks_for_help(const char *line)
+static bool changes_board(const char *line)
 {
-    char words[32];
-    size_t n = strcspn(line, "-");
-
-    if (line[n] != '\0' && strcmp(line + n, "-h") != 0 && strcmp(line + n, "--help") != 0) {
-        return false;
-    }
-    while (n > 0 && (line[n - 1] == ' ' || line[n - 1] == '\t')) {
-        n--;
-    }
-    snprintf(words, sizeof(words), "%.*s", (int)n, line);
-    for (size_t i = 0; i < ARRAY_SIZE(allowed); i++) {
-        if (n > 0 && n < sizeof(words) && matches(allowed[i].cmd, words) && allowed[i].zephyr == NULL) {
-            return true;
+    for (size_t i = 0; i < ARRAY_SIZE(only_read); i++) {
+        if (matches(line, only_read[i])) {
+            return false;
         }
     }
-    return false;
+    return true;
 }
 
 bool shell_is_command(const char *s)
@@ -173,7 +163,7 @@ bool shell_is_command(const char *s)
 
     s += strspn(s, "$ \t");
     snprintf(line, sizeof(line), "%.*s", (int)strcspn(s, "\r\n"), s);
-    return find_allowed(line) != NULL || asks_for_help(line);
+    return exists(line);
 }
 
 /* What the shell printed, without \r and empty lines around it */
@@ -205,38 +195,45 @@ static char *output(const struct shell *sh, bool failed)
     return s;
 }
 
+/* For example "dac - DAC shell commands" */
+static void describe_shortly(struct mj_out *out, const struct shell_static_entry *cmd)
+{
+    const char *help = shell_help_is_structured(cmd->help) ? ((const struct shell_cmd_help *)cmd->help)->description : cmd->help;
+    char line[128];
+
+    help = help != NULL ? help : "";
+    snprintf(line, sizeof(line), "%s - %.*s\n", cmd->syntax, (int)MIN(strcspn(help, "\r\n"), 80), help);
+    mj_text(out, line);
+}
+
 void shell_describe(struct mj_out *out)
 {
     const struct shell *sh = shell_backend_dummy_get_ptr();
     char line[24];
 
     for (size_t i = 0; i < ARRAY_SIZE(described); i++) {
-        snprintf(line, sizeof(line), "%s -h", described[i]);
-        if (find_allowed(line) == NULL) {
+        const char *note = find_note(described[i].cmd);
+
+        if (!exists(described[i].cmd) || (described[i].note != NULL && note == NULL)) {
             continue;
         }
+        snprintf(line, sizeof(line), "%s -h", described[i].cmd);
         shell_backend_dummy_clear_output(sh);
         shell_execute_cmd(sh, line);
         mj_text(out, output(sh, false));
         mj_text(out, "\n");
-        if (find_note(line) != NULL) {
-            mj_text(out, find_note(line));
+        if (note != NULL) {
+            mj_text(out, note);
             mj_text(out, "\n");
+        }
+    }
+    TYPE_SECTION_FOREACH(const union shell_cmd_entry, shell_root_cmds, cmd) {
+        if (find_described(cmd->entry->syntax) == NULL && strcmp(cmd->entry->syntax, "help") != 0) {
+            describe_shortly(out, cmd->entry);
         }
     }
     mj_text(out, "help - lists all commands, also those of Zephyr that are not described here. For how to use one: "
         "COMMAND -h\n");
-}
-
-/* Several commands of Zephyr do not check for negative numbers, and write behind their buffer */
-static bool has_negative_number(const char *line)
-{
-    for (const char *s = strchr(line, '-'); s != NULL; s = strchr(s + 1, '-')) {
-        if (s[1] >= '0' && s[1] <= '9') {
-            return true;
-        }
-    }
-    return false;
 }
 
 struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
@@ -246,7 +243,6 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     size_t n = MIN(strcspn(start, "\r\n"), len - (size_t)(start - cmd));
     char line[CONFIG_SHELL_CMD_BUFF_SIZE];
     struct shell_result result = { 0 };
-    const struct allowed *entry;
     const char *note;
     char *comment, *out;
     int ret;
@@ -262,29 +258,13 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     if (comment != NULL) {
         *comment = '\0';
     }
-    entry = find_allowed(line);
-    if (entry == NULL && !asks_for_help(line)) {
+    if (!exists(line)) {
         static char error[96];
 
         snprintf(error, sizeof(error), "error: '%.40s' is not an available command, see help", line);
         result.output = error;
         result.failed = true;
         return result;
-    }
-    note = find_note(line);
-    if (note != NULL && has_negative_number(line)) {
-        result.output = "error: negative numbers are not possible here";
-        result.failed = true;
-        return result;
-    }
-    if (note != NULL) {
-        static char error[256];
-
-        if (!devices_check_command(line, error, sizeof(error))) {
-            result.output = error;
-            result.failed = true;
-            return result;
-        }
     }
     command_input = (struct command_input){
         .line = line,
@@ -298,9 +278,10 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     result.refused = ret == -ECANCELED;
     result.failed = ret < 0 && !result.refused;
     result.temporary = ret == -EIO;
-    result.changed = ret == 0 && entry != NULL && entry->changes;
+    result.changed = ret == 0 && changes_board(line);
     out = output(sh, result.failed);
     result.output = out;
+    note = find_note(line);
     if (note != NULL && (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL)) { /* wrong number of arguments */
         n = strlen(out);
         snprintf(out + n, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE - n, "\n%s", note);

@@ -53,7 +53,7 @@ These settings are kept in flash. **The Wi-Fi password is stored as plain text.*
 ```
 Serial terminal
    │ USB: chat text only
-Board: chat, shell, whitelist, rules, assembler
+Board: chat, shell, rules, assembler
    │ Wi-Fi: HTTP
 LLM server (OpenAI-compatible)
 ```
@@ -103,9 +103,9 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * For the LLM, say that the device is on I2C, with its address and register. Zephyr takes
   arguments that are not numbers as 0.
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
-* The whitelist `allowed[]` in `app/src/shell.c` has the commands that can be used. `led` also
-  only works with the outputs in the node `agent` of the devicetree. Each command brings its own help, which is also the
-  description for the LLM.
+* Every shell command in the firmware can be used, by you and the LLM. For more of Zephyr's commands, only their
+  `CONFIG_` option is needed, see [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr). The firmware does not check
+  their arguments: a wrong device can crash the board, which then restarts.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
 

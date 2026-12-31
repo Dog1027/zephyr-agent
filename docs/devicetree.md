@@ -2,8 +2,8 @@
 
 [Back to the README](../README.md)
 
-What is connected to the board is described in one place, the devicetree. You add a node there, build and flash. The C
-code, the shell commands, the assembler and what the LLM is told all follow from it. There is no second list to keep up
+What is connected to the board is described in one place, the devicetree. You add a node there, build and flash. The names
+in rules, the assembler and what the LLM is told all follow from it. There is no second list to keep up
 to date.
 
 ```
@@ -187,18 +187,6 @@ and a new `device` replaces the old one:
 };
 ```
 
-**Without a node: `i2c` and `gpio`**. These commands of Zephyr work with the whole chip, for you and the LLM. Whether they exist is not
-part of the devicetree but of the configuration. To change it, add a file of your own to the build with
-`-DEXTRA_CONF_FILE=<path of the file>`:
-
-| Option | Default | Command |
-| --- | --- | --- |
-| `CONFIG_I2C_SHELL` | `y` | `i2c`: every device on every I2C bus, for example to test a new one |
-| `CONFIG_GPIO_SHELL` | `n` | `gpio`: every pin by its number, for example `gpio conf gpio0 4 o` and then `gpio set gpio0 4 1` |
-
-`gpio` does not protect the pins of the flash and USB: using them can crash the board or end the connection. What `gpio conf` sets
-is gone after a restart. Rules and assembly functions only know the pins in `agent`.
-
 **I2C in assembly functions**: `read_i2c` and `write_i2c` use the bus in the optional property `i2c` of `agent`, and do not exist
 without it. A value for rules needs a driver or such a [function](assembly.md#values-for-rules). The pins and the speed belong to
 the node of the bus, here `&i2c0`.
@@ -213,6 +201,33 @@ agent {
 The build also stops if a GPIO is used twice, is used as a pin and as an analog input, or belongs to the flash or USB. All
 pins must be of the same GPIO controller, and all analog inputs of the same ADC. The build does not check the I2C pins and
 those that select the boot mode: see the comments in the overlays.
+
+## Commands of Zephyr
+
+The devicetree says what is connected, not which commands there are. That is part of the configuration: every shell command of
+Zephyr in the firmware can be used, by you and the LLM, without changing any code. To add one, build with a file of your
+own, added with `-DEXTRA_CONF_FILE=<path of the file>`:
+
+```
+CONFIG_DAC_SHELL=y
+```
+
+The LLM is told the name and the first line of the help, and finds the rest with `COMMAND -h`.
+
+| Option | Default | Command |
+| --- | --- | --- |
+| `CONFIG_LED_SHELL` | `y` | `led`: the outputs in `agent` |
+| `CONFIG_I2C_SHELL` | `y` | `i2c`: every device on every I2C bus, for example to test a new one |
+| `CONFIG_GPIO_SHELL` | `n` | `gpio`: every pin by its number, for example `gpio conf gpio0 4 o` and then `gpio set gpio0 4 1` |
+
+Whoever switches a command on accepts what it can do:
+
+* The firmware does not check the arguments, and Zephyr does not check all of them. A wrong device or number can crash the board,
+  which then restarts.
+* `gpio` also reaches the pins of the flash and USB. What `gpio conf` sets is gone after a restart. Rules and assembly functions
+  only know the pins in `agent`.
+* Commands that wait for a key, such as `gpio blink`, would stop the chat. Leave them out, as `prj.conf` does with
+  `CONFIG_GPIO_SHELL_BLINK_CMD=n`.
 
 ## How to write a description
 
