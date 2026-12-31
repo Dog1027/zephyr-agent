@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests the rules in QEMU with simulated inputs. The scenarios run at the same time.
 
-rules.py zephyr.elf [--no-assembly]: for a firmware without CONFIG_APP_ASSEMBLY, everything that needs no function
+rules.py zephyr.elf [--no-assembly]: for a firmware without CONFIG_APP_FUNCTION, everything that needs no function
 """
 
 import calendar

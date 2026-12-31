@@ -441,7 +441,7 @@ static bool actions(struct parser *ps, size_t branch)
                 return false;
             }
         }
-        else if (IS_ENABLED(CONFIG_APP_ASSEMBLY) && ((void)accept(ps, "function"), accept(ps, "call"))) { /* function call, as in the shell */
+        else if (IS_ENABLED(CONFIG_APP_FUNCTION) && ((void)accept(ps, "function"), accept(ps, "call"))) { /* function call, as in the shell */
             if (!call_action(ps, step)) {
                 return false;
             }

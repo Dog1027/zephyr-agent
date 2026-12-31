@@ -1,4 +1,4 @@
-/* Instead of the rules, without CONFIG_APP_RULES */
+/* Instead of the rules, without CONFIG_APP_RULE */
 #include <zephyr/sys/util.h>
 
 #include "commands/commands.h"

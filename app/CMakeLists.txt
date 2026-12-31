@@ -24,7 +24,7 @@ endif()
 target_sources(app PRIVATE src/isa/${ISA}/fault.c)
 
 # Everything about rules. The rest only knows include/rules.h.
-if(CONFIG_APP_RULES)
+if(CONFIG_APP_RULE)
   target_sources(app PRIVATE
     src/commands/rule.c
     src/rule.c
@@ -37,7 +37,7 @@ else()
 endif()
 
 # Everything about assembly. The rest only knows include/functions.h.
-if(CONFIG_APP_ASSEMBLY)
+if(CONFIG_APP_FUNCTION)
   target_sources(app PRIVATE
     src/builtins.c
     src/commands/function.c
@@ -83,7 +83,7 @@ target_sources(app PRIVATE
 
 # The texts in llm/ may have marks for what this firmware has, see llm/expand.py. Writes text as a list of numbers for C
 # to inc.
-set(LLM_HAS $<$<BOOL:${CONFIG_APP_RULES}>:rules> $<$<BOOL:${CONFIG_APP_ASSEMBLY}>:functions>)
+set(LLM_HAS $<$<BOOL:${CONFIG_APP_RULE}>:rules> $<$<BOOL:${CONFIG_APP_FUNCTION}>:functions>)
 function(generate_llm_text text inc)
   add_custom_command(OUTPUT ${inc}.txt
     COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/llm/expand.py ${text} ${inc}.txt ${LLM_HAS}

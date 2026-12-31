@@ -269,7 +269,7 @@ void devices_describe(size_t i, char *buf, size_t cap)
         if (IS_ENABLED(CONFIG_I2C_SHELL)) {
             n += (size_t)snprintf(buf + n, cap - n, ". Commands: i2c scan %s", command_name(bus->dev));
         }
-        if (IS_ENABLED(CONFIG_APP_ASSEMBLY)) {
+        if (IS_ENABLED(CONFIG_APP_FUNCTION)) {
             snprintf(buf + n, cap - n, ". In functions: read_%s, write_%s, read_%s_direct", bus->name, bus->name, bus->name);
         }
         return;

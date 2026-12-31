@@ -35,14 +35,14 @@ The CPU must be 32-bit RISC-V, unless you add an instruction set. If something i
 Two switches leave out a part, and the LLM is not told about it. They can be combined; then only commands are left:
 
 ```sh
-west build ... -- -DCONFIG_APP_RULES=n
-west build ... -- -DCONFIG_APP_ASSEMBLY=n
+west build ... -- -DCONFIG_APP_RULE=n
+west build ... -- -DCONFIG_APP_FUNCTION=n
 ```
 
 | Switch off | Leaves out | What is lost |
 | --- | --- | --- |
-| `CONFIG_APP_RULES` | The command `rule` | Everything that the board does later or by itself. Functions only run once, with `function call` |
-| `CONFIG_APP_ASSEMBLY` | The command `function` | Values from devices without a driver in conditions, pulses in microseconds, and calculations |
+| `CONFIG_APP_RULE` | The command `rule` | Everything that the board does later or by itself. Functions only run once, with `function call` |
+| `CONFIG_APP_FUNCTION` | The command `function` | Values from devices without a driver in conditions, pulses in microseconds, and calculations |
 
 Saved rules stay in the flash without being started: all of them without rules, and those that use a function without assembly.
 

@@ -52,9 +52,9 @@ test-qemu: check-env
     {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
     {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}} -- -DCONFIG_DEVICE_SHELL=y -DCONFIG_KERNEL_SHELL=y \
         -DLLM_HELP_DIR=../tests/qemu/llm_help
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-rules {{app_dir}} -- -DCONFIG_APP_ASSEMBLY=n
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-functions {{app_dir}} -- -DCONFIG_APP_RULES=n
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-commands {{app_dir}} -- -DCONFIG_APP_RULES=n -DCONFIG_APP_ASSEMBLY=n
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-rules {{app_dir}} -- -DCONFIG_APP_FUNCTION=n
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-functions {{app_dir}} -- -DCONFIG_APP_RULE=n
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-commands {{app_dir}} -- -DCONFIG_APP_RULE=n -DCONFIG_APP_FUNCTION=n
     cd {{topdir}}/tests/qemu
     python3 run.py {{topdir}}/build-qemu/zephyr/zephyr.elf & selftest=$!
     python3 chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf & chat=$!

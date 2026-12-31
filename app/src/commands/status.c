@@ -47,7 +47,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
     command_print_functions(sh);
     return 0;
 }
-#if defined(CONFIG_APP_RULES)
+#if defined(CONFIG_APP_RULE)
 #define HELP "sensors, pins" FUNCTIONS_TEXT(", rules and functions") FUNCTIONS_NONE_TEXT(" and rules")
 #else
 #define HELP "sensors" FUNCTIONS_TEXT(", pins and functions") FUNCTIONS_NONE_TEXT(" and pins")

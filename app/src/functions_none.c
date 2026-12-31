@@ -1,4 +1,4 @@
-/* Instead of everything about assembly, without CONFIG_APP_ASSEMBLY. Rules cannot name a function then, so nothing is ever
+/* Instead of everything about assembly, without CONFIG_APP_FUNCTION. Rules cannot name a function then, so nothing is ever
  * in a slot.
  */
 #include <errno.h>

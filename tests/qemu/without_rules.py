@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What is left without rules, in QEMU: commands, and functions that run once.
 
-without_rules.py zephyr.elf [--no-assembly]: for a firmware without CONFIG_APP_RULES, and maybe without CONFIG_APP_ASSEMBLY
+without_rules.py zephyr.elf [--no-assembly]: for a firmware without CONFIG_APP_RULE, and maybe without CONFIG_APP_FUNCTION
 """
 
 import re

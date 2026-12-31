@@ -35,7 +35,7 @@ static void write_hardware(struct mj_out *out)
 {
     char kind[256];
 
-    if (IS_ENABLED(CONFIG_APP_RULES)) {
+    if (IS_ENABLED(CONFIG_APP_RULE)) {
         write_item(out, "clock", "time of the day", "Only for conditions, for example 18:30");
     }
     for (size_t i = 0; i < NUM_DEVICES; i++) {

@@ -1,5 +1,5 @@
 /* What rules need of functions, and all that they know about them. That functions are assembly is only known behind this:
- * functions.c, which also has the rest for the command function (function_exec.h). Without CONFIG_APP_ASSEMBLY,
+ * functions.c, which also has the rest for the command function (function_exec.h). Without CONFIG_APP_FUNCTION,
  * functions_none.c takes its place, and there are no functions.
  *
  * A function that a rule uses is in a slot of its own, with its own state. Slots are only filled and replaced by the main

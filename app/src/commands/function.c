@@ -158,13 +158,13 @@ static int load(const struct shell *sh, const char *source, size_t len)
     if (as.num_args > 0) {
         shell_fprintf(sh, SHELL_NORMAL, "It needs %u numbers. To run it once: function call %s NUMBER..., also with values such "
             "as temp.die_temp", as.num_args, name);
-        if (IS_ENABLED(CONFIG_APP_RULES)) {
+        if (IS_ENABLED(CONFIG_APP_RULE)) {
             shell_fprintf(sh, SHELL_NORMAL, ". In a rule: rule create NAME every 1 do call %s NUMBER...", name);
         }
     }
     else {
         shell_fprintf(sh, SHELL_NORMAL, "To run it once: function call %s", name);
-        if (IS_ENABLED(CONFIG_APP_RULES)) {
+        if (IS_ENABLED(CONFIG_APP_RULE)) {
             shell_fprintf(sh, SHELL_NORMAL, ". To use its result in a condition: rule create NAME when %s -lt NUMBER do ACTIONS "
                 "else ACTIONS. To run it again and again: rule create NAME every 1 do call %s", name, name);
         }
