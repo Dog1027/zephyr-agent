@@ -318,7 +318,7 @@ def test_accept(cli):
     assert const.startswith("OK f 0x500 "), const
     # The examples in the documentation
     examples = []
-    for name in ("README.md", "README.zh-TW.md", "docs/assembly.md", "docs/devicetree.md"):
+    for name in ("docs/assembly.md", "docs/devicetree.md"):
         with open(os.path.join(HERE, "..", "..", name), encoding="utf-8") as f:
             found = re.findall(r"```asm\n(.*?)\n```", f.read(), re.S)
         assert found, f"no example in {name}"

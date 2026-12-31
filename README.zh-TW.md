@@ -61,113 +61,40 @@ LLM 伺服器（相容 OpenAI API）
 3. 要持續執行的事：建立 `rule`，之後不需要 LLM 也會繼續執行。
 4. 以上都做不到時，才寫組語函式。`function call` 執行一次，規則也能使用它。
 
-我們信任 LLM 的意圖，但不假設它不會寫錯。規則和函式由韌體自己檢查，但執行指令前不會詢問。
-只寫在回答文字中的指令不會執行；只有在韌體提醒之後，LLM 仍然只回答一個指令時，才會當作要執行。回答前若沒有任何指令成功，韌體也會標示出來。
+規則和函式由韌體自己檢查，但執行指令前不會詢問，見 [When the LLM makes mistakes](docs/commands.md#when-the-llm-makes-mistakes)（英文）。
 
 ## 指令
 
-LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zephyr shell，有 Zephyr 的指令，也有這個韌體獨有的指令。
+LLM 只有一個工具，就是板子的 Zephyr shell。你也能用同樣的指令，前面加 `!`。
 
 | 指令 | 用途 |
 | --- | --- |
 | `status` | 感測器數值、時間、腳位、規則與函式 |
-| `led on DEVICE LED`、`led off DEVICE LED` | Zephyr 內建的指令，立刻切換輸出。例如 `led on leds 0`：編號是 `gpio-leds` 子節點的順序，從 0 開始。規則中則使用名稱 |
-| `gpio get DEVICE PIN`、`gpio set DEVICE PIN 0\|1` | Zephyr 操作單一腳位的指令，例如 `gpio get gpio0 9`。預設關閉。用 `CONFIG_GPIO_SHELL=y` 打開後，可以操作晶片的所有腳位，包括 Flash 與 USB 的腳位，見 [From the devicetree to the LLM](docs/devicetree.md#properties)（英文） |
-| `rule create NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方。重開機後仍然有效 |
-| `rule test NAME ...` | 同上，但只到重開機為止 |
-| `rule rm NAME`、`rule list` | 刪除規則、列出全部規則 |
-| `function load <<EOF` … `EOF` | 檢查並載入組語函式 |
-| `function call NAME [NUMBER...]` | 執行一次載入的函式或韌體函式，並顯示結果。數字也可以是感測器數值，例如 `temp.die_temp`，會四捨五入 |
-| `function save NAME`、`function rm NAME` | 重開機後保留載入的函式、刪除它。規則會自動保留它用到的函式 |
-| `function list` | 列出所有函式 |
-| `memory create NAME TEXT`、`memory rm NAME`、`memory list` | 長期記憶 |
-| `help`、`COMMAND -h` | 所有指令，以及某個指令的用法，和一般 Zephyr shell 相同。`rule manual` 說明規則的完整寫法，`function manual` 是組語手冊 |
+| `led on leds 0`、`led off leds 0` | 立刻切換輸出 |
+| `i2c scan i2c0`、`i2c read ...`、`i2c write ...` | 操作 I2C 裝置 |
+| `rule create`、`test`、`rm`、`list` | 之後才發生或持續進行的事 |
+| `function load`、`call`、`save`、`rm`、`list` | 組語函式 |
+| `memory create`、`rm`、`list` | LLM 該一直記得的事，例如你希望怎麼做 |
+| `help`、`COMMAND -h` | 所有指令，以及某個指令的用法 |
 
-需要參數的指令，單獨輸入時會顯示用法，例如 `! rule`。
-
-`i2c` 是 Zephyr 內建的指令，你和 LLM 都能用。`i2c0` 是匯流排名稱：
-
-| 指令 | 用途 |
-| --- | --- |
-| `i2c scan i2c0` | 列出有回應的位址 |
-| `i2c read i2c0 ADDR REG [COUNT]`、`i2c read_byte i2c0 ADDR REG` | 最多讀 32 個位元組 |
-| `i2c write i2c0 ADDR REG [BYTE...]`、`i2c write_byte i2c0 ADDR REG BYTE` | 寫入，不用填數量。`REG` 可以是 16 位元命令，例如 `2400` |
-| `i2c direct_read i2c0 ADDR [COUNT]` | 不送暫存器，直接讀 |
-
-* 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
-* `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
-* 編進韌體的 shell 指令，你和 LLM 都能用。要增加 Zephyr 的指令，只要打開它的 `CONFIG_` 選項，見 [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr)。韌體不檢查這些指令的參數：裝置寫錯可能讓板子當機並重新開機。
-* 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非在那之後有其他指令成功，或是硬體沒有回應。
+要增加 Zephyr 的指令，只要打開它的 `CONFIG_` 選項，見 [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr)（英文）。
 
 ### 規則
 
 ```
-rule create night when temp.die_temp -gt 40 and button off do pin led on else pin led off
-rule create cool  when temp.die_temp -gt 40 for 10 do pin led on else when temp.die_temp -lt 35 for 5 do pin led off
-rule create heat  when temp.die_temp -gt 60 do pin led on else when temp.die_temp -gt 45 do pin led blink 200 else pin led off
+rule create cool  when temp.die_temp -gt 40 for 10 do pin led on else when temp.die_temp -lt 35 do pin led off
 rule create door  when button on do pin led on; sleep 30; pin led off
-rule create lamp  when button on do pin led toggle
 rule create warn  when temp.die_temp -gt 50 do notify it is hot
 rule create flash every 10 do pin led on; sleep 2; pin led off
-rule create bye   after 10m do pin led off
 rule create water at 07:00,19:30 mon-fri do pin led on; sleep 30; pin led off
-rule create lunch at 12:00 once do notify time for lunch
-rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off
 ```
 
-* **條件**以 `-gt -ge -lt -le -eq -ne` 比較輸入，用 `and`、`or` 連接。腳位用 `on` 或 `off`，感測器用數字，例如 `24.5`，載入的函式則用名稱代表它的結果。`for` 表示條件必須已經持續多久。
-* **動作**以 `;` 分隔，有 `pin`、`sleep`、`notify 文字`，以及呼叫函式的 `call 函式 [數字...]`。每次條件成立時執行一次。
-* **`else`** 是條件不成立時的動作。有好幾種情況時，以第一個成立的為準。沒有 `else` 時，進行中的動作會做完；
-  條件再次成立則重新開始。
-* 返回時要用另一個界限，就寫成 `else when`，例如上面的 `cool`。
-* **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
-  板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
-* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但感測器每秒最多讀取一次，條件中的函式也是每秒最多執行一次。
-* **好幾條規則可以使用同一支腳，以最後的動作為準。** 用相同的名稱 `rule create` 就取代舊規則。
-* `rule rm` 會刪除規則並關閉它的腳位。`after` 與 `once` 的規則做完就自動結束並刪除。
+* 規則不需要 LLM 也會繼續執行。**`rule create` 的規則重開機後會自動生效**（`after` 除外），`rule test` 的則不會。
+* 有 Zephyr 驅動的感測器都能當條件，名稱是「裝置.通道」。組語函式的結果也可以。
+* `notify` 會立刻顯示訊息給你。LLM 在你下一句話時才會看到，不會因此自動啟動。
+* 要指定幾點執行，先用 `/timezone` 設定一次時區。
 
-### 感測器數值
-
-只要 Zephyr 有驅動，驅動提供的每個數值都能使用，名稱是「裝置.通道」。每塊板子都有晶片溫度 `temp.die_temp`（°C）與電壓
-`analog0.voltage`（V），後者可接光線或土壤濕度感測器：
-`rule create dark when analog0.voltage -gt 2 do pin led on`。**電壓絕不能超過 3.3 V。**
-
-**I2C 或 SPI 的感測器**，只要 Zephyr 有驅動，最好寫在 devicetree。例如取名為 `room` 的濕度感測器，就會有
-`room.humidity` 與 `room.ambient_temp`，你和 LLM 都不需要知道
-位址或暫存器：見[從 devicetree 到 LLM](docs/devicetree.md)（英文）。
-
-背景不會自動讀取：只有規則用到時，以及你送出訊息或指令需要時才讀。感測器連續三次沒有回應時，用到它的規則會關閉腳位並等待。
-
-沒有驅動時，可以用 `i2c` 指令讀寫一次。要在規則中使用它的數值，需要[組語函式](docs/assembly.md#values-for-rules)（英文）。
-
-### 通知
-
-規則中的 `notify`、組語的 `call notify_user`，以及因錯誤而停用的規則都會主動回報。使用者立即看到（等待 LLM 時則在這次回答後顯示），LLM 則在下一句話中看到。
-通知**不會**自動觸發 LLM。
-
-### 重開機之後
-
-`rule create` 的規則每次開機都會自動生效，連同它用到的函式。會消失的有：
-
-* `after` 的規則，因為板子不知道還剩多久
-* `rule test` 的規則。想試試看時，告訴 LLM 這是測試。如果原本就有同名的規則，重開機或 `rule rm` 之後會恢復原本的。
-  想留下測試的版本，就用 `rule create` 再建立一次。
-* 只用 `function call` 執行的函式，除非用 `function save NAME` 保存
-
-`once` 的規則如果到時間時板子關著，會改在隔天的同一時間執行。
-
-若上次是因為函式當機、卡死，或電壓不足而重開機，這次就不啟動保存的規則，並顯示原因。
-
-### 長期記憶
-
-記下你希望怎麼做，下次不必重新說明。可以自己輸入，或叫 LLM 記住；它不會主動記。
-
-```
-! memory create plants to water them, switch water_pump on for 5 seconds, only if door is closed
-```
-
-最多 8 則、每則 200 bytes，存在 Flash，並放進每次請求。滿了會忘掉最舊的一則並顯示出來。
-LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了。
+完整說明見 [Commands and rules](docs/commands.md)（英文）。
 
 ## 硬體
 
@@ -200,15 +127,10 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 };
 ```
 
-輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，條件與函式都能使用；條件每 10 ms 檢查一次。
-預設開放 LED、按鈕、晶片溫度、一個類比輸入與 I2C 匯流排。不能使用的腳位是給 Flash 與 USB 用的。
+預設開放 LED、按鈕、晶片溫度、一個類比輸入與 I2C 匯流排。輸出在開機時全部關閉。**任何腳位都不能接超過 3.3 V。**
 
-**類比輸入**是 `compatible = "voltage-divider"` 的節點，範圍約 0 到 3.3 V。有 Zephyr 驅動程式的**感測器**只要在 `agent`
-加一個節點。兩者的範例見 [From the devicetree to the LLM](docs/devicetree.md)。
-
-需要快速取樣時，組語的 `read_analog_mv` 約 33 µs 取樣一次，單位是 mV。
-
-**I2C**：100 kHz、3.3 V，腳位見下方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
+類比輸入，以及 I2C 或 SPI 的感測器，見 [From the devicetree to the LLM](docs/devicetree.md)（英文）。感測器只要有 Zephyr 驅動，
+你和 LLM 都不需要知道位址或暫存器。
 
 ### 測試過的硬體
 
@@ -217,38 +139,21 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 | `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO0（D0） | GPIO22、GPIO23 | GPIO12–13、24–30 |
 | `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO9 | GPIO0 | GPIO1、GPIO3 | GPIO12–19 |
 
-兩種晶片的類比通道 N 都是 GPIO N。ESP32-C6 可用 GPIO0–6（XIAO 上空著的是 D0–D2，GPIO3 給天線使用），ESP32-C3 可用 GPIO0–4，
-但不能和 I2C 的腳位重複。
+不能使用的腳位是給 Flash 與 USB 用的。
 
 ## 組語函式
 
-指令不夠用時，LLM 會寫這樣的函式：輸入數字，回傳一個數字。檢查通過後就會載入，不會詢問；用 `/debug` 可以看到內容。之後 `function call measure_distance_cm`
-執行一次並顯示結果。在規則的條件中，它的名稱就像感測器，規則每秒執行它一次：
-`rule create near when measure_distance_cm -lt 20 do pin led on else pin led off`。
+指令不夠用時（例如裝置沒有驅動），LLM 會寫一個函式：輸入數字，回傳一個數字。檢查通過後就會載入，不會詢問；用 `/debug` 可以看到內容。
+之後 `function call measure_distance_cm` 執行一次，在規則中它的名稱就像感測器：
 
-```asm
-.func   measure_distance_cm     # 超音波感測器 HC-SR04，TRIG 接 d2，ECHO 接 d3
-        li   a0, d2             # 觸發：10 us 的脈波
-        li   a1, 1
-        li   a2, 10
-        call send_pulse_us
-        li   a0, d3
-        li   a1, 1
-        li   a2, 30000          # 等待回波，最多 30 ms
-        call measure_pulse_us
-        bltz a0, bad
-        li   t0, 58             # 聲音來回 1 公分需要 58 us
-        div  a0, a0, t0         # a0 就是結果
-        ret
-bad:
-        fail 1                  # 沒有回波：沒有結果
+```
+rule create near when measure_distance_cm -lt 20 do pin led on else pin led off
 ```
 
-板子只接受不會越界的函式：只能用已知的名稱、最多 128 條指令，一次執行約 100 ms 內一定結束，
-寫成無窮迴圈也一樣。但它**無法判斷邏輯是否正確**，
-危險的硬體請另外加上硬體保護。最多同時有 12 條規則。函式一直失敗時，用 `call` 呼叫它的規則會被停用，條件用到它的規則則會等待；當機或卡死時會重開機。
+板子只接受不會越界的函式，執行超過約 100 ms 就會停止，寫成無窮迴圈也一樣。但它**無法判斷邏輯是否正確**，
+危險的硬體請另外加上硬體保護。
 
-格式、檢查與執行方式見 [Assembly functions](docs/assembly.md)（英文）。
+這個範例、格式與檢查方式見 [Assembly functions](docs/assembly.md)（英文）。
 
 ## 限制
 
@@ -257,11 +162,12 @@ bad:
 * **重開機後，`rule create` 的規則會全部自動生效**。LLM 或 Wi-Fi 斷線時，規則仍會繼續執行。
 * **小型模型常把組語函式寫錯**，例如從脈波長度換算距離的公式。9B 的模型應付大多數指令與規則已經夠用。
   在規則中使用函式之前，請先用 `function call` 執行，確認結果符合實際情況。
-* I2C 裝置、外接感測器與上面的函式只在模擬環境測試過，還沒接過真的硬體。
+* I2C 裝置、外接感測器與 `measure_distance_cm` 只在模擬環境測試過，還沒接過真的硬體。
 * 尚未完成：由通知觸發 LLM、逐字顯示回答。
 
 ## 更多說明（英文）
 
+* [Commands and rules](docs/commands.md)：所有指令、規則的寫法、重開機後保留什麼
 * [Assembly functions](docs/assembly.md)：組語函式
 * [From the devicetree to the LLM](docs/devicetree.md)：加入腳位與感測器，以及 LLM 如何得知
 * [Development](docs/development.md)：加入輸入、指令與板子，評估 LLM，執行測試

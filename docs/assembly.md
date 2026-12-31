@@ -86,9 +86,32 @@ again:
 * While a function runs, no other thread does, but interrupts still come. Everything else waits, so keep it short.
 * Measured on the ESP32-C6: a call of `set_pin` takes about 2 µs. While Wi-Fi was connected, 12,000 times
   `wait_us` with 500 µs and a `set_pin` took 508 to 527 µs each.
+* `read_analog_mv` takes about 33 µs.
 * The pin of `set_pin` and `send_pulse_us` must be set after the label, because it must be known in every round.
 
 ### Values for rules
+
+A distance, for `rule create near when measure_distance_cm -lt 20 do pin led on else pin led off`:
+
+```asm
+.func   measure_distance_cm     # ultrasonic sensor HC-SR04, TRIG at d2, ECHO at d3
+        li   a0, d2             # trigger: a pulse of 10 us
+        li   a1, 1
+        li   a2, 10
+        call send_pulse_us
+        li   a0, d3
+        li   a1, 1
+        li   a2, 30000          # wait for the echo, 30 ms at most
+        call measure_pulse_us
+        bltz a0, bad
+        li   t0, 58             # sound needs 58 us per cm, there and back
+        div  a0, a0, t0         # a0 is the result
+        ret
+bad:
+        fail 1                  # no echo: no result
+```
+
+A value from a device on I2C:
 
 ```asm
 .func   read_humidity           # rule create dry when read_humidity -lt 40 do pin led on else pin led off
@@ -125,8 +148,8 @@ error: line 7 "call set_pin": UNINIT: set_pin needs 2 arguments, number 2 is not
 * The pin for `set_pin` and `send_pulse_us` is a constant, set with `li` shortly before
 * At most 128 instructions
 
-This guarantees that a function stays within its limits, **not that its logic is right**. The user sees the
-function before agreeing to it. Protect dangerous hardware with hardware.
+This guarantees that a function stays within its limits, **not that its logic is right**. It is loaded without
+asking, and `/debug` shows it. Protect dangerous hardware with hardware.
 
 ## Running
 

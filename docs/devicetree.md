@@ -18,7 +18,7 @@ pins[], sensors[]               tables in the firmware
 ```
 
 The hardware is described as in every Zephyr project. One more node, `agent`, lists what the LLM may use of it, and what
-Zephyr does not know: a description and whether to ask the user.
+Zephyr does not know: a description.
 
 | `device` points to | What it is | In the chat |
 | --- | --- | --- |
@@ -122,9 +122,11 @@ agent {
 
 **Pins**: `gpios` has the GPIO and the level that means on, `GPIO_ACTIVE_HIGH` or `GPIO_ACTIVE_LOW`. For inputs, add
 `GPIO_PULL_UP` or `GPIO_PULL_DOWN` if nothing outside sets the level. Outputs are off at boot.
+An input is 1 while it is on, otherwise 0, in conditions and functions. Conditions check it every 10 ms.
 
 **Voltages**: the channel in `io-channels` also needs a `channel@N` node in `&adc0`, as in the example. On the ESP32-C3 and
-C6, ADC channel N is GPIO N: 0–4 on the C3, 0–6 on the C6. **Never connect more than 3.3 V to a GPIO.** For more, use two
+C6, ADC channel N is GPIO N: 0–4 on the C3, 0–6 on the C6, except the I2C pins. On the
+XIAO, D0–D2 are free, and GPIO3 is for its antenna. **Never connect more than 3.3 V to a GPIO.** For more, use two
 resistors, and the LLM gets the voltage before them. `output-ohms` is the one between the GPIO and GND, `full-ohms` is
 both together:
 
@@ -189,7 +191,7 @@ and a new `device` replaces the old one:
 
 **I2C in assembly functions**: `read_i2c` and `write_i2c` use the bus in the optional property `i2c` of `agent`, and do not exist
 without it. A value for rules needs a driver or such a [function](assembly.md#values-for-rules). The pins and the speed belong to
-the node of the bus, here `&i2c0`.
+the node of the bus, here `&i2c0`: 100 kHz and 3.3 V. The internal pull-ups are only enough for short wires.
 
 ```dts
 agent {
