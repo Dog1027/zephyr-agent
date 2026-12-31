@@ -368,7 +368,7 @@ static void test_simulator(void)
 
         ok = load(src) == RUNTIME_OK;
         fsim_init(&sim);
-        ok = ok && isa_sim_call(&sim, &names_env, as.code, as.num_words) == 0;
+        ok = ok && isa_sim_call(&sim, &fn_env, as.code, as.num_words) == 0;
         for (int wait = 0; ok && wait < 100; wait++) {
             if (runtime_find_rule("sim", &info) && info.runs > 0) {
                 break;

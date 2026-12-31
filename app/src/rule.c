@@ -177,7 +177,7 @@ static bool ends_term(const struct parser *ps)
 
 bool rule_parse_arg(const char *word, struct rule_arg *arg)
 {
-    const struct fasm_pin *pin = names_find_pin(word);
+    const struct pin *pin = names_find_pin(word);
     int input = pin == NULL ? runtime_find_input(word) : -1;
     char *end;
     long long value = strtoll(word, &end, strncasecmp(word, "0x", 2) == 0 ? 16 : 10);
@@ -346,7 +346,7 @@ static bool notification(struct parser *ps, struct rule_step *step)
 
 static bool pin_action(struct parser *ps, struct rule_step *step)
 {
-    const struct fasm_pin *pin = names_find_pin(ps->word);
+    const struct pin *pin = names_find_pin(ps->word);
 
     if (pin == NULL && devices_find(ps->word) >= 0) {
         return fail(ps, devices_find(ps->word) < NUM_PINS + NUM_SENSORS

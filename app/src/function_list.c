@@ -8,7 +8,7 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/util.h>
 
-#include "fasm.h"
+#include "base.h"
 
 #define NO_SLOT -1
 
@@ -16,7 +16,7 @@
 static char pool[6144];
 static size_t pool_used;
 static struct function {
-    char name[FASM_MAX_NAME + 1];
+    char name[APP_MAX_NAME + 1];
     size_t len;
     int slot; /* in flash, or NO_SLOT */
     bool changed; /* since it was saved */
@@ -25,7 +25,7 @@ static size_t num_functions;
 
 /* As it is stored in flash */
 static struct {
-    char name[FASM_MAX_NAME + 1];
+    char name[APP_MAX_NAME + 1];
     char source[FUNCTION_LIST_MAX_SOURCE];
 } record;
 

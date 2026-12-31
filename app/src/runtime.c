@@ -19,6 +19,7 @@
 #define RUN_PRIORITY    K_PRIO_COOP(0) /* while a function runs, for exact times. Interrupts still come. */
 
 BUILD_ASSERT(RUNTIME_TIMEOUT == ISA_TIMEOUT);
+BUILD_ASSERT(RULE_MAX_ARGS == FASM_MAX_ARGS);
 
 /* volatile: every store must reach RAM before the code is executed */
 static volatile uint32_t code[RUNTIME_ENTRIES][FASM_MAX_WORDS] __aligned(16);
@@ -48,7 +49,7 @@ struct active_rule {
     uint32_t began; /* see runtime_began() */
     bool disabled;
     bool waiting;
-    char name[FASM_MAX_NAME + 1];
+    char name[APP_MAX_NAME + 1];
     uint8_t function[RULE_MAX_CALLS]; /* indexes, in the order of struct rule_calls */
     uint8_t num_functions;
     uint32_t gpio_used; /* with those of its functions */
@@ -322,7 +323,7 @@ static void install(size_t index, const struct fasm *as)
 
 enum runtime_err runtime_check_function(const char *src, size_t len, struct fasm *as)
 {
-    return fasm_assemble(as, &names_env, src, len) == FASM_OK ? RUNTIME_OK : RUNTIME_E_ASM;
+    return fasm_assemble(as, &fn_env, src, len) == FASM_OK ? RUNTIME_OK : RUNTIME_E_ASM;
 }
 
 enum runtime_err runtime_call_function(const char *src, size_t len, const int32_t args[FASM_MAX_ARGS], struct fasm *as,
@@ -330,7 +331,7 @@ enum runtime_err runtime_call_function(const char *src, size_t len, const int32_
 {
     struct function *p = &functions[ONCE];
 
-    if (fasm_assemble(as, &names_env, src, len) != FASM_OK) {
+    if (fasm_assemble(as, &fn_env, src, len) != FASM_OK) {
         return RUNTIME_E_ASM;
     }
     install(ONCE, as);
@@ -355,7 +356,7 @@ static enum runtime_err add_function(const struct runtime_source *src, struct fa
     if (i == ONCE) {
         return RUNTIME_E_FULL;
     }
-    if (fasm_assemble(as, &names_env, src->s, src->len) != FASM_OK) {
+    if (fasm_assemble(as, &fn_env, src->s, src->len) != FASM_OK) {
         return RUNTIME_E_ASM;
     }
     install(i, as);

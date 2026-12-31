@@ -8,7 +8,7 @@
 #include <zephyr/sys/util.h>
 
 #include "clock.h"
-#include "fasm.h"
+#include "base.h"
 #include "rule.h"
 
 #define MAX_EVENTS  8
@@ -18,7 +18,7 @@
  * screen nor the memory
  */
 struct event {
-    char rule[FASM_MAX_NAME + 1]; /* empty: unused */
+    char rule[APP_MAX_NAME + 1]; /* empty: unused */
     enum event_kind kind;
     int32_t value; /* the last one */
     char text[RULE_MAX_TEXT]; /* of EVENT_TEXT */

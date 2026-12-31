@@ -8,8 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "names.h"
 #include "fasm.h"
+#include "fn_env.h"
 #include "rule.h"
 
 #define RUNTIME_MAX_RULES    12
@@ -29,7 +29,7 @@ enum runtime_err {
 };
 
 struct runtime_info {
-    char name[FASM_MAX_NAME + 1];
+    char name[APP_MAX_NAME + 1];
     uint32_t period_ms;
     bool once; /* ends by itself */
     bool disabled; /* after too many failures */
@@ -44,7 +44,7 @@ struct runtime_info {
     int32_t result; /* what was in a0 at ret */
     /* Those that its conditions use */
     struct {
-        char name[FASM_MAX_NAME + 1]; /* empty: none */
+        char name[APP_MAX_NAME + 1]; /* empty: none */
         bool valid;
         int32_t value;
     } value[RULE_MAX_CALLS];

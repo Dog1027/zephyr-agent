@@ -326,7 +326,7 @@ static int print_no_function(const struct shell *sh, const char *name, const cha
 static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
 {
     const char *name = argv[1];
-    char hint[FASM_MAX_NAME + 40];
+    char hint[APP_MAX_NAME + 40];
     int ret = function_list_remove(name);
 
     if (ret == -ENOENT) {

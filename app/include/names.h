@@ -1,4 +1,4 @@
-/* What functions may access: the ctx fields and pins, and the functions of builtins.h */
+/* The pins in agent, by name */
 #ifndef NAMES_H
 #define NAMES_H
 
@@ -11,7 +11,7 @@
 #include <zephyr/sys/util.h>
 
 #include "agent_node.h"
-#include "fasm.h"
+#include "base.h"
 
 #if AGENT_NUM_PINS == 0
 #error "The node agent needs at least one pin that is not disabled"
@@ -28,20 +28,9 @@ enum { PINS_MASK = 0 AGENT_PINS(PIN_OR_BIT) };
 #define PIN_INDEX(node) _CONCAT(PIN_INDEX_, AGENT_TOKEN(node))
 #define PIN_INDEX_ITEM(node) PIN_INDEX(node),
 enum { AGENT_PINS(PIN_INDEX_ITEM) };
-extern const struct fasm_pin pins[NUM_PINS];
-
-#define FN_NUM_STATE 8
-
-/* Passed to every function; each function has its own copy */
-struct fn_ctx {
-    int32_t time_ms;
-    int32_t s[FN_NUM_STATE]; /* kept between calls, cleared on load */
-    int32_t pin[NUM_PINS]; /* 1 if on. ctx.led and so on */
-};
+extern const struct pin pins[NUM_PINS];
 
 /* By name, "GPIO8" or "8". NULL if there is none. */
-const struct fasm_pin *names_find_pin(const char *name);
-
-extern const struct fasm_env names_env;
+const struct pin *names_find_pin(const char *name);
 
 #endif

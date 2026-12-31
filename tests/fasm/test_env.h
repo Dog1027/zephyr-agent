@@ -34,7 +34,7 @@ static const struct fasm_builtin test_builtins[] = {
     { "read_time_us", "", 0, 0 },
 };
 
-static const struct fasm_pin test_pins[] = {
+static const struct pin test_pins[] = {
     { "fan", "Fan", 10, false },
     { "led", "LED", 8, false },
     { "water_pump", "Pump", 5, false },

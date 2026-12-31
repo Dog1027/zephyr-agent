@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "fasm.h"
+#include "base.h"
 
 struct crash_info {
     enum {
@@ -15,7 +15,7 @@ struct crash_info {
         CRASH_HANG, /* watchdog reset while a function was running */
         CRASH_BROWNOUT, /* the supply voltage was too low */
     } kind;
-    char name[FASM_MAX_NAME + 1]; /* empty: not inside a function */
+    char name[APP_MAX_NAME + 1]; /* empty: not inside a function */
     uint32_t pc;
     uint32_t cause;
 };

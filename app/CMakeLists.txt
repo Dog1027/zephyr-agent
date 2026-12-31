@@ -38,6 +38,7 @@ target_sources(app PRIVATE
   src/devices.c
   src/events.c
   src/fasm.c
+  src/fn_env.c
   src/history.c
   src/llm_debug.c
   src/llm_tool.c

@@ -134,7 +134,7 @@ static void debug(const char *arg)
 static void simulate(const char *arg)
 {
     char name[DEVICES_MAX_VALUE_NAME + 1];
-    const struct fasm_pin *pin;
+    const struct pin *pin;
 
     snprintf(name, sizeof(name), "%.*s", (int)strcspn(arg, " "), arg);
     if (strcmp(name, "time") == 0) {

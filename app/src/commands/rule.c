@@ -40,8 +40,8 @@ static int check_name(const struct shell *sh, const char *name)
             return -EINVAL;
         }
     }
-    if (name[0] == '\0' || strlen(name) > FASM_MAX_NAME) {
-        shell_print(sh, "error: the name must have 1 to %d characters", FASM_MAX_NAME);
+    if (name[0] == '\0' || strlen(name) > APP_MAX_NAME) {
+        shell_print(sh, "error: the name must have 1 to %d characters", APP_MAX_NAME);
         return -EINVAL;
     }
     return 0;
@@ -167,7 +167,7 @@ static const char *parse_name(const char *text, char *name, size_t cap)
 
     for (int words = 0; words < 5; words++) {
         size_t len = strcspn(text, " ");
-        char word[FASM_MAX_NAME + 1];
+        char word[APP_MAX_NAME + 1];
 
         snprintf(word, sizeof(word), "%.*s", (int)len, text);
         if (words > 0 && is_word(word, kinds)) {
@@ -199,7 +199,7 @@ static const char *parse_name(const char *text, char *name, size_t cap)
 static int make_rule(const struct shell *sh, const char *text, bool save)
 {
     static char line[CONFIG_SHELL_CMD_BUFF_SIZE + sizeof(CREATE)];
-    char name[FASM_MAX_NAME + 2]; /* one more, to see that it is too long */
+    char name[APP_MAX_NAME + 2]; /* one more, to see that it is too long */
     static struct rule rule;
     static struct rule_calls calls;
     static char generated[RULE_MAX_CALLS][256];
@@ -240,7 +240,7 @@ static void print_names(const struct shell *sh)
 static int remove_rule(const struct shell *sh, const char *text)
 {
     const char *saved;
-    char name[FASM_MAX_NAME + 1];
+    char name[APP_MAX_NAME + 1];
     bool active, was_test;
     int ret;
 

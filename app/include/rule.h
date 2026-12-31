@@ -17,7 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "fasm.h"
+#include "base.h"
 
 #define RULE_MAX_BRANCHES 6
 #define RULE_MAX_TERMS    12
@@ -25,6 +25,7 @@
 #define RULE_MAX_TEXT     96 /* of all notifications */
 #define RULE_MAX_CALLS    2
 #define RULE_MAX_TIMES    4
+#define RULE_MAX_ARGS     7 /* of a function */
 
 struct rule_term {
     bool is_call; /* the result of a function */
@@ -87,12 +88,12 @@ struct rule_state {
 /* The functions that a rule uses: each call action has its own, conditions share those with the same name */
 struct rule_calls {
     struct rule_call {
-        char name[FASM_MAX_NAME + 1];
+        char name[APP_MAX_NAME + 1];
         bool is_value; /* for conditions */
         struct rule_arg {
             bool is_input;
             int32_t value; /* or see runtime_find_input() */
-        } arg[FASM_MAX_ARGS];
+        } arg[RULE_MAX_ARGS];
         uint8_t num_args;
     } call[RULE_MAX_CALLS];
     size_t num;

@@ -24,7 +24,7 @@ static PORT_RETAINED struct {
     uint32_t fault;
     uint32_t pc;
     uint32_t cause;
-    char names[RUNTIME_ENTRIES][FASM_MAX_NAME + 1];
+    char names[RUNTIME_ENTRIES][APP_MAX_NAME + 1];
 } record;
 
 static bool was_reset_by(uint32_t expected)

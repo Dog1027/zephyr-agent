@@ -11,9 +11,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "base.h"
+
 #define FASM_MAX_WORDS   128 /* 512 bytes, one RAM slot */
 #define FASM_MAX_LABELS  32
-#define FASM_MAX_NAME    31
+#define FASM_MAX_NAME    APP_MAX_NAME
 #define FASM_MAX_ARGS    7
 
 #define FASM_R 0x1U
@@ -39,21 +41,13 @@ struct fasm_builtin {
 #define FASM_BUILTIN_MEASURES  0x2U /* in a function, the first argument is not an output pin */
 #define FASM_BUILTIN_NOT_IN_SHELL 0x4U /* makes no sense in the shell */
 
-/* Its name can be used as a number: li a0, led */
-struct fasm_pin {
-    const char *name;
-    const char *description;
-    uint8_t gpio;
-    bool input; /* cannot be switched */
-};
-
 /* The name tables are the whitelist: nothing else can be addressed. */
 struct fasm_env {
     const struct fasm_field *fields;
     size_t num_fields;
     const struct fasm_builtin *builtins;
     size_t num_builtins;
-    const struct fasm_pin *pins;
+    const struct pin *pins; /* their names can be used as numbers: li a0, led */
     size_t num_pins;
 };
 

@@ -10,7 +10,7 @@
 
 /* The place in the list is also that in flash. A name has up to two: a saved one and one that is not. */
 static struct item {
-    char name[FASM_MAX_NAME + 1]; /* empty: not used */
+    char name[APP_MAX_NAME + 1]; /* empty: not used */
     char command[RULE_LIST_MAX_COMMAND + 1];
     bool saved;
     bool once; /* a saved one that runs and ends by itself */
@@ -178,7 +178,7 @@ bool rule_list_load(void)
 
         snprintf(key, sizeof(key), "rule/%d", (int)i);
         if (settings_load_one(key, item, offsetof(struct item, saved) - 1) > (ssize_t)offsetof(struct item, command)) {
-            item->name[FASM_MAX_NAME] = '\0';
+            item->name[APP_MAX_NAME] = '\0';
             item->saved = true;
             item->once = false;
             any = true;
