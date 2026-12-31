@@ -50,7 +50,7 @@ test-qemu: check-env
     #!/usr/bin/env bash
     set -euo pipefail
     {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}} -- -DCONFIG_GPIO_SHELL=y -DCONFIG_DEVICE_SHELL=y -DCONFIG_KERNEL_SHELL=y \
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}} -- -DCONFIG_DEVICE_SHELL=y -DCONFIG_KERNEL_SHELL=y \
         -DLLM_HELP_DIR=../tests/qemu/llm_help
     cd {{topdir}}/tests/qemu
     python3 run.py {{topdir}}/build-qemu/zephyr/zephyr.elf & selftest=$!
