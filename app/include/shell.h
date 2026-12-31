@@ -25,7 +25,6 @@ struct shell_result {
     const char *output; /* valid until the next command; starts with "error" if it failed */
     bool failed;
     bool temporary; /* the hardware failed: the same command may work the next time */
-    bool changed; /* the board */
 };
 
 /* Runs one command. knows_manual: see struct command_input.

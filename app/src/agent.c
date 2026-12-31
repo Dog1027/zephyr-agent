@@ -30,13 +30,13 @@ static char response[RESPONSE_SIZE];
 static char text[TEXT_SIZE];
 
 struct turn {
-    bool changed; /* a command changed the board */
+    bool succeeded; /* at least one command */
     bool manual; /* the last command only returned the manual */
     bool failed_last; /* the last command failed */
     bool told_to_call; /* that a command in the text is not executed */
     bool reminded; /* that something is not done, and no command since then */
     int bad; /* answers without effect in a row */
-    /* Commands that failed since the board was last changed */
+    /* Commands that failed since one last succeeded */
     uint32_t failed[8];
     size_t num_failed;
     int repeated; /* how often one of them was run again */
@@ -158,14 +158,14 @@ static struct shell_result run_command(struct turn *turn, const char *cmd, size_
     }
     else {
         result = shell_run(cmd, len, knows_manual);
-        if (result.changed) {
+        if (!result.failed) {
             turn->num_failed = 0; /* the same command may work now */
         }
-        else if (result.failed && !result.temporary) {
+        else if (!result.temporary) {
             turn->failed[turn->num_failed++ % ARRAY_SIZE(turn->failed)] = id;
         }
     }
-    turn->changed |= result.changed;
+    turn->succeeded |= !result.failed;
     return result;
 }
 
@@ -432,8 +432,8 @@ void agent_chat(const char *user_text)
     ret = run_turn(&turn, user_text);
     if (ret == 0) {
         /* Models may claim to have done something without running a command */
-        if (!turn.changed) {
-            printk("(This did not change the board)\n");
+        if (!turn.succeeded) {
+            printk("(Nothing was done)\n");
         }
         return;
     }
@@ -447,7 +447,7 @@ void agent_chat(const char *user_text)
     else if (ret == -ENOMEM) {
         printk("This conversation does not fit into the memory. ");
     }
-    if (turn.changed) {
+    if (turn.succeeded) {
         /* The LLM must still know about it later */
         printk("What was done before still applies, see /status.\n");
         if (ret == -ENOMEM) {
@@ -460,7 +460,7 @@ void agent_chat(const char *user_text)
         history_add_note("assistant", "(Stopped here without an answer. Every command with ok was done.)");
     }
     else {
-        printk("The board was not changed.\n");
+        printk("Nothing was done.\n");
         history_cancel_turn();
     }
 }

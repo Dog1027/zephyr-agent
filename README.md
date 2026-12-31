@@ -67,7 +67,7 @@ LLM server (OpenAI-compatible)
 The LLM is trusted to mean well, but not to make no mistakes. The firmware checks rules and
 functions itself, but asks nothing before it runs a command. Commands in the text of an answer are not run. Only if the LLM is
 reminded of that and answers with nothing but a command again, the firmware takes it as a call. It also points out
-if an answer changed nothing on the board.
+if no command succeeded before an answer.
 
 ## Commands
 
@@ -106,8 +106,8 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * Every shell command in the firmware can be used, by you and the LLM. For more of Zephyr's commands, only their
   `CONFIG_` option is needed, see [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr). The firmware does not check
   their arguments: a wrong device can crash the board, which then restarts.
-* While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
-  since or the hardware did not answer.
+* While working on one request, the LLM cannot repeat a failed command unchanged, unless another command
+  has succeeded since or the hardware did not answer.
 
 ### Rules
 

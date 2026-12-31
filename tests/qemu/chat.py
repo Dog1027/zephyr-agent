@@ -116,7 +116,7 @@ def failures(b):
     before += 2
     assert "3/3" in b.say("this fails", ["", "", "", ""])[0]
     out, _ = b.say("this fails", [CANCEL])
-    assert "Cancelled. The board was not changed" in out, out
+    assert "Cancelled. Nothing was done" in out, out
     assert "Cannot understand" in b.say("this fails", ['{"error":"x"}'])[0]
     assert "Cannot understand" in b.say("this fails", ["<html>"])[0]
     assert "too long" in b.say("this fails", [reply("x" * 45000)])[0]
@@ -128,7 +128,7 @@ def failures(b):
     out, req = b.say("this fails", [cut_off, cut_off])
     assert "cut off because" in out and "turning on" not in out and "cut off" in req[1]["messages"][-1]["content"], out
     assert "led (GPIO8): off" in b.say("/status")[0]
-    b.say("this fails", [call("status"), "{}"])
+    b.say("this fails", [call("nope"), "{}"])
     out, req = b.say("howdy", [reply("<think>hmm\n</think>\n\nAll done")])
     assert "hmm" not in out and "All done" in out
     assert len(req[0]["messages"]) == before + 2, "failed turns must be dropped"
@@ -138,8 +138,9 @@ def failures(b):
     assert "last step" in req[-1]["messages"][-1]["content"] and "It is not finished" in out, out
     b.say("/clear")
     out, _ = b.say("keep trying", [status] * 19 + [call("led on leds 0")])
-    assert "not finished after 20 tries" in out and "turning on" not in out and "The board was not changed" in out, out
+    assert "not finished after 20 tries" in out and "turning on" not in out and "What was done before still applies" in out, out
     # What was done is remembered, although the turn failed
+    b.say("/clear")
     out, _ = b.say("turn on the LED", [call("led on leds 0"), CANCEL])
     assert "Cancelled. What was done before still applies" in out, out
     messages = b.say("what did you do", [reply("turn on the LED")])[1][0]["messages"]
@@ -162,7 +163,7 @@ def conversation(b):
     assert req == ["/models"]
     b.say("/model qwen3:4b")
     out, req = b.say("hello", [reply("Hello! What do you need?")])
-    assert "Hello! What do you need?\n(This did not change the board)" in out, out
+    assert "Hello! What do you need?\n(Nothing was done)" in out, out
     body = req[0]
     assert body["model"] == "qwen3:4b" and body["stream"] is False
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
@@ -188,15 +189,16 @@ def conversation(b):
     # One-time action, with and without a text
     out, req = b.say("turn on the LED", [call("led on leds 0", text="fine"), reply("It shines now")])
     assert outputs(req[1]) == ["leds: turning on LED 0"] and "fine\n  $ led on leds 0\n  leds: turning on LED 0\n" in out, out
-    assert "It shines now" in out and "did not change" not in out
+    assert "It shines now" in out and "Nothing was done" not in out
     assert [m["role"] for m in req[1]["messages"]][-3:] == ["user", "assistant", "tool"]
     assert req[1]["messages"][-2]["content"] == "fine", req[1]
     assert "pin led (GPIO8): on" in b.say("/status")[0]
-    # A list is no change
-    assert "did not change the board" in b.say("which rules", [call("rule list"), reply("none")])[0]
+    # A command that only reads is something, one that fails is not
+    assert "Nothing was done" not in b.say("which rules", [call("rule list"), reply("none")])[0]
+    assert "(Nothing was done)" in b.say("which rules", [call("rules"), reply("none"), reply("none")])[0]
     # Text is not executed
     out, _ = b.say("how do I turn it off", [reply("Use:\n$ led off leds 0")])
-    assert "did not change the board" in out and "pin led (GPIO8): on" in b.say("/status")[0], out
+    assert "Nothing was done" in out and "pin led (GPIO8): on" in b.say("/status")[0], out
     out, req = b.say("turn off the LED", [reply("$ led off leds 0"), call("led off leds 0"), reply("fine")])
     assert "Call the tool" in req[1]["messages"][-1]["content"] and "only wrote the command" in out, out
     # But if it is still only the command after this was explained, it is run as if it were a call
@@ -329,13 +331,13 @@ def conversation(b):
     b.say("/clear")
     out, req = b.say("count", [call(load(COUNTER), load("mov r1")), reply("fine"), reply("fine")])
     assert "Not loaded yet" in outputs(req[1])[0] and outputs(req[1])[1].startswith("Not run"), req[1]
-    assert "send_pulses" not in out and "did not change the board" in out, out
+    assert "send_pulses" not in out, out
     b.say("/clear")
     out, req = b.say("explain", [call("function manual"), reply("It is loaded"), reply("fine")])
     assert "No function was loaded" in req[2]["messages"][-1]["content"] and "loaded no function" in out, out
     manual = outputs(req[1])[0]
     assert "\nset_pin(pin, on) - " in manual and "\nread_i2c(address, reg, count) - " in manual, manual
-    assert "ASSEMBLY MANUAL" in manual and "did not change the board" in out, req[1]
+    assert "ASSEMBLY MANUAL" in manual, req[1]
     yield "assembly manual"
 
     # The error goes back to the LLM by itself. Loading alone runs nothing.
@@ -471,10 +473,10 @@ def conversation(b):
     b.say("! function manual")
     out, req = b.say("count", [call(load(BAD)), call(load(BAD)), call(load(BAD), "led on leds 0")])
     assert "exactly the same" in outputs(req[2])[0] and "keeps coming back" in out, out
-    assert "turning on" not in out and "did not change the board" in out, out
+    assert "turning on" not in out and "Nothing was done" in out, out
     messages = b.say("use ctx.s0", [reply("fine")])[1][0]["messages"]
     assert "keeps coming back" in messages[-2]["content"] and "ctx.nope" in json.dumps(messages), messages
-    # Not a mistake if something changed in between
+    # Not a mistake if another command succeeded in between
     out, req = b.say("stop it", [call("rule rm r"), call("rule create r every 1 do pin led off", "rule rm r"), reply("fine")])
     assert outputs(req[2])[1].startswith("ok: rule r is deleted"), req[2]
     # Announced, but not done: reminded, and again after the next command, but not twice in a row
@@ -488,7 +490,7 @@ def conversation(b):
     b.say("! rule rm count")
     b.say("! function rm count")
     out, req = b.say("count", [call(load(BAD)), reply("I will correct the function"), reply("It is not finished")])
-    assert out.count("did not try again") == 1 and "It is not finished" in out and "did not change the board" in out, out
+    assert out.count("did not try again") == 1 and "It is not finished" in out and "Nothing was done" in out, out
     yield "repeated mistakes"
 
     # /debug shows only new messages, the reasoning and the untouched answer

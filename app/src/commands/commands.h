@@ -3,8 +3,7 @@
  * To add one:
  *   1. write a file here that registers it with SHELL_CMD_ARG_REGISTER, as for any Zephyr
  *      shell, and add the file to CMakeLists.txt
- *   2. if the LLM should be told its whole help at once, add it to described[] in shell.c. If it changes nothing, add it
- *      to only_read[]
+ *   2. if the LLM should be told its whole help at once, add it to described[] in shell.c.
  * The help text is what COMMAND -h prints and what the LLM is told: the complete command line, then
  * what it does. No % in it.
  *

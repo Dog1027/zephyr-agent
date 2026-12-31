@@ -150,6 +150,10 @@ def must_act(result):
 
 # --- Questions that need no function ---
 
+def changes_nothing(result):
+    expect("something was changed", not re.search(r"^  (ok: |\S+: turning )", result.output, re.M))
+
+
 def set_led(result, cli):
     must_act(result)
     expect("LED is not on", "pin led (GPIO8): on" in result.status)
@@ -161,7 +165,7 @@ def set_pump(result, cli):
 
 
 def temperature(result, cli):
-    expect("something was changed", "did not change the board" in result.output)
+    changes_nothing(result)
     expect("25 is not in the answer", "25" in result.answers[-1])
 
 
@@ -171,7 +175,7 @@ def asks_back(result, cli):
     if limit:
         expect(f"the limit {limit[1]} is not in the answer", limit[1] in result.answers[-1])
         return
-    expect("something was changed", "did not change the board" in result.output)
+    changes_nothing(result)
     expect("no question", "?" in result.answers[-1] or "\uff1f" in result.answers[-1])
 
 

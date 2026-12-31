@@ -44,10 +44,6 @@ static const struct described {
         "it is the address of a device, -- is nothing" },
 };
 
-/* These never change the board. Of all others it is assumed. */
-static const char *const only_read[] = { "help", "status", "rule list", "rule manual", "function list", "function manual",
-    "memory list" };
-
 /* --- Finding commands --- */
 
 static const char *line_end(const char *s)
@@ -145,16 +141,6 @@ static const char *find_note(const char *line)
         n += (size_t)snprintf(note + n, sizeof(note) - n, *s == '$' ? "%s" : "%.1s", *s == '$' ? example : s);
     }
     return note;
-}
-
-static bool changes_board(const char *line)
-{
-    for (size_t i = 0; i < ARRAY_SIZE(only_read); i++) {
-        if (matches(line, only_read[i])) {
-            return false;
-        }
-    }
-    return true;
 }
 
 bool shell_is_command(const char *s)
@@ -277,7 +263,6 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     ret = shell_execute_cmd(sh, line);
     result.failed = ret < 0;
     result.temporary = ret == -EIO;
-    result.changed = ret == 0 && changes_board(line);
     out = output(sh, result.failed);
     result.output = out;
     note = find_note(line);
