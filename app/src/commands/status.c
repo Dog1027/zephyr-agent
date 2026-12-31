@@ -33,7 +33,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
     char time[96];
 
-    for (size_t i = NUM_PINS; i < NUM_DEVICES; i++) {
+    for (size_t i = NUM_PINS; i < NUM_PINS + NUM_SENSORS; i++) {
         print_sensor(sh, i);
     }
     shell_print(sh, "uptime: %u s", (unsigned int)(k_uptime_get() / 1000));

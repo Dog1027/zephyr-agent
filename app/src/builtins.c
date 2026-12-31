@@ -99,9 +99,7 @@ static int32_t builtin_measure_pulse_us(const int32_t *a)
     return (int32_t)k_cyc_to_us_floor32(k_cycle_get_32() - begin);
 }
 
-#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
-
-static const struct device *const i2c = DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c));
+#if AGENT_NUM_BUSES > 0
 
 /* With a short circuit, the bus blocks each transfer for 500 ms. The function still ends, so this is
  * no reason to reset the chip.
@@ -123,7 +121,7 @@ static int32_t number(const uint8_t *data, int32_t n)
     return value;
 }
 
-static int32_t builtin_read_i2c(const int32_t *a)
+static int32_t read_register(const struct device *i2c, const int32_t *a)
 {
     uint8_t reg = (uint8_t)a[1], data[3];
 
@@ -134,7 +132,7 @@ static int32_t builtin_read_i2c(const int32_t *a)
     return number(data, a[2]);
 }
 
-static int32_t builtin_read_i2c_direct(const int32_t *a)
+static int32_t read_direct(const struct device *i2c, const int32_t *a)
 {
     uint8_t data[32];
 
@@ -145,7 +143,7 @@ static int32_t builtin_read_i2c_direct(const int32_t *a)
     return number(data + a[1], a[2]);
 }
 
-static int32_t builtin_write_i2c(const int32_t *a)
+static int32_t write_register(const struct device *i2c, const int32_t *a)
 {
     uint8_t data[4] = { (uint8_t)a[1] };
 
@@ -157,6 +155,19 @@ static int32_t builtin_write_i2c(const int32_t *a)
     }
     return transfer_ok(i2c_write(i2c, data, (uint32_t)a[3] + 1, (uint16_t)a[0])) ? 0 : -1;
 }
+
+#define BUS_FUNCTION(name, function, node)                                                        \
+    static int32_t name(const int32_t *a)                                                         \
+    {                                                                                             \
+        return function(DEVICE_DT_GET(AGENT_DEVICE(node)), a);                                    \
+    }
+#define BUS_FUNCTIONS(node)                                                                       \
+    BUILD_ASSERT(sizeof("read_" AGENT_NAME(node) "_direct") <= FASM_MAX_NAME + 1,                 \
+        "agent: the name " AGENT_NAME(node) " is too long for a bus");                            \
+    BUS_FUNCTION(_CONCAT(builtin_read_, AGENT_TOKEN(node)), read_register, node)                  \
+    BUS_FUNCTION(_CONCAT(builtin_write_, AGENT_TOKEN(node)), write_register, node)                \
+    BUS_FUNCTION(_CONCAT(_CONCAT(builtin_read_, AGENT_TOKEN(node)), _direct), read_direct, node)
+AGENT_BUSES(BUS_FUNCTIONS)
 
 #endif
 

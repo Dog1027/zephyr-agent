@@ -32,39 +32,39 @@ def load(function):
 
 COUNTER = ".func count\nlw t0, ctx.s0\naddi t0, t0, 1\nsw t0, ctx.s0\nret"
 BAD = ".func count\nlw t0, ctx.nope\nret"
-# Uses the functions read_i2c and write_i2c
+# Uses the functions read_i2c0 and write_i2c0
 EEPROM = """.func write_eeprom
 # write 3 bytes from register 4 on
 li a0, 0x50
 li a1, 4
 li a2, 0x923456
 li a3, 3
-call write_i2c
+call write_i2c0
 bnez a0, bad
 # read them again
 li a0, 0x50
 li a2, 3
-call read_i2c
+call read_i2c0
 li t0, 0x923456
 bne a0, t0, bad
 # nobody has this address
 li t1, -1
 li a0, 0x51
-call read_i2c
+call read_i2c0
 bne a0, t1, bad
 li a0, 0x51
-call write_i2c
+call write_i2c0
 bne a0, t1, bad
 # too many bytes
 li a0, 0x50
 li a2, 4
-call read_i2c
+call read_i2c0
 bne a0, t1, bad
 # only the last two
 li a0, 0x50
 li a1, 5
 li a2, 2
-call read_i2c
+call read_i2c0
 ret
 bad:
 fail 1"""
@@ -178,7 +178,7 @@ def conversation(b):
     # What is in the devicetree
     system = body["messages"][0]["content"]
     for name, words in {"led": "On-board LED.*GPIO8.*led on leds 0", "water_pump": 'Pump for the "tank".*GPIO5.*led on leds 1', "button": "Only for conditions.*GPIO9",
-                        "temp": "temp.die_temp in degrees C", "co2": "does not answer", "clock": "18:30"}.items():
+                        "temp": "temp.die_temp in degrees C", "co2": "does not answer", "i2c0": "Not for conditions.*i2c scan i2c0.*read_i2c0, write_i2c0, read_i2c0_direct", "clock": "18:30"}.items():
         assert re.search(rf"\n- {name}: .*{words}", system), (name, system)
     tool = body["tools"][0]["function"]
     assert tool["name"] == "shell" and tool["parameters"]["required"] == ["command"], tool
@@ -285,7 +285,7 @@ def conversation(b):
     out, req = b.say("explain", [call("function manual"), reply("It is loaded"), reply("fine")])
     assert "No function was loaded" in req[2]["messages"][-1]["content"] and "loaded no function" in out, out
     manual = outputs(req[1])[0]
-    assert "\nset_pin(pin, on) - " in manual and "\nread_i2c(address, reg, count) - " in manual, manual
+    assert "\nset_pin(pin, on) - " in manual and "\nread_i2c0(address, reg, count) - " in manual, manual
     yield "assembly manual"
 
     # The error goes back to the LLM by itself. Loading alone runs nothing.
@@ -332,9 +332,9 @@ def conversation(b):
     assert "ok: read returned 33" in b.say("! function call read led")[0]
     for c in ("function call read", "function call read 1 2", "function call read x", "rule create x every 1 do call read", "rule create x when read -gt 5 do pin led on"):
         assert "error: " in b.say("! " + c)[0], c
-    out, req = b.say("broken", [call("function load <<EOF\n.func x\nfail 7\nEOF\nfunction call x"), call("function load <<EOF\n.func read_i2c\nret\nEOF"),
+    out, req = b.say("broken", [call("function load <<EOF\n.func x\nfail 7\nEOF\nfunction call x"), call("function load <<EOF\n.func read_i2c0\nret\nEOF"),
                                 reply("fine"), reply("fine")])
-    assert "error: x stopped with fail 7" in outputs(req[1])[0] and "error: read_i2c" in outputs(req[2])[0], req[2]
+    assert "error: x stopped with fail 7" in outputs(req[1])[0] and "error: read_i2c0" in outputs(req[2])[0], req[2]
     # Loops, and one without an end
     b.say("/clear")
     out, req = b.say("pulses", [call("function manual"), call(load(example) + "\nfunction call send_pulses 20\nfunction rm send_pulses"),
@@ -364,8 +364,8 @@ def conversation(b):
     # The same functions as in assembly
     b.say("/clear")
     b.say("! i2c write i2c0 50 40 01 2c")
-    for c, e in {"read_i2c 0x50 0x40 2": "ok: read_i2c returned 300 (0x12c)", "read_i2c 80 64 1": "ok: read_i2c returned 1 (0x1)",
-                 "write_i2c 0x50 0x40 -2 2": "ok: ", "read_i2c 0x51 0 1": "error: ", "read_i2c 0x50 0x40": "error: ", "read_i2c 0x50 40h 1": "error: ",
+    for c, e in {"read_i2c0 0x50 0x40 2": "ok: read_i2c0 returned 300 (0x12c)", "read_i2c0 80 64 1": "ok: read_i2c0 returned 1 (0x1)",
+                 "write_i2c0 0x50 0x40 -2 2": "ok: ", "read_i2c0 0x51 0 1": "error: ", "read_i2c0 0x50 0x40": "error: ", "read_i2c0 0x50 40h 1": "error: ",
                  "set_pin led 1": "error: "}.items():
         assert e in b.say(f"! function call {c}")[0], (c, e)
     assert "ff fe" in b.say("! i2c read i2c0 50 40 2")[0]
@@ -373,7 +373,7 @@ def conversation(b):
     yield "call: functions"
 
     # A function reads the "sensor", a rule uses its result
-    sensor = (".func read_humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall read_i2c\nbltz a0, bad\nret\nbad:\nfail 1")
+    sensor = (".func read_humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall read_i2c0\nbltz a0, bad\nret\nbad:\nfail 1")
     fan = "rule create fan when read_humidity -gt 70 do pin led on else when read_humidity -lt 60 do pin led off"
     b.say("! i2c write i2c0 50 20 41")
     out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call read_humidity\n{fan}"), reply("fine")])

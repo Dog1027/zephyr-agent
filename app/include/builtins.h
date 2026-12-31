@@ -16,17 +16,17 @@
 #include "board.h"
 #include "fasm.h"
 
-#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
-#define BUILTINS_I2C(X)                                                                             \
-    X(read_i2c, 3, 0, "(address, reg, count) - reads 1 to 3 bytes from a register of a device; returns them as one " \
+/* For each I2C bus in agent, with its name: read_i2c0 and so on */
+#define BUILTINS_OF_BUS(X, bus)                                                                     \
+    X(read_##bus, 3, 0, "(address, reg, count) - reads 1 to 3 bytes from a register of a device; returns them as one " \
         "number, first byte highest, or -1 if the device does not answer")                          \
-    X(write_i2c, 4, 0, "(address, reg, value, count) - writes 0 to 3 bytes, highest first; returns 0, or -1 if the " \
+    X(write_##bus, 4, 0, "(address, reg, value, count) - writes 0 to 3 bytes, highest first; returns 0, or -1 if the " \
         "device does not answer. For a 16-bit command such as 0x2400: reg 0x24, value 0x00, count 1") \
-    X(read_i2c_direct, 3, 0, "(address, skip, count) - reads without a register, for example the answer to a command: " \
-        "leaves out skip bytes, then returns 1 to 3 bytes as read_i2c")
-#else
-#define BUILTINS_I2C(X)
-#endif
+    X(read_##bus##_direct, 3, 0, "(address, skip, count) - reads without a register, for example the answer to a command: " \
+        "leaves out skip bytes, then returns 1 to 3 bytes as read_" #bus)
+#define BUILTINS_OF_BUS_NAME(X, name) BUILTINS_OF_BUS(X, name) /* expands the name first */
+#define BUILTINS_IF_BUS(node, X) COND_CODE_1(AGENT_IS_BUS(node), (BUILTINS_OF_BUS_NAME(X, AGENT_TOKEN(node))), ())
+#define BUILTINS_I2C(X) DT_FOREACH_CHILD_STATUS_OKAY_VARGS(AGENT_NODE, BUILTINS_IF_BUS, X)
 
 #if AGENT_NUM_ANALOG > 0
 #define BUILTINS_ANALOG(X)                                                                          \

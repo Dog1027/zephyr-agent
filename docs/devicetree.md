@@ -26,6 +26,7 @@ Zephyr does not know: a description.
 | A child of `gpio-keys` | An input, on or off. Also for switches and motion sensors | Conditions with `on` and `off` |
 | A `voltage-divider` | A sensor for a voltage from 0 to about 3.3 V, or more with resistors | Conditions with numbers |
 | A sensor with a Zephyr driver | All values that the driver has | Conditions with numbers |
+| An I2C controller | A bus, for devices without a driver | Command `i2c`, and functions in assembly |
 
 The LLM can only use what is listed in `agent`. Everything else stays hidden, for example the antenna switch of the XIAO.
 
@@ -189,14 +190,18 @@ and a new `device` replaces the old one:
 };
 ```
 
-**I2C in assembly functions**: `read_i2c` and `write_i2c` use the bus in the optional property `i2c` of `agent`, and do not exist
-without it. A value for rules needs a driver or such a [function](assembly.md#values-for-rules). The pins and the speed belong to
-the node of the bus, here `&i2c0`: 100 kHz and 3.3 V. The internal pull-ups are only enough for short wires.
+**An I2C bus** is listed like everything else. It gives assembly functions `read_i2c0`, `write_i2c0` and `read_i2c0_direct`, for
+devices without a driver: such a [function](assembly.md#values-for-rules) makes a value for rules. Name the node like the label
+of the bus, because the command `i2c` uses the label. The description says which pins it has, so that the LLM can tell the user.
+The pins and the speed belong to the node of the bus, here `&i2c0`: 100 kHz and 3.3 V. The internal pull-ups are only enough for
+short wires. Without a node in `agent`, there are no such functions, but the command `i2c` still reaches the bus.
 
 ```dts
 agent {
-    compatible = "agent";
-    i2c = <&i2c0>;
+    i2c0 {
+        device = <&i2c0>;
+        description = "I2C bus for sensors, SDA at pin D4 (GPIO22), SCL at pin D5 (GPIO23)";
+    };
 };
 ```
 
@@ -267,6 +272,7 @@ user that it is not set up:
 - door: Door switch, on while the door is closed. Only for conditions, on or off, GPIO2
 - temp: chip temperature. Only for conditions, a number: temp.die_temp in degrees C
 - light: light sensor at pin D1 (GPIO1), higher when it is dark. Only for conditions, a number: light.voltage in V
+- i2c0: I2C bus for sensors, SDA at GPIO1, SCL at GPIO3. Not for conditions. Commands: i2c scan i2c0. In functions: read_i2c0, write_i2c0, read_i2c0_direct
 ```
 
 In front of every message of the user, the firmware puts the output of `status`, so the LLM knows the values without

@@ -52,17 +52,19 @@ stop:
 | `set_pin` | pin, 1 on or 0 off | 0 |
 | `read_pin` | pin | 1 on, 0 off |
 | `notify_user` | number | 0 |
-| `read_i2c` | device, register, 1–3 bytes | value, first byte highest; -1 on error |
-| `write_i2c` | device, register, value, 0–3 bytes | 0; -1 on error |
-| `read_i2c_direct` | device, bytes to skip, 1–3 bytes | as `read_i2c`, without sending a register |
+| `read_i2c0` | device, register, 1–3 bytes | value, first byte highest; -1 on error |
+| `write_i2c0` | device, register, value, 0–3 bytes | 0; -1 on error |
+| `read_i2c0_direct` | device, bytes to skip, 1–3 bytes | as `read_i2c0`, without sending a register |
 | `wait_us` | microseconds | 0 |
 | `send_pulse_us` | output pin, 1 or 0, µs | 0; the pin is on (1) or off (0) for so long, then the other way round |
 | `measure_pulse_us` | input pin, 1 or 0, longest wait in µs | how long the next pulse is on (1) or off (0) in µs; -1 if there is none |
 | `read_analog_mv` | GPIO number of an analog input | its voltage right now in mV, -1 if there is no such input |
 | `read_time_us` | | time in microseconds, for differences |
 
+The last part of the I2C names is the bus in the [devicetree](devicetree.md), so these three exist for every bus that is listed there.
+
 For 16-bit commands, use the high byte as the register and the low byte as the value: `0x2400` is
-`write_i2c` with 0x24, 0x00 and 1 byte.
+`write_i2c0` with 0x24, 0x00 and 1 byte.
 
 ### Loops and fast signals
 
@@ -118,7 +120,7 @@ A value from a device on I2C:
         li   a0, 0x50
         li   a1, 0x20
         li   a2, 2
-        call read_i2c
+        call read_i2c0
         bltz a0, bad
         li   t0, 100
         mul  a0, a0, t0         # 0 to 65535 is 0 to 100 %

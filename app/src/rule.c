@@ -219,8 +219,11 @@ static bool no_input(struct parser *ps)
     int device = devices_find(ps->word);
     size_t n;
 
-    if (device >= 0) { /* a sensor, which needs one of its values after the name */
+    if (device >= 0) { /* a sensor, which needs one of its values after the name, or a bus */
         devices_describe((size_t)device, names, sizeof(names));
+        if (device >= NUM_PINS + NUM_SENSORS) {
+            return fail(ps, "'%s' is an I2C bus and no input. %s", ps->word, names);
+        }
         return fail(ps, "'%s' alone is no input, it needs one of its values. %s", ps->word, names);
     }
     runtime_input_names(names, sizeof(names));
@@ -346,7 +349,9 @@ static bool pin_action(struct parser *ps, struct rule_step *step)
     const struct fasm_pin *pin = names_find_pin(ps->word);
 
     if (pin == NULL && devices_find(ps->word) >= 0) {
-        return fail(ps, "%s is a sensor: only for conditions, and cannot be switched", ps->word);
+        return fail(ps, devices_find(ps->word) < NUM_PINS + NUM_SENSORS
+            ? "%s is a sensor: only for conditions, and cannot be switched"
+            : "%s is an I2C bus and cannot be switched", ps->word);
     }
     if (pin == NULL || pin->input) {
         return fail(ps, pin == NULL ? "there is no pin '%s'" : "%s is an input and cannot be switched", ps->word);

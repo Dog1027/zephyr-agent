@@ -73,7 +73,7 @@ SCENARIOS = {
                "/sim button on", 0.1, "off", "/sim button off", 0.1, "off"],
     "two rules for one pin": ["rule create x when button do pin led on", "! rule create y when temp.die_temp -gt 40 do pin led off", "/sim button on", 0.1, "on",
                               HOT, 1.3, "off", "/sim button off", 0.1, "/sim button on", 0.1, "on"],
-    "call": ["rule create x when button do function call write_i2c 0x50 0x30 7 1; pin led on; call read_i2c 0x51 0 1; pin led off", "! i2c write i2c0 50 30 0",
+    "call": ["rule create x when button do function call write_i2c0 0x50 0x30 7 1; pin led on; call read_i2c0 0x51 0 1; pin led off", "! i2c write i2c0 50 30 0",
              "/sim button on", 0.2, "on", "! i2c read i2c0 50 30 1", "log: 00000000: 07 "],
 }
 
@@ -99,9 +99,10 @@ ERRORS = {
     "rule create x at": "'' must be a time of the day", "rule create x at 7 do pin led on": "'7' must be a time", "rule create x at 24:00 do pin led on": "'24:00' must be",
     "rule create x at 07:00,08:00 once do pin led on": "once needs a single time", "rule create x at 07:00 foo do pin led on": "'foo' comes where do", "rule create x at 07:00 1:00 2:00 3:00 4:00 do pin led on": "more than 4 times",
     "rule create x every 1 do when temp.die_temp -gt 30 do pin led on": "a rule with when is checked all the time",
-    "rule create x every 1 do call": "call needs the name", "rule create x every 1 do call nope": "there is no 'nope' to call", "rule create x every 1 do call read_i2c 1": "needs 3 numbers",
-    "rule create x every 1 do call read_i2c a 1 2": "'a' is not a number", "rule create x every 1 do call read_pin led; call read_pin led; call read_pin led": "more than 2 functions",
-    "rule create x every 1 do call read_i2c nope.x 1 2": "a value such as temp.die_temp",
+    "rule create x when i2c0 -gt 1 do pin led on": "is an I2C bus", "rule create x every 1 do pin i2c0 on": "is an I2C bus",
+    "rule create x every 1 do call": "call needs the name", "rule create x every 1 do call nope": "there is no 'nope' to call", "rule create x every 1 do call read_i2c0 1": "needs 3 numbers",
+    "rule create x every 1 do call read_i2c0 a 1 2": "'a' is not a number", "rule create x every 1 do call read_pin led; call read_pin led; call read_pin led": "more than 2 functions",
+    "rule create x every 1 do call read_i2c0 nope.x 1 2": "a value such as temp.die_temp",
 }
 
 

@@ -24,7 +24,6 @@
     /* What the LLM may use of it, see dts/bindings/agent.yaml */
     agent {
         compatible = "agent";
-        i2c = <&i2c0>;
 
         led {
             device = <&yellow_led>; /* from the board */
@@ -44,6 +43,11 @@
         analog0 {
             device = <&analog0_adc>;
             description = "voltage at pin D0 (GPIO0), 0 to 3.3, only useful if something is connected";
+        };
+
+        i2c0 {
+            device = <&i2c0>;
+            description = "I2C bus for sensors, SDA at pin D4 (GPIO22), SCL at pin D5 (GPIO23)";
         };
     };
 };

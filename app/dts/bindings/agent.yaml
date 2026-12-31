@@ -11,17 +11,15 @@ description: |
     a child of gpio-keys                      an input, on or off; also for switches
     any sensor with a Zephyr driver           its values, such as room.humidity in %.
                                               Also a voltage-divider, for a voltage
+    an I2C controller                         a bus, for devices without a driver: the
+                                              functions read_NAME, write_NAME and
+                                              read_NAME_direct in assembly. Use its
+                                              label as the name, such as i2c0, because
+                                              the command i2c does so
 
   See docs/devicetree.md for more.
 
 compatible: "agent"
-
-properties:
-  i2c:
-    type: phandle
-    description: |
-      Optional: the I2C controller of read_i2c and write_i2c in assembly functions. Sensors with a driver and
-      the command i2c do not need it.
 
 child-binding:
   description: One thing that the LLM may use
@@ -85,6 +83,11 @@ examples:
             room {
                 device = <&sht31>;      /* room.humidity and room.ambient_temp */
                 description = "climate in the room";
+            };
+
+            i2c0 {
+                device = <&i2c0>;       /* only for devices without a driver */
+                description = "I2C bus, SDA at GPIO22, SCL at GPIO23";
             };
         };
     };

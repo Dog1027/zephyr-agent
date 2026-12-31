@@ -22,15 +22,8 @@
 #include "agent_node.h"
 #include "port.h"
 
-/* The property i2c of the node agent is the bus of read_i2c and write_i2c in assembly
- */
-#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
-#ifndef CONFIG_I2C
-#error "agent: i2c needs CONFIG_I2C"
-#endif
-#if !DT_NODE_HAS_STATUS(DT_PHANDLE(AGENT_NODE, i2c), okay)
-#error "agent: i2c points to a disabled node"
-#endif
+#if AGENT_NUM_BUSES > 0 && !defined(CONFIG_I2C)
+#error "agent: an I2C bus needs CONFIG_I2C"
 #endif
 
 /* Configures all agent pins and switches the outputs off */

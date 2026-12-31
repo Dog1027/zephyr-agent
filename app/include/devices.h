@@ -4,6 +4,7 @@
  *   gpio-leds             NAME, on or off              pin NAME on|off|toggle|blink
  *   gpio-keys             NAME, on or off              -
  *   any sensor driver     NAME.CHANNEL, numbers        -
+ *   I2C controller        -                            -, but functions can use it: read_NAME, see builtins.h
  *
  * There is code for each class, but not for a single sensor: the driver tells which channels it has.
  * Nothing reads in the background. A sensor is read when somebody wants a value, but at most once per
@@ -21,7 +22,8 @@
 #include "names.h"
 
 #define NUM_SENSORS AGENT_NUM_SENSORS
-#define NUM_DEVICES (NUM_PINS + NUM_SENSORS)
+#define NUM_BUSES   AGENT_NUM_BUSES
+#define NUM_DEVICES (NUM_PINS + NUM_SENSORS + NUM_BUSES) /* in this order */
 #define DEVICES_MAX_VALUE_NAME (NAMES_MAX_PIN + 1 + 30) /* with the longest channel */
 
 /* Numbers are in thousandths */

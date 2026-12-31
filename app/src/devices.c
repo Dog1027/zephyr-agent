@@ -104,6 +104,16 @@ struct sensor {
         .dev = DEVICE_DT_GET(AGENT_DEVICE(node)), .fails = MAX_FAILS },
 static struct sensor sensors[MAX(NUM_SENSORS, 1)] = { AGENT_SENSORS(SENSOR) };
 
+struct i2c_bus {
+    const char *name;
+    const char *description;
+    const struct device *dev;
+};
+
+#define BUS(node)                                                                                 \
+    { .name = AGENT_NAME(node), .description = DT_PROP(node, description), .dev = DEVICE_DT_GET(AGENT_DEVICE(node)) },
+static const struct i2c_bus buses[MAX(NUM_BUSES, 1)] = { AGENT_BUSES(BUS) };
+
 /* --- Commands of Zephyr --- */
 
 /* led DEVICE NUMBER. The driver of gpio-leds counts all child nodes */
@@ -206,11 +216,17 @@ void devices_init(void)
 
 const char *devices_name(size_t i)
 {
+    if (i >= NUM_PINS + NUM_SENSORS) {
+        return buses[i - NUM_PINS - NUM_SENSORS].name;
+    }
     return i < NUM_PINS ? pins[i].name : sensors[i - NUM_PINS].name;
 }
 
 const char *devices_description(size_t i)
 {
+    if (i >= NUM_PINS + NUM_SENSORS) {
+        return buses[i - NUM_PINS - NUM_SENSORS].description;
+    }
     return i < NUM_PINS ? pins[i].description : sensors[i - NUM_PINS].description;
 }
 
@@ -243,6 +259,16 @@ void devices_describe(size_t i, char *buf, size_t cap)
                     pins[i].gpio, dev, number, dev, number);
             }
         }
+        return;
+    }
+    if (i >= NUM_PINS + NUM_SENSORS) {
+        const struct i2c_bus *bus = &buses[i - NUM_PINS - NUM_SENSORS];
+
+        n = (size_t)snprintf(buf, cap, "Not for conditions. ");
+        if (IS_ENABLED(CONFIG_I2C_SHELL)) {
+            n += (size_t)snprintf(buf + n, cap - n, "Commands: i2c scan %s. ", command_name(bus->dev));
+        }
+        snprintf(buf + n, cap - n, "In functions: read_%s, write_%s, read_%s_direct", bus->name, bus->name, bus->name);
         return;
     }
     n = (size_t)snprintf(buf, cap, "Only for conditions, a number");

@@ -84,7 +84,6 @@
     /* What the LLM may use, see dts/bindings/agent.yaml */
     agent {
         compatible = "agent";
-        i2c = <&i2c0>;
 
         led {
             device = <&board_led>;
@@ -114,6 +113,11 @@
         co2 {
             device = <&co2_sensor>;
             description = "CO2 in the air of the room, higher when the air is bad";
+        };
+
+        i2c0 {
+            device = <&i2c0>;
+            description = "I2C bus for sensors, SDA at GPIO1, SCL at GPIO3";
         };
     };
 };
