@@ -78,7 +78,7 @@ board, with commands of Zephyr and some that only this firmware has.
 | --- | --- |
 | `status` | Sensor values, time, pins, rules and functions |
 | `led on DEVICE LED`, `led off DEVICE LED` | Zephyr's own command, switches an output right now. For example `led on leds 0`: the numbers count the child nodes of `gpio-leds` from 0. In rules, outputs have names |
-| `gpio get DEVICE PIN`, `gpio set DEVICE PIN 0\|1` | Zephyr's command for single pins, for example `gpio get gpio0 9`. Only for pins in the node `agent`, and inputs can only be read |
+| `gpio get DEVICE PIN`, `gpio set DEVICE PIN 0\|1` | Zephyr's command for single pins, for example `gpio get gpio0 9`. Only if the node `agent` has the property `gpio`, and only for the pins in it. Inputs can only be read |
 | `rule create NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below. Kept over a restart |
 | `rule test NAME ...` | The same, but only until the board restarts |
 | `rule rm NAME`, `rule list` | Delete a rule, list all of them |

@@ -72,7 +72,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | --- | --- |
 | `status` | 感測器數值、時間、腳位、規則與函式 |
 | `led on DEVICE LED`、`led off DEVICE LED` | Zephyr 內建的指令，立刻切換輸出。例如 `led on leds 0`：編號是 `gpio-leds` 子節點的順序，從 0 開始。規則中則使用名稱 |
-| `gpio get DEVICE PIN`、`gpio set DEVICE PIN 0\|1` | Zephyr 操作單一腳位的指令，例如 `gpio get gpio0 9`。只能使用 `agent` 裡的腳位，輸入只能讀取 |
+| `gpio get DEVICE PIN`、`gpio set DEVICE PIN 0\|1` | Zephyr 操作單一腳位的指令，例如 `gpio get gpio0 9`。`agent` 節點有 `gpio` 屬性時才能用，而且只能使用其中列出的腳位，輸入只能讀取 |
 | `rule create NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方。重開機後仍然有效 |
 | `rule test NAME ...` | 同上，但只到重開機為止 |
 | `rule rm NAME`、`rule list` | 刪除規則、列出全部規則 |

@@ -123,7 +123,9 @@ struct target {
     { "gpio", DEVICE_DT_GET(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios)), PIN_GPIO(node), PIN_INDEX(node) },
 static const struct target targets[] = {
     AGENT_PINS(LED)
+#if DT_NODE_HAS_PROP(AGENT_NODE, gpio)
     AGENT_PINS(GPIO)
+#endif
 #if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
     { "i2c", DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c)), -1 },
 #endif
@@ -345,7 +347,8 @@ void devices_describe(size_t i, char *buf, size_t cap)
             }
         }
         if (pins[i].input) {
-            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u. Command: gpio get %s", pins[i].gpio, target);
+            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u%s%s", pins[i].gpio,
+                target[0] != '\0' ? ". Command: gpio get " : "", target);
         }
         else {
             snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. Commands: led on %s, led off %s%s",

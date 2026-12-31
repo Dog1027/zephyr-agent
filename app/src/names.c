@@ -41,6 +41,13 @@ AGENT_PINS(CHECK_PIN)
 BUILD_ASSERT((0 AGENT_PINS(OR_PORT)) == (-1 AGENT_PINS(AND_PORT)),
     "agent: all GPIOs must be of the same controller");
 
+#if DT_NODE_HAS_PROP(AGENT_NODE, gpio)
+#define CHECK_GPIO(node)                                                                          \
+    BUILD_ASSERT(DT_SAME_NODE(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios), DT_PHANDLE(AGENT_NODE, gpio)),   \
+        "agent: gpio is not the controller of " AGENT_NAME(node));
+AGENT_PINS(CHECK_GPIO)
+#endif
+
 /* The sum has the same value as the OR only if no bit occurs twice */
 #define PLUS_BIT(node) + PIN_BIT(node)
 BUILD_ASSERT((0 AGENT_PINS(PLUS_BIT)) == PINS_MASK, "agent: a GPIO number is used twice");
