@@ -21,12 +21,11 @@
 #include "selftest.h"
 #include "shell.h"
 
-/* Runs their commands again, without asking the user */
+/* Runs their commands again */
 static void start_saved_rules(void)
 {
     static char command[RULE_LIST_MAX_COMMAND + 1];
 
-    console_set_unattended(true);
     for (size_t i = 0; i < RULE_LIST_MAX; i++) {
         const char *name = rule_list_name(i);
         struct shell_result result;
@@ -43,7 +42,6 @@ static void start_saved_rules(void)
             printk("Started %s\n", name);
         }
     }
-    console_set_unattended(false);
 }
 
 int main(void)

@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "commands.h"
-#include "console.h"
 #include "function_list.h"
 #include "isa.h"
 #include "rule.h"
@@ -70,12 +69,12 @@ static int find_source(const struct shell *sh, const struct rule_call *call, cha
     return 0;
 }
 
-/* What the LLM often forgets. Not at boot. */
+/* What the LLM often forgets */
 static void print_hints(const struct shell *sh, const char *name, uint32_t gpio_used)
 {
     struct runtime_info info, other;
 
-    if (console_is_unattended() || !runtime_find_rule(name, &info)) {
+    if (!runtime_find_rule(name, &info)) {
         return;
     }
     for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
@@ -132,9 +131,6 @@ static int start(const struct shell *sh, const char *name, const char *line, boo
             return ret;
         }
         gpio_used |= command_fasm.gpio_used;
-    }
-    if (!command_confirm_pins(sh, gpio_used)) {
-        return -ECANCELED;
     }
     err = runtime_start_rule(name, rule, sources, num, &command_fasm, &failed);
     if (err != RUNTIME_OK) {

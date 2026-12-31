@@ -22,8 +22,7 @@
 #include "agent_node.h"
 #include "port.h"
 
-/* The property i2c of the node agent is the bus that the command i2c may use, and that of read_i2c and
- * write_i2c in assembly
+/* The property i2c of the node agent is the bus of read_i2c and write_i2c in assembly
  */
 #if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
 #ifndef CONFIG_I2C

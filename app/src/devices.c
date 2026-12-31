@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
@@ -106,61 +107,49 @@ struct sensor {
         .dev = DEVICE_DT_GET(AGENT_DEVICE(node)), .fails = MAX_FAILS },
 static struct sensor sensors[MAX(NUM_SENSORS, 1)] = { AGENT_SENSORS(SENSOR) };
 
-/* --- What commands of Zephyr may use: their third word is the device --- */
+/* --- Commands of Zephyr --- */
 
-struct target {
-    const char *cmd;
+/* led DEVICE NUMBER. The driver of gpio-leds counts all child nodes */
+struct led {
     const struct device *dev;
-    int32_t number; /* the fourth word, -1 if it can be anything */
-    uint8_t pin; /* index, if there is a number */
+    uint32_t number;
+    size_t pin; /* index */
 };
-
-/* The driver of gpio-leds counts all child nodes */
 #define LED(node)                                                                                 \
-    COND_CODE_1(AGENT_IS_INPUT_PIN(node), (), ({ "led", DEVICE_DT_GET(DT_PARENT(AGENT_DEVICE(node))),                     \
+    COND_CODE_1(AGENT_IS_INPUT_PIN(node), (), ({ DEVICE_DT_GET(DT_PARENT(AGENT_DEVICE(node))),    \
         DT_NODE_CHILD_IDX(AGENT_DEVICE(node)), PIN_INDEX(node) },))
-/* All pins have the same one, see names.c */
-#define CONTROLLER(node) DEVICE_DT_GET(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios)),
-static const struct target targets[] = {
+static const struct led leds[] = {
     AGENT_PINS(LED)
-#ifdef CONFIG_GPIO_SHELL
-    { "gpio", GET_ARG_N(1, AGENT_PINS(CONTROLLER)), -1 }, /* every pin: CONFIG_GPIO_SHELL allows it */
-#endif
-#if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
-    { "i2c", DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c)), -1 },
-#endif
-    { "" }, /* never empty */
+    { NULL }, /* never empty */
 };
 
 /* As in a command: i2c0 and not i2c@60004000 */
-static void write_target(const struct target *t, char *buf, size_t cap)
+static const char *command_name(const struct device *dev)
 {
-    const struct device_dt_nodelabels *labels = device_get_dt_nodelabels(t->dev);
-    const char *name = labels != NULL && labels->num_nodelabels > 0 ? labels->nodelabels[0] : t->dev->name;
+    const struct device_dt_nodelabels *labels = device_get_dt_nodelabels(dev);
 
-    if (t->number >= 0) {
-        snprintf(buf, cap, "%s %d", name, (int)t->number);
-    }
-    else {
-        snprintf(buf, cap, "%s", name);
-    }
+    return labels != NULL && labels->num_nodelabels > 0 ? labels->nodelabels[0] : dev->name;
 }
+
+/* All pins have the same one, see names.c */
+#define CONTROLLER(node) DEVICE_DT_GET(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios)),
 
 bool devices_command_example(const char *cmd, char *buf, size_t cap)
 {
-    for (const struct target *t = targets; t->dev != NULL; t++) {
-        if (strcmp(t->cmd, cmd) == 0) {
-            write_target(t, buf, cap);
-            return true;
-        }
+    if (strcmp(cmd, "led") == 0 && leds[0].dev != NULL) {
+        snprintf(buf, cap, "%s %u", command_name(leds[0].dev), (unsigned int)leds[0].number);
+        return true;
+    }
+    if (strcmp(cmd, "gpio") == 0 && IS_ENABLED(CONFIG_GPIO_SHELL)) {
+        snprintf(buf, cap, "%s", command_name(GET_ARG_N(1, AGENT_PINS(CONTROLLER))));
+        return true;
+    }
+    if (strcmp(cmd, "i2c") == 0 && IS_ENABLED(CONFIG_I2C_SHELL)) {
+        snprintf(buf, cap, "%s", COND_CODE_1(DT_NODE_HAS_PROP(AGENT_NODE, i2c),
+            (command_name(DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c)))), ("i2c0")));
+        return true;
     }
     return false;
-}
-
-/* The commands that cannot switch anything on */
-static bool is_safe(const char *subcommand)
-{
-    return strcmp(subcommand, "off") == 0 || strcmp(subcommand, "get_info") == 0;
 }
 
 static bool is_help(const char *word)
@@ -168,16 +157,32 @@ static bool is_help(const char *word)
     return word[0] == '\0' || strcmp(word, "-h") == 0 || strcmp(word, "--help") == 0;
 }
 
-bool devices_check_command(const char *line, uint32_t *gpios, char *error, size_t cap)
+/* Only the outputs that are in the node agent */
+static bool check_led(const struct device *dev, const char *device, const char *number, char *error, size_t cap)
+{
+    char *end;
+    uint32_t n = strtoul(number, &end, 0);
+    size_t used;
+
+    for (const struct led *led = leds; led->dev != NULL; led++) {
+        /* Without the number, the command only prints its help */
+        if (led->dev == dev && (is_help(number) || (*end == '\0' && n == led->number))) {
+            return true;
+        }
+    }
+    used = (size_t)snprintf(error, cap, "error: led %s %s is not available, only", device, number);
+    for (const struct led *led = leds; led->dev != NULL && used < cap; led++) {
+        used += (size_t)snprintf(error + used, cap - used, "%s %s %u", led > leds ? "," : "", command_name(led->dev),
+            (unsigned int)led->number);
+    }
+    return false;
+}
+
+bool devices_check_command(const char *line, char *error, size_t cap)
 {
     char words[4][DEVICES_MAX_VALUE_NAME + 1] = { 0 };
     const struct device *dev;
-    bool numbered = false;
-    char *end;
-    uint32_t number;
-    size_t n;
 
-    *gpios = 0;
     if (strpbrk(line, "\"'\\") != NULL) { /* the shell would remove them */
         snprintf(error, cap, "error: write this command without quotes and \\");
         return false;
@@ -195,34 +200,20 @@ bool devices_check_command(const char *line, uint32_t *gpios, char *error, size_
     }
     /* As the commands do it, so that other names of the device and 0x1 are the same */
     dev = shell_device_get_binding(words[2]);
-    number = strtoul(words[3], &end, 0);
-    for (const struct target *t = targets; t->dev != NULL; t++) {
-        if (strcmp(t->cmd, words[0]) != 0) {
-            continue;
-        }
-        numbered = t->number >= 0;
-        if (t->dev != dev) {
-            continue;
-        }
-        if (t->number < 0 || is_help(words[3])) { /* without the number, the command only prints its help */
-            return true;
-        }
-        if (*end == '\0' && number == (uint32_t)t->number) {
-            *gpios = is_safe(words[1]) ? 0 : BIT(pins[t->pin].gpio);
-            return true;
-        }
+    if (strcmp(words[0], "led") == 0) {
+        return check_led(dev, words[2], words[3], error, cap);
     }
-    n = (size_t)snprintf(error, cap, "error: %s %s%s%s is not available, only", words[0], words[2],
-        numbered ? " " : "", numbered ? words[3] : "");
-    for (const struct target *t = targets; t->dev != NULL && n < cap; t++) {
-        if (strcmp(t->cmd, words[0]) == 0) {
-            char name[DEVICES_MAX_VALUE_NAME + 1];
+#ifdef CONFIG_I2C_SHELL
+    /* Zephyr does not check it, and would call functions of another driver */
+    if (strcmp(words[0], "i2c") == 0 && (dev == NULL || !DEVICE_API_IS(i2c, dev))) {
+        char example[24];
 
-            write_target(t, name, sizeof(name));
-            n += (size_t)snprintf(error + n, cap - n, "%s %s", t > targets && strcmp(t[-1].cmd, t->cmd) == 0 ? "," : "", name);
-        }
+        devices_command_example("i2c", example, sizeof(example));
+        snprintf(error, cap, "error: %s is not an I2C bus, use for example %s", words[2], example);
+        return false;
     }
-    return false;
+#endif
+    return true;
 }
 
 /* --- Sensors --- */
@@ -327,19 +318,18 @@ void devices_describe(size_t i, char *buf, size_t cap)
     bool any = false;
 
     if (i < NUM_PINS) {
-        char target[DEVICES_MAX_VALUE_NAME + 1] = "";
-
-        for (const struct target *t = targets; t->dev != NULL; t++) {
-            if (strcmp(t->cmd, "led") == 0 && t->pin == i) {
-                write_target(t, target, sizeof(target));
-            }
-        }
         if (pins[i].input) {
             snprintf(buf, cap, "Only for conditions, on or off, GPIO%u", pins[i].gpio);
+            return;
         }
-        else {
-            snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. Commands: led on %s, led off %s%s",
-                pins[i].gpio, target, target, pins[i].confirm ? ". The firmware asks the user before switching it on" : "");
+        for (const struct led *led = leds; led->dev != NULL; led++) {
+            if (led->pin == i) {
+                const char *dev = command_name(led->dev);
+                unsigned int number = led->number;
+
+                snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. Commands: led on %s %u, led off %s %u",
+                    pins[i].gpio, dev, number, dev, number);
+            }
         }
         return;
     }

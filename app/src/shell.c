@@ -21,8 +21,8 @@
 static const struct allowed {
     const char *cmd; /* first word or words */
     bool changes; /* the board, if it succeeds. For a command of Zephyr, always true: its subcommands are not listed. */
-    /* A command of Zephyr: what its help does not say, for the LLM. $ is a device that it may use. It is
-     * only available if the node agent has one, see devices_check_command().
+    /* A command of Zephyr: what its help does not say, for the LLM. $ is a device for it. Only
+     * available if it is configured, see devices_command_example().
      */
     const char *zephyr;
 } allowed[] = {
@@ -279,16 +279,10 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     }
     if (note != NULL) {
         static char error[256];
-        uint32_t gpios;
 
-        if (!devices_check_command(line, &gpios, error, sizeof(error))) {
+        if (!devices_check_command(line, error, sizeof(error))) {
             result.output = error;
             result.failed = true;
-            return result;
-        }
-        if (!command_ask_pins(gpios)) {
-            result.output = COMMAND_REFUSED;
-            result.refused = true;
             return result;
         }
     }

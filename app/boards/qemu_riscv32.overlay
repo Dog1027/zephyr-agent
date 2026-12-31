@@ -94,7 +94,6 @@
         water-pump {
             device = <&pump>;
             description = "Pump for the \"tank\"";
-            confirm;
         };
 
         button {

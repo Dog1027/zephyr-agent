@@ -50,11 +50,6 @@ int command_find_builtin(const struct shell *sh, const char *name, size_t num_ar
 
 /* --- common.c --- */
 
-/* Asks the user if one of the pins in mask requires it. False if refused, the second one prints it as well. */
-#define COMMAND_REFUSED "The user refused."
-bool command_ask_pins(uint32_t mask);
-bool command_confirm_pins(const struct shell *sh, uint32_t mask);
-
 /* Working memory of the assembler for all commands */
 extern struct fasm command_fasm;
 

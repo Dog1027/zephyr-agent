@@ -3,31 +3,6 @@
 #include <string.h>
 
 #include "commands.h"
-#include "console.h"
-
-bool command_ask_pins(uint32_t mask)
-{
-    for (size_t i = 0; i < NUM_PINS; i++) {
-        if ((mask & BIT(pins[i].gpio)) == 0 || !pins[i].confirm) {
-            continue;
-        }
-        printk("About to use %s (GPIO%u). ", pins[i].name, pins[i].gpio);
-        if (!console_confirm("Continue?")) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool command_confirm_pins(const struct shell *sh, uint32_t mask)
-{
-    bool ok = command_ask_pins(mask);
-
-    if (!ok) {
-        shell_print(sh, COMMAND_REFUSED);
-    }
-    return ok;
-}
 
 struct fasm command_fasm;
 

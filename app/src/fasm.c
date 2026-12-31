@@ -395,7 +395,7 @@ bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
 
 /* --- Calls of the firmware: the only way to the hardware --- */
 
-/* The pin must be known now, to ask the user if necessary, and to switch it off at the end */
+/* The pin must be known now, to show it to the user, and to switch it off at the end */
 static bool claim_pin(struct fasm *as, const struct fasm_builtin *call, uint8_t r)
 {
     const struct fasm_env *env = as->env;

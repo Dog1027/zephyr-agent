@@ -171,8 +171,7 @@ def conversation(b):
     assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
     for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
-                 '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. Commands: led on leds 1, led off leds 1. '
-                 "The firmware asks the user before switching it on\n"):
+                 '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. Commands: led on leds 1, led off leds 1\n'):
         assert line in body["messages"][0]["content"], line
     # The manual is only sent on request
     system = body["messages"][0]["content"]
@@ -212,21 +211,12 @@ def conversation(b):
     assert "pin led (GPIO8): off" in b.say("/status")[0]
     yield "led"
 
-    # A pin with "confirm": the user is asked for each rule that uses it
-    pump = "rule create pump after 0 do pin water_pump on"
-    out, _ = b.say("pump water", [call(pump)], ["n"])
-    assert "About to use water_pump (GPIO5)" in out and "water_pump (GPIO5): off" in b.say("/status")[0], out
-    b.say("pump water", [call(pump), reply("fine")], ["y"])
-    time.sleep(0.1)
-    out = b.say("/status")[0]
-    assert "water_pump (GPIO5): on" in out and "led (GPIO8): off" in out, out
-    b.say("stop", [call("led off leds 1"), reply("fine")])
-    assert "water_pump (GPIO5): off" in b.say("/status")[0]
-    # The same for the command led, however it is written, but not for off
-    b.say("! rule rm pump")
+    # However the command is written
     for c in ("led on leds 1", "led  on  leds  0x1", "led on leds 01 # x", "led set_brightness leds 1 100"):
-        out, _ = b.say(f"! {c}", user=["n"])
-        assert "About to use water_pump (GPIO5)" in out and "The user refused" in out and "water_pump (GPIO5): off" in b.say("/status")[0], (c, out)
+        b.say(f"! {c}")
+        assert "water_pump (GPIO5): on" in b.say("/status")[0], c
+        b.say("! led off leds 1")
+        assert "water_pump (GPIO5): off" in b.say("/status")[0], c
     # gpio, only with CONFIG_GPIO_SHELL: every pin and no questions. 1 is on, although the LED is active low
     assert b.say("! gpio get gpio0 9")[0].endswith("\n0") and b.say("/sim button on") and b.say("! gpio get gpio0 9")[0].endswith("\n1")
     b.say("/sim button off")
@@ -235,20 +225,20 @@ def conversation(b):
         out = b.say(f"! gpio {c}")[0]
         assert out.endswith("\nok") and status in b.say("/status")[0], (c, out)
     for c, e in {"gpio conf gpio0 13 o1": "\nok", "gpio conf gpio0 4 iu": "\nok", "gpio blink gpio0 8": "error: ", "gpio": "gpio conf gpio0 4 o",
-                 "gpio get uart0 1": "only gpio0", "gpio set gpio0 8": "wrong parameter count"}.items():
+                 "gpio get uart0 1": "unknown gpio controller", "gpio set gpio0 8": "wrong parameter count"}.items():
         out = b.say(f"! {c}")[0]
         assert e in out, (c, out)
     # Only what is in the node agent
     for c, e in {'led on "leds" 1': "without quotes", "led on le\\ds 1": "without quotes", "led on leds 2": "led leds 2 is not available, only leds 0, leds 1",
-                 "led on gpio 0": "led gpio 0 is not available", "i2c scan i2c1": "error: i2c i2c1 is not available, only i2c0", "i2c read adc0 50 4 1": "only i2c0",
+                 "led on gpio 0": "led gpio 0 is not available", "i2c scan i2c1": "error: i2c1 is not an I2C bus, use for example i2c0", "i2c read adc0 50 4 1": "adc0 is not an I2C bus",
                  "led blink leds 2 5 -h": "not available"}.items():
         out = b.say(f"! {c}")[0]
         assert e in out and "turning" not in out, (c, out)
-    out, req = b.say("pump water", [call("led on leds 1"), reply("fine")], ["y"])
+    out, req = b.say("pump water", [call("led on leds 1"), reply("fine")])
     assert outputs(req[1]) == ["leds: turning on LED 1"] and "water_pump (GPIO5): on" in b.say("/status")[0], out
     b.say("! led off leds 1")
     assert "Usage: on" in b.say("! led on -h")[0] and "wrong parameter count" in b.say("! led on leds")[0]
-    yield "pin that needs confirmation"
+    yield "commands of Zephyr"
 
     cases = [
         ("ls -la", "error: 'ls -la' is not an available command, see help"), ("", "error: "),
@@ -412,11 +402,9 @@ def conversation(b):
     assert "forever was stopped because it ran too long" in b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"]
     b.say("! rule rm forever")
     b.say("! function rm forever")
-    # A pin with confirm: every time
-    out, req = b.say("pump", [call("function load <<EOF\n.func pump\nli a0, water_pump\nli a1, 1\ncall set_pin\nret\nEOF\nfunction call pump"), reply("fine")], ["y", "y"])
-    assert "About to use water_pump" in out and "water_pump (GPIO5): on" in b.say("/status")[0], out
-    b.say("! function call pump", user=["n"])
-    b.say("! rule create p every 1 do call pump", user=["n"])
+    # The pins that it controls are shown
+    out, req = b.say("pump", [call("function load <<EOF\n.func pump\nli a0, water_pump\nli a1, 1\ncall set_pin\nret\nEOF\nfunction call pump"), reply("fine")], ["y"])
+    assert "Controls: water_pump (GPIO5)" in out and "water_pump (GPIO5): on" in b.say("/status")[0], out
     b.say("! led off leds 1")
     for name in ("read", "x", "pump"):
         b.say(f"! function rm {name}")
@@ -585,13 +573,13 @@ def conversation(b):
     assert "Now give_number is 9" in out and "pin led (GPIO8): on" in out and "function give_number: saved" in out, out
     b.wait(r"\[notify\] soon: soon\n> ")
     assert time.time() - begin < 2.5, "the delay began again"
-    # Not with other numbers, and pins with confirm need a yes
+    # Not with other numbers
     _, req = b.say("numbers", [call(load(".func give_number\naddi a0, a0, 1\nret")), reply("fine"), reply("fine")])
     assert "error: rule big uses give_number with 0 numbers, but this version needs 1" in outputs(req[1])[0], req[1]
     pump = load(".func give_number\nli a0, water_pump\nli a1, 1\ncall set_pin\nli a0, 3\nret")
-    b.say("pump", [call(pump)], ["y", "n"])
+    b.say("pump", [call(pump)], ["n"])
     assert "Now give_number is 9" in b.say("! rule list")[0]
-    b.say("pump", [call(pump), reply("fine")], ["y", "y"])
+    b.say("pump", [call(pump), reply("fine")], ["y"])
     time.sleep(0.3)
     out = b.say("/status")[0]
     assert "Now give_number is 3" in out and "pin led (GPIO8): off" in out and "water_pump (GPIO5): on" in out, out

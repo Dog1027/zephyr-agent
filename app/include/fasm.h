@@ -44,7 +44,6 @@ struct fasm_pin {
     const char *name;
     const char *description;
     uint8_t gpio;
-    bool confirm; /* the user must agree before it is switched on */
     bool input; /* cannot be switched */
 };
 

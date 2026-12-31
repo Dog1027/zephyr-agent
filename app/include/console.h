@@ -27,8 +27,4 @@ int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden);
 /* Asks until the answer is y or n. Ctrl-C means no. */
 bool console_confirm(const char *question);
 
-/* While commands run at boot, nobody is there: every question is answered with yes */
-void console_set_unattended(bool on);
-bool console_is_unattended(void);
-
 #endif

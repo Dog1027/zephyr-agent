@@ -62,7 +62,6 @@ A pump at GPIO18 (D10 on the XIAO ESP32C6), a door switch at GPIO2 (D2) and a li
         water-pump {
             device = <&pump>;
             description = "Water pump for the plants";
-            confirm;
         };
 
         door {
@@ -106,9 +105,8 @@ Of the child nodes of `agent`, see [agent.yaml](../app/dts/bindings/agent.yaml),
 | Node name | The name everywhere else. `-` becomes `_`: `water-pump` is `water_pump`. Up to 23 characters |
 | `device` | The node that describes the hardware, see the table above |
 | `description` | For the LLM, see below |
-| `confirm` | Only for outputs. The firmware asks the user each time it is to be switched on by `led`, and when a rule or function that uses it is started |
 
-If a node is wrong, the build stops and names it, for example `agent: button: confirm is only for outputs`.
+If a node is wrong, the build stops and names it, for example `agent: device of button points to a disabled node`.
 
 **What the board already describes** needs no new node. This is the LED of the XIAO ESP32C6, whose node `yellow_led` comes
 from Zephyr:
@@ -189,7 +187,21 @@ and a new `device` replaces the old one:
 };
 ```
 
-**I2C without a driver**: `agent` itself has the optional property `i2c` with the bus that you and the LLM may use directly:
+**Without a node: `i2c` and `gpio`**. These commands of Zephyr work with the whole chip, for you and the LLM. Whether they exist is not
+part of the devicetree but of the configuration. To change it, add a file of your own to the build with
+`-DEXTRA_CONF_FILE=<path of the file>`:
+
+| Option | Default | Command |
+| --- | --- | --- |
+| `CONFIG_I2C_SHELL` | `y` | `i2c`: every device on every I2C bus, for example to test a new one |
+| `CONFIG_GPIO_SHELL` | `n` | `gpio`: every pin by its number, for example `gpio conf gpio0 4 o` and then `gpio set gpio0 4 1` |
+
+`gpio` does not protect the pins of the flash and USB: using them can crash the board or end the connection. What `gpio conf` sets
+is gone after a restart. Rules and assembly functions only know the pins in `agent`.
+
+**I2C in assembly functions**: `read_i2c` and `write_i2c` use the bus in the optional property `i2c` of `agent`, and do not exist
+without it. A value for rules needs a driver or such a [function](assembly.md#values-for-rules). The pins and the speed belong to
+the node of the bus, here `&i2c0`.
 
 ```dts
 agent {
@@ -197,16 +209,6 @@ agent {
     i2c = <&i2c0>;
 };
 ```
-
-With it, the `i2c` commands of Zephyr are available for this bus, for example to test a new device: tell the LLM that it is on
-I2C, with its address and register. A value for rules needs a driver or an [assembly function](assembly.md#values-for-rules).
-Sensors with a driver do not need this property. The pins and the speed belong to the node of the bus, here `&i2c0`.
-
-**Any pin without a node**: Zephyr's command `gpio` is off. To use it, build with a file of your own that has the line
-`CONFIG_GPIO_SHELL=y`, added with `-DEXTRA_CONF_FILE=<path of the file>`. Then you and the LLM can configure, read and switch
-**every pin of the chip** by its number, for example `gpio conf gpio0 4 o` and `gpio set gpio0 4 1`. Nothing protects the pins of the
-flash and USB: using them can crash the board or end the connection. `gpio` does not ask for pins with `confirm` either. Rules and assembly
-functions only know the pins in `agent`, and what `gpio conf` sets is gone after a restart.
 
 The build also stops if a GPIO is used twice, is used as a pin and as an analog input, or belongs to the flash or USB. All
 pins must be of the same GPIO controller, and all analog inputs of the same ADC. The build does not check the I2C pins and
@@ -223,7 +225,7 @@ words are enough, whatever language the user speaks.
   automatically.
 * **The label on the board**, if users will say "the sensor at D1". The GPIO number is added for pins, but not for
   analog inputs.
-* No instructions. For dangerous outputs, use `confirm`: the firmware enforces it, a description does not.
+* No instructions, and no warnings: a description does not stop the LLM. Protect dangerous outputs with hardware.
 
 ## What the LLM gets
 
@@ -234,7 +236,7 @@ What is connected, with the names for commands and conditions. Use what fits the
 user that it is not set up:
 - clock: time of the day. Only for conditions, for example 18:30
 - led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0
-- water_pump: Water pump for the plants. For conditions and actions, on or off, GPIO18. Commands: led on outputs 0, led off outputs 0. The firmware asks the user before switching it on
+- water_pump: Water pump for the plants. For conditions and actions, on or off, GPIO18. Commands: led on outputs 0, led off outputs 0
 - button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9
 - door: Door switch, on while the door is closed. Only for conditions, on or off, GPIO2
 - temp: chip temperature. Only for conditions, a number: temp.die_temp in degrees C

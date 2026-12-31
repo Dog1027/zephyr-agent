@@ -113,8 +113,7 @@ static int load(const struct shell *sh, const char *source, size_t len)
     if (ret != 0) {
         return ret;
     }
-    /* If rules use it, loading also starts it */
-    if (!user_agrees(sh, source, len) || (used && !command_confirm_pins(sh, command_fasm.gpio_used))) {
+    if (!user_agrees(sh, source, len)) {
         return -ECANCELED;
     }
     ret = function_list_add(name, source, len);
@@ -203,7 +202,7 @@ SHELL_SUBCMD_ADD((function), load, NULL, "function load <<EOF - only for calcula
 
 /* --- call: loaded functions, and those of builtins.h that they use --- */
 
-/* Pins have a command that asks the user and knows which function uses them */
+/* Pins have the command led, and the others only make sense in a function */
 static bool is_for_shell(const struct fasm_builtin *builtin)
 {
     return (builtin->flags & (FASM_BUILTIN_USES_PIN | FASM_BUILTIN_NOT_IN_SHELL)) == 0;
@@ -303,9 +302,6 @@ static int call_function(const struct shell *sh, const char *name, const char *s
         ret = command_check_args(sh, num_args);
         if (ret != 0) {
             return ret;
-        }
-        if (!command_confirm_pins(sh, command_fasm.gpio_used)) {
-            return -ECANCELED;
         }
         err = runtime_call_function(source, len, args, &command_fasm, &result);
     }

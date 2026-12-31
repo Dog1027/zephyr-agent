@@ -171,25 +171,9 @@ int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden)
     return read_line(prompt, buf, cap, hidden, !hidden);
 }
 
-static bool unattended;
-
-void console_set_unattended(bool on)
-{
-    unattended = on;
-}
-
-bool console_is_unattended(void)
-{
-    return unattended;
-}
-
 bool console_confirm(const char *question)
 {
     char answer[8];
-
-    if (unattended) {
-        return true;
-    }
 
     while (true) {
         printk("%s", question);

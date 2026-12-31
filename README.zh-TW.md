@@ -96,8 +96,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 
 * 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
-* 白名單是 `app/src/shell.c` 的 `allowed[]`，決定能用哪些指令。`led`、`i2c` 還只能操作 devicetree 的 `agent` 節點裡有的東西。每個指令自己帶著說明，也就是給 LLM 的說明。
-* devicetree 中標示 `confirm` 的腳位，每次用 `led` 開啟，或建立會用到它的規則、執行函式時，都要使用者同意；關閉則不用。
+* 白名單是 `app/src/shell.c` 的 `allowed[]`，決定能用哪些指令。`led` 還只能操作 devicetree 的 `agent` 節點裡的輸出。每個指令自己帶著說明，也就是給 LLM 的說明。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
 
 ### 規則
@@ -191,7 +190,6 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
         water-pump {                            /* 聊天中的名稱是 water_pump */
             device = <&pump>;
             description = "Water pump";         /* 給 LLM 看的說明 */
-            confirm;                            /* 開啟前先詢問 */
         };
 
         door {
@@ -256,7 +254,7 @@ bad:
 
 * **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
   要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
-* **重開機後，`rule create` 的規則會全部自動生效**，包括會開啟 `confirm` 腳位的規則。 LLM 或 Wi-Fi 斷線時，規則仍會繼續執行。
+* **重開機後，`rule create` 的規則會全部自動生效**。LLM 或 Wi-Fi 斷線時，規則仍會繼續執行。
 * **小型模型常把組語函式寫錯**，例如從脈波長度換算距離的公式。9B 的模型應付大多數指令與規則已經夠用。
   在規則中使用函式之前，請先用 `function call` 執行，確認結果符合實際情況。
 * I2C 裝置、外接感測器與上面的函式只在模擬環境測試過，還沒接過真的硬體。

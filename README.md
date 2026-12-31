@@ -103,11 +103,9 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * For the LLM, say that the device is on I2C, with its address and register. Zephyr takes
   arguments that are not numbers as 0.
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
-* The whitelist `allowed[]` in `app/src/shell.c` has the commands that can be used. `led` and `i2c` also
-  only work with what is in the node `agent` of the devicetree. Each command brings its own help, which is also the
+* The whitelist `allowed[]` in `app/src/shell.c` has the commands that can be used. `led` also
+  only works with the outputs in the node `agent` of the devicetree. Each command brings its own help, which is also the
   description for the LLM.
-* Pins marked `confirm` in the devicetree need a yes from the user each time `led` switches them on, and
-  when a rule or function that uses them starts. Switching off needs none.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
 
@@ -212,7 +210,6 @@ every Zephyr project, and in the node `agent` what the LLM may use of it. Then b
         water-pump {                            /* water_pump in the chat */
             device = <&pump>;
             description = "Water pump";         /* for the LLM */
-            confirm;                            /* ask before switching it on */
         };
 
         door {
@@ -282,7 +279,7 @@ See [Assembly functions](docs/assembly.md) for the format, the checks and how fu
 * **HTTP only**, without encryption or API key: use it only in a network you trust. Others in it could read the
   chat or pretend to be the LLM. For cloud models, run a proxy such as LiteLLM, Caddy or nginx in the local
   network that adds HTTPS and the API key.
-* **After a restart, all rules of `rule create` are active again**, also those that switch pins with `confirm`. Rules go on while the LLM or Wi-Fi is down.
+* **After a restart, all rules of `rule create` are active again**. Rules go on while the LLM or Wi-Fi is down.
 * **Small models often get assembly functions wrong**, for example the formula from a pulse to a distance. A model with 9B
   parameters is good enough for most commands and rules. Compare the result of `function call` with reality before you use a
   function in a rule.

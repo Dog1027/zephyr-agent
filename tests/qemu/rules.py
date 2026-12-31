@@ -199,9 +199,6 @@ def errors():
         assert "Rule c switches the same pin" in out and "after a restart" not in out, out
         for name in "bcd":
             board.say(f"! rule rm {name}")
-        # pins with confirm, once for all actions
-        out = board.say("! rule create p when temp.die_temp -gt 80 do pin water_pump on; sleep 1; pin water_pump off", user=["n"])[0]
-        assert "About to use water_pump" in out and "no rules are active" in board.say("/status")[0], out
         # Time zones and dates
         assert "time: not known yet" in board.say("/status")[0]
         board.say(at("2026-12-30 07:05:00"))

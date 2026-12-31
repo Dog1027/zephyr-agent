@@ -20,8 +20,8 @@ properties:
   i2c:
     type: phandle
     description: |
-      Optional: the I2C controller that the LLM may use directly, with the command i2c and in assembly
-      functions. Sensors with a driver do not need it.
+      Optional: the I2C controller of read_i2c and write_i2c in assembly functions. Sensors with a driver and
+      the command i2c do not need it.
 
 child-binding:
   description: One thing that the LLM may use
@@ -38,12 +38,6 @@ child-binding:
       description: |
         For the LLM, in a few English words: what it is, and what on or a higher value
         means
-
-    confirm:
-      type: boolean
-      description: |
-        Only for outputs: always ask the user before it is switched on, e.g. for motors
-        and heaters
 
 examples:
   - |
@@ -76,7 +70,6 @@ examples:
             water-pump {
                 device = <&pump>;
                 description = "Water pump for the plants";
-                confirm;
             };
 
             door {
