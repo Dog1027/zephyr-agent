@@ -26,8 +26,6 @@
 
 #include "board.h"
 #include "names.h"
-#include "rule.h"
-#include "runtime.h"
 
 /* What else a command may need besides its arguments */
 struct command_input {
@@ -44,12 +42,9 @@ void command_print_rules(const struct shell *sh);
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);
 
-/* Puts a function that a rule calls into a slot of functions.h. Prints an error and returns it like a command otherwise:
- * function.c
+/* For rules: puts a function, a loaded one or one of the firmware, into a slot of functions.h. Prints an error and returns
+ * it like a command otherwise, but only returns -EBUSY if there is no free slot: function.c
  */
-int command_prepare_call(const struct shell *sh, const struct rule_call *call, uint8_t *slot);
-
-/* Too many rules or functions: prints an error and returns it: rule.c */
-int command_print_full(const struct shell *sh);
+int command_prepare_call(const struct shell *sh, const char *name, size_t num_args, uint8_t *slot);
 
 #endif

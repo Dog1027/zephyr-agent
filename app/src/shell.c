@@ -10,7 +10,7 @@
 
 #include "board.h"
 #include "commands/commands.h"
-#include "rule_list.h"
+#include "rules.h"
 
 /* What the LLM is told about commands besides their own help. The build makes this list from the
  * files in llm/help/, see CMakeLists.txt. It allows nothing: every command in the firmware can be used, and which ones of
@@ -215,7 +215,7 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
         .len = len - (size_t)(start + n - cmd),
         .knows_manual = knows_manual,
     };
-    rule_list_forget_finished();
+    rules_forget_finished();
     shell_backend_dummy_clear_output(sh);
     ret = shell_execute_cmd(sh, line);
     result.failed = ret < 0;

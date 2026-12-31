@@ -16,7 +16,7 @@
 #define FASM_MAX_WORDS   128 /* 512 bytes, one RAM slot */
 #define FASM_MAX_LABELS  32
 #define FASM_MAX_NAME    APP_MAX_NAME
-#define FASM_MAX_ARGS    7
+#define FASM_MAX_ARGS    APP_MAX_ARGS
 
 #define FASM_R 0x1U
 #define FASM_W 0x2U

@@ -15,7 +15,6 @@
 #define RUN_PRIORITY K_PRIO_COOP(0) /* while a function runs, for exact times. Interrupts still come. */
 
 BUILD_ASSERT(FUNCTIONS_TIMEOUT == ISA_TIMEOUT);
-BUILD_ASSERT(RULE_MAX_ARGS == FASM_MAX_ARGS);
 BUILD_ASSERT(FUNCTIONS_SLOTS <= CRASH_MAX_ENTRIES);
 
 /* volatile: every store must reach RAM before the code is executed */
@@ -28,7 +27,6 @@ static struct slot {
     int32_t status;
     int32_t result;
 } slots[FUNCTIONS_SLOTS];
-#define ONCE (FUNCTIONS_SLOTS - 1) /* for function_run_once() */
 
 /* --- The loaded ones --- */
 
@@ -54,7 +52,7 @@ int functions_save(const char *name)
 
 /* --- Slots --- */
 
-int32_t functions_run(uint8_t slot, const int32_t args[RULE_MAX_ARGS], int32_t *result)
+int32_t functions_run(uint8_t slot, const char *caller, const int32_t args[APP_MAX_ARGS], int32_t *result)
 {
     struct slot *p = &slots[slot];
     int priority = k_thread_priority_get(k_current_get());
@@ -66,8 +64,9 @@ int32_t functions_run(uint8_t slot, const int32_t args[RULE_MAX_ARGS], int32_t *
 
     crash_enter(slot);
     k_thread_priority_set(k_current_get(), RUN_PRIORITY);
-    builtins_begin();
+    builtins_begin(slot, caller);
     p->status = isa_call(PORT_EXEC_ADDR(code[slot]), &p->ctx, args, &p->result);
+    builtins_end(slot);
     k_thread_priority_set(k_current_get(), priority);
     crash_leave(slot);
     *result = p->result;
@@ -110,7 +109,7 @@ void function_replace(uint8_t slot, const struct fasm *as)
 
 int function_install(const struct fasm *as)
 {
-    for (uint8_t i = 0; i < ONCE; i++) {
+    for (uint8_t i = 0; i < FUNCTION_ONCE; i++) {
         if (!slots[i].used) {
             function_replace(i, as);
             return i;
@@ -123,10 +122,10 @@ void function_run_once(const struct fasm *as, const int32_t args[FASM_MAX_ARGS],
 {
     int32_t result;
 
-    function_replace(ONCE, as);
-    functions_run(ONCE, args, &result);
-    function_get_outcome(ONCE, state);
-    functions_free(ONCE);
+    function_replace(FUNCTION_ONCE, as);
+    functions_run(FUNCTION_ONCE, "call", args, &result);
+    function_get_outcome(FUNCTION_ONCE, state);
+    functions_free(FUNCTION_ONCE);
 }
 
 void function_get_outcome(uint8_t slot, struct function_outcome *state)

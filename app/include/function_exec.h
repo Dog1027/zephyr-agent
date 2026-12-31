@@ -8,6 +8,9 @@
 #include "fn_env.h"
 #include "functions.h"
 
+/* The slot for running one once, only in the main thread */
+#define FUNCTION_ONCE (FUNCTIONS_SLOTS - 1)
+
 struct function_outcome {
     int32_t status; /* as functions_run() */
     int32_t result; /* what was in a0 at the end */

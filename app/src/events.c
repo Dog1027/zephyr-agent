@@ -1,5 +1,4 @@
 #include "events.h"
-#include "runtime.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -10,7 +9,6 @@
 #include "clock.h"
 #include "base.h"
 #include "functions.h"
-#include "rule.h"
 
 #define MAX_EVENTS  8
 #define SHOW_PERIOD 10000 /* ms */
@@ -22,7 +20,7 @@ struct event {
     char rule[APP_MAX_NAME + 1]; /* empty: unused */
     enum event_kind kind;
     int32_t value; /* the last one */
-    char text[RULE_MAX_TEXT]; /* of EVENT_TEXT */
+    char text[EVENTS_MAX_TEXT]; /* of EVENT_TEXT */
     int64_t time;
     int64_t shown_at; /* 0: never */
     uint32_t to_show; /* how often since it was shown */

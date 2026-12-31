@@ -18,18 +18,19 @@
 #include <stdint.h>
 
 #include "base.h"
+#include "events.h"
+#include "inputs.h"
 
 #define RULE_MAX_BRANCHES 6
 #define RULE_MAX_TERMS    12
 #define RULE_MAX_STEPS    24
-#define RULE_MAX_TEXT     96 /* of all notifications */
+#define RULE_MAX_TEXT     EVENTS_MAX_TEXT /* of all notifications */
 #define RULE_MAX_CALLS    2
 #define RULE_MAX_TIMES    4
-#define RULE_MAX_ARGS     7 /* of a function */
 
 struct rule_term {
     bool is_call; /* the result of a function */
-    uint16_t input; /* see runtime_find_input(), or index in struct rule_calls */
+    uint16_t input; /* see inputs_find(), or index in struct rule_calls */
     uint8_t op;
     bool or_before; /* "and" binds more tightly */
     int64_t value; /* in thousandths */
@@ -90,19 +91,11 @@ struct rule_calls {
     struct rule_call {
         char name[APP_MAX_NAME + 1];
         bool is_value; /* for conditions */
-        struct rule_arg {
-            bool is_input;
-            int32_t value; /* or see runtime_find_input() */
-        } arg[RULE_MAX_ARGS];
+        struct input_arg arg[APP_MAX_ARGS];
         uint8_t num_args;
     } call[RULE_MAX_CALLS];
     size_t num;
 };
-
-/* A number, decimal or hexadecimal with 0x, the name of a pin for its GPIO, or an input such as temp.die_temp.
- * False if it is something else.
- */
-bool rule_parse_arg(const char *word, struct rule_arg *arg);
 
 /* Returns false and a message for the LLM if it is wrong */
 bool rule_parse(struct rule *rule, struct rule_calls *calls, const char *text, char *error, size_t cap);

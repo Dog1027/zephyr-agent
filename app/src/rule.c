@@ -175,18 +175,6 @@ static bool ends_term(const struct parser *ps)
     return false;
 }
 
-bool rule_parse_arg(const char *word, struct rule_arg *arg)
-{
-    const struct pin *pin = names_find_pin(word);
-    int input = pin == NULL ? runtime_find_input(word) : -1;
-    char *end;
-    long long value = strtoll(word, &end, strncasecmp(word, "0x", 2) == 0 ? 16 : 10);
-
-    arg->is_input = input >= 0;
-    arg->value = input >= 0 ? input : pin != NULL ? pin->gpio : (int32_t)value;
-    return pin != NULL || input >= 0 || (end != word && *end == '\0' && value >= INT32_MIN && value <= UINT32_MAX);
-}
-
 static bool too_many_calls(struct parser *ps)
 {
     return fail(ps, "more than %d functions in a rule", RULE_MAX_CALLS);
@@ -225,7 +213,7 @@ static bool no_input(struct parser *ps)
         }
         return fail(ps, "'%s' alone is no input, it needs one of its values. %s", ps->word, names);
     }
-    runtime_input_names(names, sizeof(names));
+    inputs_names(names, sizeof(names));
     n = strlen(names);
     for (size_t i = 0; functions_name(i) != NULL && n < sizeof(names); i++) {
         n += (size_t)snprintf(names + n, sizeof(names) - n, " %s", functions_name(i));
@@ -238,7 +226,7 @@ static bool term(struct parser *ps, bool or_before)
     struct rule *rule = ps->rule;
     struct rule_term *t = &rule->term[ps->num_terms];
     char name[sizeof(ps->word)];
-    int input = runtime_find_input(ps->word);
+    int input = inputs_find(ps->word);
 
     if (ps->num_terms == RULE_MAX_TERMS) {
         return fail(ps, "more than %d comparisons", RULE_MAX_TERMS);
@@ -406,7 +394,7 @@ static bool call_action(struct parser *ps, struct rule_step *step)
         if (is(ps, "when")) {
             return needs_two_rules(ps);
         }
-        if (!rule_parse_arg(ps->word, &call->arg[call->num_args])) {
+        if (!inputs_parse_arg(ps->word, &call->arg[call->num_args])) {
             return fail(ps, "'%s' is not a number: decimal, hexadecimal with 0x, or a value such as temp.die_temp", ps->word);
         }
         call->num_args++;
@@ -815,7 +803,7 @@ bool rule_read(const struct rule *rule, struct rule_state *state)
         const struct rule_term *t = &rule->term[i];
 
         if (!(t->is_call ? runtime_function_value(t->input, &state->value[i])
-                         : runtime_input_value(t->input, &state->value[i]))) {
+                         : inputs_read(t->input, &state->value[i]))) {
             return false;
         }
     }

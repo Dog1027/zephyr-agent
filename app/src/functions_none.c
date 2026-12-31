@@ -30,9 +30,10 @@ int functions_save(const char *name)
     return -ENOENT;
 }
 
-int32_t functions_run(uint8_t slot, const int32_t args[RULE_MAX_ARGS], int32_t *result)
+int32_t functions_run(uint8_t slot, const char *caller, const int32_t args[APP_MAX_ARGS], int32_t *result)
 {
     ARG_UNUSED(slot);
+    ARG_UNUSED(caller);
     ARG_UNUSED(args);
     *result = 0;
     return -1;
@@ -54,9 +55,10 @@ size_t functions_in_use(void)
     return 0;
 }
 
-int command_prepare_call(const struct shell *sh, const struct rule_call *call, uint8_t *slot)
+int command_prepare_call(const struct shell *sh, const char *name, size_t num_args, uint8_t *slot)
 {
-    ARG_UNUSED(call);
+    ARG_UNUSED(name);
+    ARG_UNUSED(num_args);
     ARG_UNUSED(slot);
     shell_print(sh, "error: this firmware has no functions");
     return -ENOTSUP;

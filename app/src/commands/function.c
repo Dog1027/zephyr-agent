@@ -10,9 +10,9 @@
 #include "shell.h"
 #include "function_exec.h"
 #include "function_list.h"
+#include "inputs.h"
 #include "isa.h"
-#include "rule_list.h"
-#include "runtime.h"
+#include "rules.h"
 
 /* Working memory of the assembler */
 static struct fasm as;
@@ -80,16 +80,15 @@ static const struct fasm_builtin *find_builtin(const char *name)
 /* The rules that use it can only go on with a new version that gets the same numbers. Returns like a command. */
 static int check_rules_using(const struct shell *sh, bool *used)
 {
-    const struct rule_call *call;
     const char *rule;
-    size_t i = 0;
+    size_t i = 0, num_args;
 
     *used = false;
-    while ((rule = runtime_next_rule_using(as.name, &i, &call)) != NULL) {
+    while ((rule = rules_next_using(as.name, &i, &num_args)) != NULL) {
         *used = true;
-        if (call->num_args != as.num_args) {
+        if (num_args != as.num_args) {
             shell_print(sh, "error: rule %s uses %s with %u numbers, but this version needs %u. Use another name for it, or "
-                "delete the rule first with rule rm %s", rule, as.name, call->num_args, as.num_args, rule);
+                "delete the rule first with rule rm %s", rule, as.name, (unsigned int)num_args, as.num_args, rule);
             return -EINVAL;
         }
     }
@@ -105,21 +104,15 @@ static void replace(uint8_t slot)
 static void update_rules_using(const struct shell *sh)
 {
     const char *name = as.name, *rule, *before = NULL;
-    const struct rule_call *call;
-    size_t i = 0;
+    size_t i = 0, saved = 0, num_args;
     int ret = 0;
 
-    runtime_update_function(name, replace);
-    for (size_t k = 0; k < RULE_LIST_MAX; k++) {
-        const char *saved = rule_list_name(k) != NULL ? rule_list_saved_command(rule_list_name(k)) : NULL;
-
-        if (saved != NULL && rule_list_uses(saved, name)) {
-            ret = function_list_save(name);
-            break;
-        }
+    rules_update_function(name, replace);
+    if (rules_next_saved_using(name, &saved) != NULL) {
+        ret = function_list_save(name);
     }
     shell_fprintf(sh, SHELL_NORMAL, "ok: the new version of %s is loaded, and these rules use it from now on:", name);
-    while ((rule = runtime_next_rule_using(name, &i, &call)) != NULL) {
+    while ((rule = rules_next_using(name, &i, &num_args)) != NULL) {
         if (rule != before) {
             shell_fprintf(sh, SHELL_NORMAL, " %s", rule);
         }
@@ -263,19 +256,17 @@ static int print_no_function_to_call(const struct shell *sh, const char *name)
 static int parse_numbers(const struct shell *sh, size_t argc, char **argv, int32_t *out)
 {
     for (size_t i = 0; i < argc; i++) {
-        struct rule_arg arg;
-        int64_t milli;
+        struct input_arg arg;
 
-        if (!rule_parse_arg(argv[i], &arg)) {
+        if (!inputs_parse_arg(argv[i], &arg)) {
             shell_print(sh, "error: '%s' is not a number: decimal, hexadecimal with 0x, or a value such as temp.die_temp",
                 argv[i]);
             return -EINVAL;
         }
-        if (arg.is_input && !runtime_input_value(arg.value, &milli)) {
+        if (!inputs_read_arg(&arg, &out[i])) {
             shell_print(sh, "error: %s has no value now", argv[i]);
             return -EIO;
         }
-        out[i] = arg.is_input ? runtime_round(milli) : arg.value;
     }
     return 0;
 }
@@ -296,8 +287,9 @@ static int find_for_shell(const struct shell *sh, const char *name, size_t num_a
 
 static int call_builtin(const struct shell *sh, const struct fasm_builtin *builtin, const int32_t *a, int32_t *result)
 {
-    builtins_begin();
+    builtins_begin(FUNCTION_ONCE, "call");
     *result = builtins_dispatch(a[0], a[1], a[2], a[3], a[4], a[5], a[6], (uint32_t)(builtin - builtins));
+    builtins_end(FUNCTION_ONCE);
     if (*result == -1) {
         shell_print(sh, "error: %s returned -1. %s%s", builtin->name, builtin->name, builtin->help);
         return -EIO;
@@ -340,33 +332,33 @@ static int call_function(const struct shell *sh, const char *source, size_t len,
 }
 
 /* A loaded function, or one that calls one of the firmware */
-int command_prepare_call(const struct shell *sh, const struct rule_call *call, uint8_t *slot)
+int command_prepare_call(const struct shell *sh, const char *name, size_t num_args, uint8_t *slot)
 {
     static char generated[256];
     const struct fasm_builtin *builtin;
     size_t len;
-    const char *source = function_list_source(call->name, &len);
+    const char *source = function_list_source(name, &len);
     int ret;
 
     if (source == NULL) {
-        ret = find_for_shell(sh, call->name, call->num_args, &builtin);
+        ret = find_for_shell(sh, name, num_args, &builtin);
         if (ret != 0) {
             return ret;
         }
-        isa_write_call(generated, sizeof(generated), call->name, call->num_args);
+        isa_write_call(generated, sizeof(generated), name, num_args);
         source = generated;
         len = strlen(generated);
     }
     if (!assemble(source, len)) {
         return print_error(sh, source, len);
     }
-    ret = check_args(sh, call->num_args);
+    ret = check_args(sh, num_args);
     if (ret != 0) {
         return ret;
     }
     ret = function_install(&as);
     if (ret < 0) {
-        return command_print_full(sh);
+        return -EBUSY;
     }
     *slot = (uint8_t)ret;
     return 0;
@@ -397,7 +389,7 @@ SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a
 
 static int print_no_function(const struct shell *sh, const char *name, const char *for_rules)
 {
-    if (rule_list_command(name) != NULL) {
+    if (rules_exists(name)) {
         shell_print(sh, "error: %s is a rule, not a function. %s", name, for_rules);
     }
     else {
@@ -414,6 +406,8 @@ static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
 {
     const char *name = argv[1];
     char hint[APP_MAX_NAME + 40];
+    const char *rule;
+    size_t i = 0;
     int ret = function_list_remove(name);
 
     if (ret == -ENOENT) {
@@ -425,12 +419,8 @@ static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
         return -EIO;
     }
     shell_print(sh, "ok: function %s is deleted", name);
-    for (size_t i = 0; i < RULE_LIST_MAX; i++) {
-        const char *rule = rule_list_name(i);
-
-        if (rule != NULL && rule_list_saved_command(rule) != NULL && rule_list_uses(rule_list_saved_command(rule), name)) {
-            shell_print(sh, "Rule %s uses it, so it only goes on until the board restarts", rule);
-        }
+    while ((rule = rules_next_saved_using(name, &i)) != NULL) {
+        shell_print(sh, "Rule %s uses it, so it only goes on until the board restarts", rule);
     }
     return 0;
 }

@@ -16,33 +16,8 @@
 #include "functions.h"
 #include "memory_list.h"
 #include "menu.h"
-#include "rule_list.h"
-#include "runtime.h"
+#include "rules.h"
 #include "selftest.h"
-#include "shell.h"
-
-/* Runs their commands again */
-static void start_saved_rules(void)
-{
-    static char command[RULE_LIST_MAX_COMMAND + 1];
-
-    for (size_t i = 0; i < RULE_LIST_MAX; i++) {
-        const char *name = rule_list_name(i);
-        struct shell_result result;
-
-        if (name == NULL) {
-            continue;
-        }
-        strcpy(command, rule_list_command(name)); /* starting it writes to the list */
-        result = shell_run(command, strlen(command), true);
-        if (result.failed) {
-            printk("%s was not started: %s\n", name, result.output);
-        }
-        else {
-            printk("Started %s\n", name);
-        }
-    }
-}
 
 int main(void)
 {
@@ -56,7 +31,7 @@ int main(void)
     ret = board_init();
     if (ret == 0) {
         devices_init();
-        ret = runtime_init();
+        ret = board_watchdog_start();
     }
     if (ret != 0) {
         printk("Init failed: %d\n", ret);
@@ -74,8 +49,8 @@ int main(void)
     clock_start();
     memory_list_load();
     functions_load();
-    has_rules = rule_list_load();
-    console_on_idle(rule_list_forget_finished);
+    has_rules = rules_load();
+    console_on_idle(rules_forget_finished);
     if (IS_ENABLED(CONFIG_WIFI)) {
         chat_wifi_init();
         chat_wifi_connect();
@@ -100,7 +75,7 @@ int main(void)
      * read as well.
      */
     if (crash.kind != CRASH_BROWNOUT && crash.name[0] == '\0') {
-        start_saved_rules();
+        rules_start_saved();
     }
     else if (has_rules) {
         printk("The saved rules were not started because of this, see /status. Restart the board to start them\n");

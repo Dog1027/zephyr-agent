@@ -3,7 +3,6 @@
 #include "commands.h"
 #include "devices.h"
 #include "functions.h"
-#include "runtime.h"
 
 static void print_sensor(const struct shell *sh, size_t device)
 {

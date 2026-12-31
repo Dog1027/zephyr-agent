@@ -58,9 +58,11 @@ enum { BUILTINS(BUILTIN_INDEX) NUM_BUILTINS };
 
 extern const struct fasm_builtin builtins[NUM_BUILTINS];
 
-/* Time for one run of a function: call builtins_begin() before */
+/* Around one run of a function, or a call of a built-in one. slot: see functions.h, caller: for notify_user. */
+void builtins_begin(uint8_t slot, const char *caller);
+void builtins_end(uint8_t slot);
+/* So long after builtins_begin() */
 #define BUILTINS_MAX_MS 100
-void builtins_begin(void);
 bool builtins_time_is_up(void);
 
 /* Called by a loaded function through isa_call(): arguments and index of the built-in one */

@@ -7,6 +7,8 @@
 
 /* Of rules and functions, without the 0 at the end */
 #define APP_MAX_NAME 31
+/* Numbers that a function gets */
+#define APP_MAX_ARGS 7
 
 struct pin {
     const char *name;

@@ -47,6 +47,9 @@ behind it, in `functions.c`; without it, `functions_none.c` takes its place. So 
 `isa.h`, `builtins.h` or `function_exec.h`: the build without assembly in `just test-qemu` would fail. In `system.txt`,
 `{functions:A|B}` is A with assembly and B without; in C, use `FUNCTIONS_TEXT()`.
 
+It is the same the other way round: everything outside the rules only knows `rules.h`, not `rule.h`, `runtime.h` or `rule_list.h`.
+What both need is in neither: values that can be read by name in `inputs.h`, notifications in `events.h`, the watchdog in `board.h`.
+
 ## Connection to the LLM
 
 * `POST /chat/completions` without streaming, and `GET /models`.

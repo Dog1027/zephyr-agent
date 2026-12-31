@@ -46,7 +46,7 @@ static int check_name(const struct shell *sh, const char *name)
     return 0;
 }
 
-int command_print_full(const struct shell *sh)
+static int print_full(const struct shell *sh)
 {
     shell_print(sh, "error: there are too many rules or functions in them, see status. Delete one first");
     return -EBUSY;
@@ -56,13 +56,13 @@ int command_print_full(const struct shell *sh)
 static int prepare_calls(const struct shell *sh, const struct rule_calls *calls, uint8_t slots[RULE_MAX_CALLS])
 {
     for (size_t i = 0; i < calls->num; i++) {
-        int ret = command_prepare_call(sh, &calls->call[i], &slots[i]);
+        int ret = command_prepare_call(sh, calls->call[i].name, calls->call[i].num_args, &slots[i]);
 
         if (ret != 0) {
             while (i > 0) {
                 functions_free(slots[--i]);
             }
-            return ret;
+            return ret == -EBUSY ? print_full(sh) : ret;
         }
     }
     return 0;
@@ -116,14 +116,14 @@ static int start(const struct shell *sh, const char *name, const char *line, boo
         return -E2BIG;
     }
     if (!rule_list_has_room(name, save)) {
-        return command_print_full(sh);
+        return print_full(sh);
     }
     ret = prepare_calls(sh, calls, slots);
     if (ret != 0) {
         return ret;
     }
     if (runtime_start_rule(name, rule, calls, slots) != RUNTIME_OK) {
-        return command_print_full(sh);
+        return print_full(sh);
     }
     if (save && rule->kind == RULE_AFTER) { /* nobody knows how much time is left after a restart */
         rule_list_remove(name);

@@ -40,9 +40,6 @@ struct runtime_info {
     } value[RULE_MAX_CALLS];
 };
 
-/* Starts the watchdog */
-int runtime_init(void);
-
 /* --- Rules --- */
 
 /* Replaces the rule with the same name. slots: where the functions of calls are, in the same order. Their state is kept
@@ -65,31 +62,13 @@ enum runtime_err runtime_stop_rule(const char *name);
 bool runtime_get_rule(size_t i, struct runtime_info *info);
 bool runtime_find_rule(const char *name, struct runtime_info *info);
 
-/* --- What conditions can read: time_ms, clock (minutes of the day), and the
- * values of devices.h ---
- */
-
-/* Returns -1 if there is none with this name. The number is valid while a rule uses it. */
-int runtime_find_input(const char *name);
-/* To a whole number, as arguments of functions are */
-int32_t runtime_round(int64_t milli);
-/* All names, each with a space in front */
-void runtime_input_names(char *buf, size_t cap);
-
 /* --- For rules, only while they run --- */
 
-/* In thousandths. False if it has no value now. */
-bool runtime_input_value(int input, int64_t *milli);
 /* index in struct rule_calls. False if it failed, or if an argument has no value now. */
 bool runtime_run_function(size_t index);
 /* The same for a condition: its result in thousandths, at most RUNTIME_VALUE_MS old. As with a sensor, it may fail
  * twice in a row, then it has no value.
  */
 bool runtime_function_value(size_t index, int64_t *milli);
-
-/* For the built-in functions: name of the rule that calls them */
-const char *runtime_running(void);
-/* When the function that runs in this thread began, in cycles */
-uint32_t *runtime_began(void);
 
 #endif

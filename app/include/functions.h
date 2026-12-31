@@ -12,11 +12,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "rule.h"
+#include "base.h"
 
 #define FUNCTIONS_MAX     8 /* in all rules together */
-/* Two more, so that a rule can be replaced by a new version, and the last one is for running a function once */
-#define FUNCTIONS_SLOTS   (FUNCTIONS_MAX + RULE_MAX_CALLS + 1)
+#define FUNCTIONS_SPARE   2 /* so that a rule can be replaced by a new version */
+#define FUNCTIONS_SLOTS   (FUNCTIONS_MAX + FUNCTIONS_SPARE + 1) /* the last one is for running a function once */
 #define FUNCTIONS_TIMEOUT 256 /* instead of the N of fail: it ran longer than about 100 ms */
 
 /* For texts that only make sense with functions, or without */
@@ -40,8 +40,10 @@ int functions_save(const char *name);
 
 /* --- Slots --- */
 
-/* 0, the N of fail, or FUNCTIONS_TIMEOUT. result is what it returned. */
-int32_t functions_run(uint8_t slot, const int32_t args[RULE_MAX_ARGS], int32_t *result);
+/* 0, the N of fail, or FUNCTIONS_TIMEOUT. result is what it returned. caller: a name for its notifications, which must stay
+ * valid while it runs.
+ */
+int32_t functions_run(uint8_t slot, const char *caller, const int32_t args[APP_MAX_ARGS], int32_t *result);
 /* The pins that it switches, bits are GPIO numbers */
 uint32_t functions_gpio_used(uint8_t slot);
 void functions_free(uint8_t slot);

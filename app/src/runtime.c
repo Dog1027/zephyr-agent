@@ -14,13 +14,15 @@
 
 #define RULE_STACK_SIZE 1536 /* with the called firmware functions; at most 750 measured on the ESP32-C6 */
 #define RULE_PRIORITY   K_PRIO_PREEMPT(1)
+
+BUILD_ASSERT(RULE_MAX_CALLS <= FUNCTIONS_SPARE);
+
 /* Each has a thread of its own, so a slow one only delays itself */
 struct active_rule {
     bool used;
     bool started; /* there is a thread, which may have ended by itself */
     struct k_thread thread;
     struct k_sem stop; /* given to end the thread */
-    uint32_t began; /* see runtime_began() */
     bool disabled;
     bool waiting;
     char name[APP_MAX_NAME + 1];
@@ -61,41 +63,24 @@ static struct active_rule *current(void)
     return NULL;
 }
 
-uint32_t *runtime_began(void)
-{
-    static uint32_t began_main;
-    struct active_rule *r = current();
-
-    return r != NULL ? &r->began : &began_main;
-}
-
 /* --- Running a function --- */
 
-int32_t runtime_round(int64_t milli)
-{
-    return (int32_t)((milli + (milli < 0 ? -MILLI / 2 : MILLI / 2)) / MILLI);
-}
-
 /* Reads the arguments. False if one has no value now. */
-static bool get_args(const struct rule_call *call, int32_t args[RULE_MAX_ARGS])
+static bool get_args(const struct rule_call *call, int32_t args[APP_MAX_ARGS])
 {
-    memset(args, 0, RULE_MAX_ARGS * sizeof(args[0]));
+    memset(args, 0, APP_MAX_ARGS * sizeof(args[0]));
     for (size_t i = 0; i < call->num_args; i++) {
-        const struct rule_arg *arg = &call->arg[i];
-        int64_t milli = 0;
-
-        if (arg->is_input && !runtime_input_value(arg->value, &milli)) {
+        if (!inputs_read_arg(&call->arg[i], &args[i])) {
             return false;
         }
-        args[i] = arg->is_input ? runtime_round(milli) : arg->value;
     }
     return true;
 }
 
 /* For the rule of this thread */
-static bool run(struct active_rule *r, size_t index, const int32_t args[RULE_MAX_ARGS], int32_t *result)
+static bool run(struct active_rule *r, size_t index, const int32_t args[APP_MAX_ARGS], int32_t *result)
 {
-    int32_t ret = functions_run(r->function[index].slot, args, result);
+    int32_t ret = functions_run(r->function[index].slot, r->name, args, result);
 
     r->runs++;
     if (ret != 0) {
@@ -108,7 +93,7 @@ static bool run(struct active_rule *r, size_t index, const int32_t args[RULE_MAX
 bool runtime_run_function(size_t index)
 {
     struct active_rule *r = current();
-    int32_t args[RULE_MAX_ARGS], result;
+    int32_t args[APP_MAX_ARGS], result;
 
     if (!get_args(&r->calls.call[index], args)) {
         return false;
@@ -123,7 +108,7 @@ bool runtime_run_function(size_t index)
 
 bool runtime_function_value(size_t index, int64_t *milli)
 {
-    static const int32_t no_args[RULE_MAX_ARGS];
+    static const int32_t no_args[APP_MAX_ARGS];
     struct active_rule *r = current();
     struct function *p = &r->function[index];
     int64_t now = k_uptime_get();
@@ -178,7 +163,7 @@ static void end(struct active_rule *r)
 static bool has_values(struct active_rule *r)
 {
     struct clock_time now;
-    int32_t args[RULE_MAX_ARGS];
+    int32_t args[APP_MAX_ARGS];
     bool missing = (r->rule.needs_clock && !clock_get(&now))
         || !rule_read(&r->rule, &r->state);
 
@@ -399,61 +384,7 @@ enum runtime_err runtime_stop_rule(const char *name)
     return r != NULL ? RUNTIME_OK : RUNTIME_E_NOT_FOUND;
 }
 
-/* --- Inputs --- */
-
-enum { INPUT_TIME_MS, INPUT_CLOCK, INPUT_DEVICES };
-
-int runtime_find_input(const char *name)
-{
-    int value = devices_find_value(name);
-
-    if (value >= 0) {
-        return INPUT_DEVICES + value;
-    }
-    if (strcmp(name, "time_ms") == 0) {
-        return INPUT_TIME_MS;
-    }
-    if (strcmp(name, "clock") == 0) {
-        return INPUT_CLOCK;
-    }
-    return -1;
-}
-
-bool runtime_input_value(int input, int64_t *milli)
-{
-    struct clock_time now;
-
-    if (input >= INPUT_DEVICES) {
-        return devices_read(input - INPUT_DEVICES, milli) == 0;
-    }
-    if (input == INPUT_CLOCK) {
-        *milli = clock_get(&now) ? (int64_t)now.minute * MILLI : -1;
-        return *milli >= 0;
-    }
-    *milli = k_uptime_get() * MILLI;
-    return true;
-}
-
-void runtime_input_names(char *buf, size_t cap)
-{
-    size_t n = (size_t)snprintf(buf, cap, " clock");
-
-    for (int i = devices_next_value(-1); i >= 0 && n < cap; i = devices_next_value(i)) {
-        char name[DEVICES_MAX_VALUE_NAME + 1];
-
-        devices_value_name(i, name, sizeof(name));
-        n += (size_t)snprintf(buf + n, cap - n, " %s", name);
-    }
-}
-
 /* --- Status --- */
-
-const char *runtime_running(void)
-{
-    const struct active_rule *r = current();
-
-    return r != NULL ? r->name : "call";
-}
 
 bool runtime_get_rule(size_t i, struct runtime_info *info)
 {
@@ -496,22 +427,4 @@ bool runtime_find_rule(const char *name, struct runtime_info *info)
         }
     }
     return false;
-}
-
-/* On the work queue: if something of a higher priority hangs, such as a function, this does not run */
-static void feed(struct k_work *work)
-{
-    board_watchdog_feed();
-    k_work_schedule(k_work_delayable_from_work(work), K_MSEC(100));
-}
-static K_WORK_DELAYABLE_DEFINE(feed_work, feed);
-
-int runtime_init(void)
-{
-    int ret = board_watchdog_start();
-
-    if (ret == 0) {
-        k_work_schedule(&feed_work, K_NO_WAIT);
-    }
-    return ret;
 }

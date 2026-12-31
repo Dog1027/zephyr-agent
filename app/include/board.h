@@ -55,8 +55,8 @@ bool board_simulate_analog(const char *name, int32_t mv);
 #endif
 #endif
 
-/* Resets the chip unless board_watchdog_feed() is called at least every 500 ms.
- * Without a watchdog in the devicetree, these do nothing.
+/* From then on, the chip is reset if threads of a low priority do not run for about a second. What blocks them for
+ * longer, but surely ends, calls board_watchdog_feed(). Without a watchdog in the devicetree, these do nothing.
  */
 int board_watchdog_start(void);
 void board_watchdog_feed(void);

@@ -9,6 +9,8 @@
 
 #include "minijson.h"
 
+#define EVENTS_MAX_TEXT 96 /* with the 0 at the end, longer ones are cut */
+
 enum event_kind {
     EVENT_NOTIFY, /* value: what the rule reports */
     EVENT_TEXT, /* events_add_text() */

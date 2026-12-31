@@ -5,16 +5,39 @@
 
 #include "board.h"
 #include "events.h"
-#include "runtime.h"
+#include "functions.h"
 
-void builtins_begin(void)
+/* What runs now. Several can, if they wait for the hardware, but only one in each thread. */
+static struct run {
+    k_tid_t thread; /* NULL: none */
+    const char *caller;
+    uint32_t began; /* in cycles */
+} runs[FUNCTIONS_SLOTS];
+
+/* That of this thread. There always is one while a function runs. */
+static const struct run *current(void)
 {
-    *runtime_began() = k_cycle_get_32();
+    size_t i = 0;
+
+    while (i < ARRAY_SIZE(runs) - 1 && runs[i].thread != k_current_get()) {
+        i++;
+    }
+    return &runs[i];
+}
+
+void builtins_begin(uint8_t slot, const char *caller)
+{
+    runs[slot] = (struct run){ .thread = k_current_get(), .caller = caller, .began = k_cycle_get_32() };
+}
+
+void builtins_end(uint8_t slot)
+{
+    runs[slot].thread = NULL;
 }
 
 bool builtins_time_is_up(void)
 {
-    return k_cycle_get_32() - *runtime_began() >= k_ms_to_cyc_floor32(BUILTINS_MAX_MS);
+    return k_cycle_get_32() - current()->began >= k_ms_to_cyc_floor32(BUILTINS_MAX_MS);
 }
 
 /* The assembler has checked the pin */
@@ -31,7 +54,7 @@ static int32_t builtin_read_pin(const int32_t *a)
 
 static int32_t builtin_notify_user(const int32_t *a)
 {
-    events_add(EVENT_NOTIFY, runtime_running(), a[0]);
+    events_add(EVENT_NOTIFY, current()->caller, a[0]);
     return 0;
 }
 

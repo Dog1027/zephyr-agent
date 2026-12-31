@@ -177,23 +177,36 @@ static int init_analog(void)
 static const struct device *const wdt_dev = DEVICE_DT_GET(DT_ALIAS(watchdog0));
 static int wdt_channel;
 
+void board_watchdog_feed(void)
+{
+    wdt_feed(wdt_dev, wdt_channel);
+}
+
+/* On the work queue: if something of a higher priority hangs, such as a function, this does not run */
+static void feed(struct k_work *work)
+{
+    board_watchdog_feed();
+    k_work_schedule(k_work_delayable_from_work(work), K_MSEC(100));
+}
+static K_WORK_DELAYABLE_DEFINE(feed_work, feed);
+
 int board_watchdog_start(void)
 {
     const struct wdt_timeout_cfg cfg = {
         .window.max = 500, /* the driver of the ESP32 resets after the second timeout: 1 s */
         .flags = WDT_FLAG_RESET_SOC,
     };
+    int ret;
 
     if (!device_is_ready(wdt_dev)) {
         return -ENODEV;
     }
     wdt_channel = wdt_install_timeout(wdt_dev, &cfg);
-    return wdt_channel < 0 ? wdt_channel : wdt_setup(wdt_dev, 0);
-}
-
-void board_watchdog_feed(void)
-{
-    wdt_feed(wdt_dev, wdt_channel);
+    ret = wdt_channel < 0 ? wdt_channel : wdt_setup(wdt_dev, 0);
+    if (ret == 0) {
+        k_work_schedule(&feed_work, K_NO_WAIT);
+    }
+    return ret;
 }
 
 #else

@@ -55,10 +55,12 @@ target_sources(app PRIVATE
   src/menu.c
   src/minijson.c
   src/main.c
+  src/inputs.c
   src/memory_list.c
   src/names.c
   src/prompt.c
   src/rule_list.c
+  src/rules.c
   src/runtime.c
   src/shell.c
   src/rule.c
