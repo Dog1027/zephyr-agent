@@ -410,20 +410,12 @@ SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
     /* 2: the command itself and the first word. The rest is not split. */
     SHELL_CMD_ARG(create, NULL,
         "rule create NAME when CONDITION [for SECONDS] do ACTIONS [else ACTIONS] - from now on, each time CONDITION "
-        "gets true. ACTIONS are pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the "
-        "user) and call, separated by ;. Examples: rule create fan when temp.die_temp -gt 40 and button off for 10 do pin led "
-        "on else pin led off. With another limit for off: rule create warm when temp.die_temp -gt 45 do pin led on else when "
-        "temp.die_temp -lt 42 do pin led off. From one time to another: rule create night when clock -ge 22:00 or clock -lt "
-        "06:00 do pin led on else pin led off. for means: only after CONDITION was true for so long. To switch "
-        "something on for some time, use sleep: rule create door when button on do pin led on; sleep 5; pin led off\n"
-        "rule create NAME every SECONDS do ACTIONS - from now on, again and again, for example: rule create flash "
-        "every 10 do pin led on; sleep 2; pin led off\n"
-        "rule create NAME at HH:MM [once|DAYS] do ACTIONS - at a time of the day. Every day, only once, or on some "
-        "days, for example: rule create water at 07:00 mon,wed,fri do pin led on; sleep 30; pin led off, or: rule "
-        "create lunch at 12:00 once do notify time for lunch\n"
-        "rule create NAME after SECONDS do ACTIONS - only once, for everything that is to happen in some time, for "
-        "example in 10 minutes: rule create bye after 10m do pin led off. What is to happen now is not part of the "
-        "rule: do it with a command first", cmd_create, 2, SHELL_OPT_ARG_RAW),
+        "gets true, or has been true for SECONDS\n"
+        "rule create NAME every SECONDS do ACTIONS - from now on, again and again\n"
+        "rule create NAME at HH:MM [once|DAYS] do ACTIONS - at a time of the day: every day, only once, or on some days\n"
+        "rule create NAME after SECONDS do ACTIONS - only once, for everything that is to happen in some time\n"
+        "ACTIONS, separated by ;: pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the "
+        "user), call FUNCTION", cmd_create, 2, SHELL_OPT_ARG_RAW),
     SHELL_CMD_ARG(test, NULL, "rule test NAME when|every|at|after ... do ACTIONS - only if the user wants to test or "
         "try a rule: the same as rule create, but it is gone after a restart", cmd_create, 2, SHELL_OPT_ARG_RAW),
     SHELL_CMD_ARG(rm, NULL, "rule rm NAME - end and delete a rule, its pins are switched off", cmd_rm, 2,

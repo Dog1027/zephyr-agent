@@ -1,0 +1,10 @@
+Choose ACTIONS by what the user wants: notify to tell them something, pin only to switch something. Examples:
+Tell the user when it is hot: rule create alarm when temp.die_temp -gt 45 do notify it is hot
+On while it is hot and the button is not pressed for 10 seconds: rule create fan when temp.die_temp -gt 40 and button off for 10 do pin led on else pin led off
+With another limit for off: rule create warm when temp.die_temp -gt 45 do pin led on else when temp.die_temp -lt 42 do pin led off
+From one time to another: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led off
+On for some time: rule create door when button on do pin led on; sleep 5; pin led off
+Again and again: rule create flash every 10 do pin led on; sleep 2; pin led off
+On some days: rule create water at 07:00 mon,wed,fri do pin led on; sleep 30; pin led off
+Only once: rule create lunch at 12:00 once do notify time for lunch
+In 10 minutes: rule create bye after 10m do pin led off. What is to happen now is not part of the rule: do it with a command first

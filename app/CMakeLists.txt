@@ -63,8 +63,8 @@ target_sources(app PRIVATE
   src/commands/status.c
 )
 
-# What the LLM should know about a command and its help does not say: COMMAND.txt, for commands of Zephyr. Without one, the
-# LLM only gets the help. Files in LLM_HELP_DIR, a folder of your own, are added and replace those with the same name.
+# What the LLM should know about a command and its help does not say, such as examples: COMMAND.txt. Without one, the LLM
+# only gets the help. Files in LLM_HELP_DIR, a folder of your own, are added and replace those with the same name.
 file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/llm_help/*.txt)
 if(LLM_HELP_DIR)
   get_filename_component(dir ${LLM_HELP_DIR} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
@@ -73,9 +73,7 @@ if(LLM_HELP_DIR)
     message(FATAL_ERROR "LLM_HELP_DIR: there is no .txt file in ${dir}")
   endif()
 endif()
-# The LLM is told about these first, in this order, and then about all others. Small models depend on it: with led after rule,
-# they switch the LED on when they should notify the user.
-set(commands status led gpio rule function memory i2c help)
+set(commands "")
 foreach(file ${files} ${own_files})
   get_filename_component(command ${file} NAME_WE)
   list(APPEND commands ${command})
@@ -88,12 +86,8 @@ set(gen_dir ${ZEPHYR_BINARY_DIR}/include/generated)
 file(MAKE_DIRECTORY ${gen_dir}/llm_help)
 set(entries "")
 foreach(command ${commands})
-  set(text "")
-  if(file_${command})
-    generate_inc_file_for_target(app ${file_${command}} ${gen_dir}/llm_help/${command}.inc)
-    set(text "\n#include \"llm_help/${command}.inc\"\n")
-  endif()
-  string(APPEND entries "{ \"${command}\", (const char[]){ ${text}0 } },\n")
+  generate_inc_file_for_target(app ${file_${command}} ${gen_dir}/llm_help/${command}.inc)
+  string(APPEND entries "{ \"${command}\", (const char[]){\n#include \"llm_help/${command}.inc\"\n0 } },\n")
 endforeach()
 file(CONFIGURE OUTPUT ${gen_dir}/llm_help.inc CONTENT "${entries}" @ONLY)
 

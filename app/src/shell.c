@@ -13,13 +13,13 @@
 #include "devices.h"
 #include "rule_list.h"
 
-/* What the LLM is told about commands besides their own help, in this order. The build makes this list with the
+/* What the LLM is told about commands besides their own help. The build makes this list from the
  * files in llm_help/, see CMakeLists.txt. It allows nothing: every command in the firmware can be used, and which ones of
  * Zephyr there are is decided by their CONFIG_ options.
  */
 static const struct llm_help {
     const char *cmd;
-    const char *text; /* from the file, or empty. $ is a device for it, see devices_command_example() */
+    const char *text; /* may be empty. $ is a device for it, see devices_command_example() */
 } llm_help[] = {
 #include "llm_help.inc"
 };
@@ -136,10 +136,8 @@ bool shell_is_command(const char *s)
 }
 
 /* What the shell printed, without \r and empty lines around it */
-static char *output(const struct shell *sh, bool failed)
+static char *output(const struct shell *sh)
 {
-    static const size_t cap = CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE;
-    static const char prefix[] = "error: ";
     size_t len, n = 0;
     char *s = (char *)shell_backend_dummy_get_output(sh, &len);
 
@@ -152,16 +150,17 @@ static char *output(const struct shell *sh, bool failed)
         n--;
     }
     s[n] = '\0';
-    if (failed && strncmp(s, "error", 5) != 0) {
-        n = MIN(n, cap - sizeof(prefix));
-        memmove(s + sizeof(prefix) - 1, s, n);
-        memcpy(s, prefix, sizeof(prefix) - 1);
-        s[n + sizeof(prefix) - 1] = '\0';
-    }
-    if (s[0] == '\0') {
-        strcpy(s, "ok");
-    }
     return s;
+}
+
+static void add_prefix(char *s, size_t cap)
+{
+    static const char prefix[] = "error: ";
+    size_t n = MIN(strlen(s), cap - sizeof(prefix));
+
+    memmove(s + sizeof(prefix) - 1, s, n);
+    memcpy(s, prefix, sizeof(prefix) - 1);
+    s[n + sizeof(prefix) - 1] = '\0';
 }
 
 static void describe(struct mj_out *out, const char *cmd)
@@ -173,7 +172,7 @@ static void describe(struct mj_out *out, const char *cmd)
     snprintf(line, sizeof(line), "%s -h", cmd);
     shell_backend_dummy_clear_output(sh);
     shell_execute_cmd(sh, line);
-    s = output(sh, false);
+    s = output(sh);
     add_help(s, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, cmd);
     mj_text(out, s);
     mj_text(out, "\n");
@@ -181,15 +180,8 @@ static void describe(struct mj_out *out, const char *cmd)
 
 void shell_describe(struct mj_out *out)
 {
-    for (size_t i = 0; i < ARRAY_SIZE(llm_help); i++) {
-        if (exists(llm_help[i].cmd)) {
-            describe(out, llm_help[i].cmd);
-        }
-    }
     TYPE_SECTION_FOREACH(const union shell_cmd_entry, shell_root_cmds, cmd) {
-        if (find_help(cmd->entry->syntax) == NULL) {
-            describe(out, cmd->entry->syntax);
-        }
+        describe(out, cmd->entry->syntax);
     }
 }
 
@@ -201,6 +193,7 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     char line[CONFIG_SHELL_CMD_BUFF_SIZE];
     struct shell_result result = { 0 };
     char *comment, *out;
+    bool explained;
     int ret;
 
     if (n >= sizeof(line)) {
@@ -233,10 +226,17 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     ret = shell_execute_cmd(sh, line);
     result.failed = ret < 0;
     result.temporary = ret == -EIO;
-    out = output(sh, result.failed);
+    out = output(sh);
     result.output = out;
-    if (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL) { /* wrong number of arguments */
+    explained = strncmp(out, "error", 5) == 0; /* as our own commands do */
+    if (ret == SHELL_CMD_HELP_PRINTED || (ret == -EINVAL && !explained)) {
         add_help(out, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, line);
+    }
+    if (result.failed && !explained) {
+        add_prefix(out, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE);
+    }
+    if (out[0] == '\0') {
+        strcpy(out, "ok");
     }
     return result;
 }

@@ -5,7 +5,7 @@
  *      Zephyr shell
  *   2. add the file to CMakeLists.txt
  * The help text is what COMMAND -h prints and what the LLM is told: the complete command line, then
- * what it does. No % in it.
+ * in a few words what it does. No % in it. Examples and advice for the LLM belong in llm_help/COMMAND.txt.
  *
  * A command prints its result for the LLM with shell_print(), errors as "error: ..." with
  * what to do about it. It returns
