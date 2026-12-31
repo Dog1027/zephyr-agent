@@ -19,10 +19,6 @@ endmenu
 
 # What all chips of this family have, so that a board only needs an overlay. Before
 # Kconfig.zephyr, because the first default counts.
-# The command gpio, only if the node agent allows it
-configdefault GPIO_SHELL
-	default $(dt_node_has_prop,/agent,gpio)
-
 # Analog inputs
 configdefault ADC
 	default y

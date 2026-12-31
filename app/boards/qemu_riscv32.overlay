@@ -84,7 +84,6 @@
     /* What the LLM may use, see dts/bindings/agent.yaml */
     agent {
         compatible = "agent";
-        gpio = <&gpio0>;
         i2c = <&i2c0>;
 
         led {

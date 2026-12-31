@@ -50,7 +50,7 @@ test-qemu: check-env
     #!/usr/bin/env bash
     set -euo pipefail
     {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}} -- -DCONFIG_GPIO_SHELL=y
     cd {{topdir}}/tests/qemu
     python3 run.py {{topdir}}/build-qemu/zephyr/zephyr.elf & selftest=$!
     python3 chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf & chat=$!
@@ -62,5 +62,5 @@ test-qemu: check-env
 # Rate a real LLM with fixed questions in QEMU, before using it on the board:
 # just eval qwen3.5-dflash2:9b, with --all for all questions
 eval model *args: check-env
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}}
-    python3 {{topdir}}/tests/llm/eval.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf {{model}} {{args}}
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-eval {{app_dir}}
+    python3 {{topdir}}/tests/llm/eval.py {{topdir}}/build-qemu-eval/zephyr/zephyr.elf {{model}} {{args}}

@@ -202,9 +202,11 @@ With it, the `i2c` commands of Zephyr are available for this bus, for example to
 I2C, with its address and register. A value for rules needs a driver or an [assembly function](assembly.md#values-for-rules).
 Sensors with a driver do not need this property. The pins and the speed belong to the node of the bus, here `&i2c0`.
 
-**The command `gpio`**: the optional property `gpio = <&gpio0>;` in `agent` gives you and the LLM Zephyr's command `gpio`, for
-example `gpio get gpio0 9`. It still only works for the pins that are child nodes of `agent`, inputs can only be read, and
-`confirm` counts as well. Normally it is not needed: outputs have the command `led`, and `status` shows the state of all pins.
+**Any pin without a node**: Zephyr's command `gpio` is off. To use it, build with a file of your own that has the line
+`CONFIG_GPIO_SHELL=y`, added with `-DEXTRA_CONF_FILE=<path of the file>`. Then you and the LLM can configure, read and switch
+**every pin of the chip** by its number, for example `gpio conf gpio0 4 o` and `gpio set gpio0 4 1`. Nothing protects the pins of the
+flash and USB: using them can crash the board or end the connection. `gpio` does not ask for pins with `confirm` either. Rules and assembly
+functions only know the pins in `agent`, and what `gpio conf` sets is gone after a restart.
 
 The build also stops if a GPIO is used twice, is used as a pin and as an analog input, or belongs to the flash or USB. All
 pins must be of the same GPIO controller, and all analog inputs of the same ADC. The build does not check the I2C pins and

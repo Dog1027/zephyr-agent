@@ -32,8 +32,10 @@ static const struct allowed {
         "from the list of what is connected, for example led on $. "
         "They can only be on or off. To blink, or for anything that goes on: a rule, for example rule create blink "
         "after 0 do pin led blink 500. In rules, outputs have names instead of numbers" },
-    { "gpio", true, "1 is on and 0 is off, also for pins that are active low. Example: gpio get $. The pins are already "
-        "configured, so conf is not needed. To switch an output, led is enough" },
+    { "gpio", true, "Any pin by its GPIO number, if the user names one that is not in the list of what is connected. First "
+        "configure it: gpio conf $ 4 o for an output, i for an input, iu for an input with pull-up. Then gpio set "
+        "$ 4 1 switches it on, gpio get $ 4 reads it. Pins in the list are already configured, never use conf for "
+        "them. Rules cannot use other pins than those in the list" },
     { "rule list" },
     { "rule manual" },
     { "rule", true },
@@ -49,7 +51,7 @@ static const struct allowed {
 };
 
 /* Whose help the LLM is told at once. It finds the others with help. */
-static const char *const described[] = { "status", "led", "rule", "function", "memory", "i2c" };
+static const char *const described[] = { "status", "led", "gpio", "rule", "function", "memory", "i2c" };
 
 /* --- Finding commands --- */
 

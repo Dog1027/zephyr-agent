@@ -119,12 +119,12 @@ struct target {
 #define LED(node)                                                                                 \
     COND_CODE_1(AGENT_IS_INPUT_PIN(node), (), ({ "led", DEVICE_DT_GET(DT_PARENT(AGENT_DEVICE(node))),                     \
         DT_NODE_CHILD_IDX(AGENT_DEVICE(node)), PIN_INDEX(node) },))
-#define GPIO(node)                                                                                \
-    { "gpio", DEVICE_DT_GET(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios)), PIN_GPIO(node), PIN_INDEX(node) },
+/* All pins have the same one, see names.c */
+#define CONTROLLER(node) DEVICE_DT_GET(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios)),
 static const struct target targets[] = {
     AGENT_PINS(LED)
-#if DT_NODE_HAS_PROP(AGENT_NODE, gpio)
-    AGENT_PINS(GPIO)
+#ifdef CONFIG_GPIO_SHELL
+    { "gpio", GET_ARG_N(1, AGENT_PINS(CONTROLLER)), -1 }, /* every pin: CONFIG_GPIO_SHELL allows it */
 #endif
 #if DT_NODE_HAS_PROP(AGENT_NODE, i2c)
     { "i2c", DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c)), -1 },
@@ -158,16 +158,9 @@ bool devices_command_example(const char *cmd, char *buf, size_t cap)
 }
 
 /* The commands that cannot switch anything on */
-static bool is_safe(const char *subcommand, const char *value)
+static bool is_safe(const char *subcommand)
 {
-    static const char *const safe[] = { "off", "get_info", "get" };
-
-    for (size_t i = 0; i < ARRAY_SIZE(safe); i++) {
-        if (strcmp(subcommand, safe[i]) == 0) {
-            return true;
-        }
-    }
-    return strcmp(subcommand, "set") == 0 && strcmp(value, "0") == 0;
+    return strcmp(subcommand, "off") == 0 || strcmp(subcommand, "get_info") == 0;
 }
 
 static bool is_help(const char *word)
@@ -177,7 +170,7 @@ static bool is_help(const char *word)
 
 bool devices_check_command(const char *line, uint32_t *gpios, char *error, size_t cap)
 {
-    char words[5][DEVICES_MAX_VALUE_NAME + 1] = { 0 };
+    char words[4][DEVICES_MAX_VALUE_NAME + 1] = { 0 };
     const struct device *dev;
     bool numbered = false;
     char *end;
@@ -215,11 +208,7 @@ bool devices_check_command(const char *line, uint32_t *gpios, char *error, size_
             return true;
         }
         if (*end == '\0' && number == (uint32_t)t->number) {
-            if (pins[t->pin].input && strcmp(words[1], "get") != 0) {
-                snprintf(error, cap, "error: %s is an input, only %s get is possible", pins[t->pin].name, words[0]);
-                return false;
-            }
-            *gpios = is_safe(words[1], words[4]) ? 0 : BIT(pins[t->pin].gpio);
+            *gpios = is_safe(words[1]) ? 0 : BIT(pins[t->pin].gpio);
             return true;
         }
     }
@@ -338,17 +327,15 @@ void devices_describe(size_t i, char *buf, size_t cap)
     bool any = false;
 
     if (i < NUM_PINS) {
-        const char *cmd = pins[i].input ? "gpio" : "led";
         char target[DEVICES_MAX_VALUE_NAME + 1] = "";
 
         for (const struct target *t = targets; t->dev != NULL; t++) {
-            if (strcmp(t->cmd, cmd) == 0 && t->pin == i) {
+            if (strcmp(t->cmd, "led") == 0 && t->pin == i) {
                 write_target(t, target, sizeof(target));
             }
         }
         if (pins[i].input) {
-            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u%s%s", pins[i].gpio,
-                target[0] != '\0' ? ". Command: gpio get " : "", target);
+            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u", pins[i].gpio);
         }
         else {
             snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. Commands: led on %s, led off %s%s",

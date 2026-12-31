@@ -170,7 +170,7 @@ def conversation(b):
     assert body["messages"][1]["content"].endswith("off\nno rules are active]\n\nhello")
     assert "Never ask for permission to run a command" in body["messages"][0]["content"]
     # Pins from the devicetree
-    for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9. Command: gpio get gpio0 9\n",
+    for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
                  '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. Commands: led on leds 1, led off leds 1. '
                  "The firmware asks the user before switching it on\n"):
         assert line in body["messages"][0]["content"], line
@@ -227,19 +227,15 @@ def conversation(b):
     for c in ("led on leds 1", "led  on  leds  0x1", "led on leds 01 # x", "led set_brightness leds 1 100"):
         out, _ = b.say(f"! {c}", user=["n"])
         assert "About to use water_pump (GPIO5)" in out and "The user refused" in out and "water_pump (GPIO5): off" in b.say("/status")[0], (c, out)
-    # gpio: all pins, inputs only with get. 1 is on, although the LED is active low
+    # gpio, only with CONFIG_GPIO_SHELL: every pin and no questions. 1 is on, although the LED is active low
     assert b.say("! gpio get gpio0 9")[0].endswith("\n0") and b.say("/sim button on") and b.say("! gpio get gpio0 9")[0].endswith("\n1")
     b.say("/sim button off")
-    b.say("! gpio set gpio0 8 1")
-    assert "led (GPIO8): on" in b.say("/status")[0] and b.say("! gpio get gpio0 8")[0].endswith("\n1")
-    b.say("! gpio toggle gpio0 8")
-    assert "led (GPIO8): off" in b.say("/status")[0]
-    for c in ("gpio set gpio0 5 1", "gpio toggle gpio0 5", "gpio conf gpio0 0x5 o1"):
-        out, _ = b.say(f"! {c}", user=["n"])
-        assert "About to use water_pump" in out and "water_pump (GPIO5): off" in b.say("/status")[0], (c, out)
-    b.say("! gpio set gpio0 5 0")
-    for c, e in {"gpio get gpio0 3": "gpio gpio0 3 is not available, only gpio0 8, gpio0 5, gpio0 9", "gpio set gpio0 9 1": "button is an input, only gpio get",
-                 "gpio conf gpio0 9 o": "button is an input", "gpio blink gpio0 8": "error: ", "gpio": "The pins are already", "gpio set gpio0 8": "wrong parameter count"}.items():
+    for c, status in (("set gpio0 8 1", "led (GPIO8): on"), ("toggle gpio0 8", "led (GPIO8): off"), ("set gpio0 5 1", "water_pump (GPIO5): on"),
+                      ("set gpio0 5 0", "water_pump (GPIO5): off")):
+        out = b.say(f"! gpio {c}")[0]
+        assert out.endswith("\nok") and status in b.say("/status")[0], (c, out)
+    for c, e in {"gpio conf gpio0 13 o1": "\nok", "gpio conf gpio0 4 iu": "\nok", "gpio blink gpio0 8": "error: ", "gpio": "gpio conf gpio0 4 o",
+                 "gpio get uart0 1": "only gpio0", "gpio set gpio0 8": "wrong parameter count"}.items():
         out = b.say(f"! {c}")[0]
         assert e in out, (c, out)
     # Only what is in the node agent

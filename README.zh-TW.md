@@ -72,7 +72,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | --- | --- |
 | `status` | 感測器數值、時間、腳位、規則與函式 |
 | `led on DEVICE LED`、`led off DEVICE LED` | Zephyr 內建的指令，立刻切換輸出。例如 `led on leds 0`：編號是 `gpio-leds` 子節點的順序，從 0 開始。規則中則使用名稱 |
-| `gpio get DEVICE PIN`、`gpio set DEVICE PIN 0\|1` | Zephyr 操作單一腳位的指令，例如 `gpio get gpio0 9`。`agent` 節點有 `gpio` 屬性時才能用，而且只能使用其中列出的腳位，輸入只能讀取 |
+| `gpio get DEVICE PIN`、`gpio set DEVICE PIN 0\|1` | Zephyr 操作單一腳位的指令，例如 `gpio get gpio0 9`。預設關閉。用 `CONFIG_GPIO_SHELL=y` 打開後，可以操作晶片的所有腳位，包括 Flash 與 USB 的腳位，見 [From the devicetree to the LLM](docs/devicetree.md#properties)（英文） |
 | `rule create NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方。重開機後仍然有效 |
 | `rule test NAME ...` | 同上，但只到重開機為止 |
 | `rule rm NAME`、`rule list` | 刪除規則、列出全部規則 |
@@ -96,8 +96,8 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 
 * 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
-* 白名單是 `app/src/shell.c` 的 `allowed[]`，決定能用哪些指令。`led`、`gpio`、`i2c` 還只能操作 devicetree 的 `agent` 節點裡有的東西。每個指令自己帶著說明，也就是給 LLM 的說明。
-* devicetree 中標示 `confirm` 的腳位，每次用 `led` 或 `gpio` 開啟，或建立會用到它的規則、執行函式時，都要使用者同意；關閉則不用。
+* 白名單是 `app/src/shell.c` 的 `allowed[]`，決定能用哪些指令。`led`、`i2c` 還只能操作 devicetree 的 `agent` 節點裡有的東西。每個指令自己帶著說明，也就是給 LLM 的說明。
+* devicetree 中標示 `confirm` 的腳位，每次用 `led` 開啟，或建立會用到它的規則、執行函式時，都要使用者同意；關閉則不用。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
 
 ### 規則

@@ -17,13 +17,6 @@ description: |
 compatible: "agent"
 
 properties:
-  gpio:
-    type: phandle
-    description: |
-      Optional: the GPIO controller, if the LLM may use the command gpio. Also then only for the pins that are
-      child nodes here. Without it, the command does not exist: outputs have the command led, and the state of
-      all pins is in status.
-
   i2c:
     type: phandle
     description: |

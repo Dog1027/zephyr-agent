@@ -78,7 +78,7 @@ board, with commands of Zephyr and some that only this firmware has.
 | --- | --- |
 | `status` | Sensor values, time, pins, rules and functions |
 | `led on DEVICE LED`, `led off DEVICE LED` | Zephyr's own command, switches an output right now. For example `led on leds 0`: the numbers count the child nodes of `gpio-leds` from 0. In rules, outputs have names |
-| `gpio get DEVICE PIN`, `gpio set DEVICE PIN 0\|1` | Zephyr's command for single pins, for example `gpio get gpio0 9`. Only if the node `agent` has the property `gpio`, and only for the pins in it. Inputs can only be read |
+| `gpio get DEVICE PIN`, `gpio set DEVICE PIN 0\|1` | Zephyr's command for single pins, for example `gpio get gpio0 9`. Off by default. With `CONFIG_GPIO_SHELL=y` it works with every pin of the chip, also with those of the flash and USB, see [From the devicetree to the LLM](docs/devicetree.md#properties) |
 | `rule create NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below. Kept over a restart |
 | `rule test NAME ...` | The same, but only until the board restarts |
 | `rule rm NAME`, `rule list` | Delete a rule, list all of them |
@@ -103,10 +103,10 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * For the LLM, say that the device is on I2C, with its address and register. Zephyr takes
   arguments that are not numbers as 0.
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
-* The whitelist `allowed[]` in `app/src/shell.c` has the commands that can be used. `led`, `gpio` and `i2c` also
+* The whitelist `allowed[]` in `app/src/shell.c` has the commands that can be used. `led` and `i2c` also
   only work with what is in the node `agent` of the devicetree. Each command brings its own help, which is also the
   description for the LLM.
-* Pins marked `confirm` in the devicetree need a yes from the user each time `led` or `gpio` switches them on, and
+* Pins marked `confirm` in the devicetree need a yes from the user each time `led` switches them on, and
   when a rule or function that uses them starts. Switching off needs none.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
