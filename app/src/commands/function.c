@@ -5,33 +5,25 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "function/builtins.h"
 #include "commands.h"
 #include "shell.h"
-#include "function/function_exec.h"
 #include "function/function_list.h"
+#include "function/function_load.h"
 #include "inputs.h"
 #include "function/isa.h"
 #include "rules.h"
 
-/* Working memory of the assembler */
-static struct fasm as;
-
-static bool assemble(const char *source, size_t len)
-{
-    return fasm_assemble(&as, &fn_env, source, len) == FASM_OK;
-}
-
 /* "error: line 5 "li a7, 3": ". LLMs are bad at counting lines, so quote it. */
 static int print_error(const struct shell *sh, const char *source, size_t len)
 {
+    const struct fasm *as = function_assembled();
     const char *end = source + len;
 
-    if (as.err_line == 0) {
-        shell_print(sh, "error: %s: %s", fasm_err_name(as.err), as.err_msg);
+    if (as->err_line == 0) {
+        shell_print(sh, "error: %s: %s", fasm_err_name(as->err), as->err_msg);
         return -ENOEXEC;
     }
-    for (unsigned int i = 1; i < as.err_line; i++) {
+    for (unsigned int i = 1; i < as->err_line; i++) {
         const char *next = memchr(source, '\n', (size_t)(end - source));
 
         source = next != NULL ? next + 1 : end;
@@ -43,121 +35,67 @@ static int print_error(const struct shell *sh, const char *source, size_t len)
     while (source + len < end && len < 80 && source[len] != '\r' && source[len] != '\n') {
         len++;
     }
-    shell_print(sh, "error: line %u \"%.*s\": %s: %s", as.err_line, (int)len, source,
-        fasm_err_name(as.err), as.err_msg);
+    shell_print(sh, "error: line %u \"%.*s\": %s: %s", as->err_line, (int)len, source,
+        fasm_err_name(as->err), as->err_msg);
     return -ENOEXEC;
-}
-
-/* Whether it gets as many numbers as it uses. Prints an error and returns it otherwise. */
-static int check_args(const struct shell *sh, size_t num_args)
-{
-    if (num_args == as.num_args) {
-        return 0;
-    }
-    if (as.num_args == 0) {
-        shell_print(sh, "error: %s uses no numbers, but got %u", as.name, (unsigned int)num_args);
-    }
-    else {
-        shell_print(sh, "error: %s needs %u numbers, but got %u: it reads %s to %s without writing them before. For example "
-            "function call %s 25, or a sensor value such as temp.die_temp. Conditions give no numbers", as.name, as.num_args,
-            (unsigned int)num_args, isa_arg_name(0), isa_arg_name(as.num_args - 1U), as.name);
-    }
-    return -EINVAL;
 }
 
 /* --- load --- */
 
-static const struct fasm_builtin *find_builtin(const char *name)
+static void print_rules_using(const struct shell *sh, int save_error)
 {
-    for (size_t i = 0; i < NUM_BUILTINS; i++) {
-        if (strcmp(name, builtins[i].name) == 0) {
-            return &builtins[i];
-        }
-    }
-    return NULL;
-}
-
-/* The rules that use it can only go on with a new version that gets the same numbers. Returns like a command. */
-static int check_rules_using(const struct shell *sh, bool *used)
-{
-    const char *rule;
+    const struct fasm *as = function_assembled();
+    const char *rule, *before = NULL;
     size_t i = 0, num_args;
 
-    *used = false;
-    while ((rule = rules_next_using(as.name, &i, &num_args)) != NULL) {
-        *used = true;
-        if (num_args != as.num_args) {
-            shell_print(sh, "error: rule %s uses %s with %u numbers, but this version needs %u. Use another name for it, or "
-                "delete the rule first with rule rm %s", rule, as.name, (unsigned int)num_args, as.num_args, rule);
-            return -EINVAL;
-        }
-    }
-    return 0;
-}
-
-static void replace(uint8_t slot)
-{
-    function_replace(slot, &as);
-}
-
-/* Those that run get the new version at once, and saved ones also after a restart */
-static void update_rules_using(const struct shell *sh)
-{
-    const char *name = as.name, *rule, *before = NULL;
-    size_t i = 0, saved = 0, num_args;
-    int ret = 0;
-
-    rules_update_function(name, replace);
-    if (rules_next_saved_using(name, &saved) != NULL) {
-        ret = function_list_save(name);
-    }
-    shell_fprintf(sh, SHELL_NORMAL, "ok: the new version of %s is loaded, and these rules use it from now on:", name);
-    while ((rule = rules_next_using(name, &i, &num_args)) != NULL) {
+    shell_fprintf(sh, SHELL_NORMAL, "ok: the new version of %s is loaded, and these rules use it from now on:", as->name);
+    while ((rule = rules_next_using(as->name, &i, &num_args)) != NULL) {
         if (rule != before) {
             shell_fprintf(sh, SHELL_NORMAL, " %s", rule);
         }
         before = rule;
     }
-    if (ret != 0) {
-        shell_fprintf(sh, SHELL_NORMAL, ". But it cannot be saved (%d), so after a restart they use the old one", ret);
+    if (save_error != 0) {
+        shell_fprintf(sh, SHELL_NORMAL, ". But it cannot be saved (%d), so after a restart they use the old one", save_error);
     }
-    shell_print(sh, ". To run it once: function call %s%s", name, as.num_args > 0 ? " NUMBER..." : "");
+    shell_print(sh, ". To run it once: function call %s%s", as->name, as->num_args > 0 ? " NUMBER..." : "");
 }
 
 static int load(const struct shell *sh, const char *source, size_t len)
 {
-    const char *name = as.name;
-    bool used;
-    int ret;
+    const struct fasm *as = function_assembled();
+    const char *name = as->name;
+    struct function_loaded loaded;
+    int ret = function_load(source, len, &loaded);
 
-    if (!assemble(source, len)) {
+    switch (ret) {
+    case 0:
+        break;
+    case -ENOEXEC:
         return print_error(sh, source, len);
-    }
-    if (find_builtin(name) != NULL) {
+    case -EEXIST:
         shell_print(sh, "error: %s is a function of the firmware, use another name", name);
         return -EINVAL;
-    }
-    ret = check_rules_using(sh, &used);
-    if (ret != 0) {
+    case -EINVAL:
+        shell_print(sh, "error: rule %s uses %s with %u numbers, but this version needs %u. Use another name for it, or "
+            "delete the rule first with rule rm %s", loaded.rule, name, (unsigned int)loaded.rule_args, as->num_args,
+            loaded.rule);
         return ret;
-    }
-    ret = function_list_add(name, source, len);
-    if (ret == -E2BIG) {
+    case -E2BIG:
         shell_print(sh, "error: the function is longer than %d bytes, make it shorter", FUNCTION_LIST_MAX_SOURCE);
         return ret;
-    }
-    if (ret != 0) {
+    default:
         shell_print(sh, "error: there is no room for more functions, see status. Delete one with function rm");
         return ret;
     }
-    if (used) {
-        update_rules_using(sh);
+    if (loaded.used) {
+        print_rules_using(sh, loaded.save_error);
         return 0;
     }
     shell_fprintf(sh, SHELL_NORMAL, "ok: function %s is loaded, but not running. ", name);
-    if (as.num_args > 0) {
+    if (as->num_args > 0) {
         shell_fprintf(sh, SHELL_NORMAL, "It needs %u numbers. To run it once: function call %s NUMBER..., also with values such "
-            "as temp.die_temp", as.num_args, name);
+            "as temp.die_temp", as->num_args, name);
         if (IS_ENABLED(CONFIG_APP_RULE)) {
             shell_fprintf(sh, SHELL_NORMAL, ". In a rule: rule create NAME every 1 do call %s NUMBER...", name);
         }
@@ -234,16 +172,10 @@ SHELL_SUBCMD_ADD((function), load, NULL, "function load <<EOF - load the assembl
 
 /* --- call: loaded functions, and those of builtins.h that they use --- */
 
-/* Pins have the command led, and the others only make sense in a function */
-static bool is_for_shell(const struct fasm_builtin *builtin)
-{
-    return (builtin->flags & (FASM_BUILTIN_USES_PIN | FASM_BUILTIN_NOT_IN_SHELL)) == 0;
-}
-
 static void print_builtins(const struct shell *sh)
 {
     for (size_t i = 0; i < NUM_BUILTINS; i++) {
-        if (is_for_shell(&builtins[i])) {
+        if (function_builtin_is_for_shell(&builtins[i])) {
             shell_print(sh, "%s%s", builtins[i].name, builtins[i].help);
         }
     }
@@ -278,117 +210,84 @@ static int parse_numbers(const struct shell *sh, size_t argc, char **argv, int32
     return 0;
 }
 
-/* One that the shell may use. Prints an error and returns it like a command otherwise. */
-static int find_for_shell(const struct shell *sh, const char *name, size_t num_args, const struct fasm_builtin **builtin)
+int command_print_call_error(const struct shell *sh, const char *name, size_t num_args, int err)
 {
-    *builtin = find_builtin(name);
-    if (*builtin == NULL || !is_for_shell(*builtin)) {
+    const struct fasm *as = function_assembled();
+    const struct fasm_builtin *builtin = function_builtin(name);
+    size_t len = 0;
+    const char *source = function_list_source(name, &len);
+
+    if (err == -ENOENT) {
         return print_no_function_to_call(sh, name);
     }
-    if (num_args != (*builtin)->num_args) {
-        shell_print(sh, "error: %s needs %u numbers: %s%s", name, (*builtin)->num_args, name, (*builtin)->help);
-        return -EINVAL;
+    if (err == -ENOEXEC) {
+        return print_error(sh, source != NULL ? source : "", len);
     }
-    return 0;
+    if (source == NULL && builtin != NULL) {
+        shell_print(sh, "error: %s needs %u numbers: %s%s", name, builtin->num_args, name, builtin->help);
+    }
+    else if (as->num_args == 0) {
+        shell_print(sh, "error: %s uses no numbers, but got %u", as->name, (unsigned int)num_args);
+    }
+    else {
+        shell_print(sh, "error: %s needs %u numbers, but got %u: it reads %s to %s without writing them before. For example "
+            "function call %s 25, or a sensor value such as temp.die_temp. Conditions give no numbers", as->name, as->num_args,
+            (unsigned int)num_args, isa_arg_name(0), isa_arg_name(as->num_args - 1U), as->name);
+    }
+    return err;
 }
 
-static int call_builtin(const struct shell *sh, const struct fasm_builtin *builtin, const int32_t *a, int32_t *result)
-{
-    builtins_begin(FUNCTION_ONCE, "call");
-    *result = builtins_dispatch(a[0], a[1], a[2], a[3], a[4], a[5], a[6], (uint32_t)(builtin - builtins));
-    builtins_end(FUNCTION_ONCE);
-    if (*result == -1) {
-        shell_print(sh, "error: %s returned -1. %s%s", builtin->name, builtin->name, builtin->help);
-        return -EIO;
-    }
-    return 0;
-}
-
-static int print_result(const struct shell *sh, const struct function_outcome *state)
-{
-    if (state->status == FUNCTIONS_TIMEOUT) {
-        shell_print(sh, "error: %s was stopped because it ran longer than about 100 ms. Is there an endless loop?", as.name);
-        return -ENOEXEC;
-    }
-    if (state->status != 0) {
-        shell_print(sh, "error: %s stopped with fail %d", as.name, (int)state->status);
-        return -EIO;
-    }
-    shell_print(sh, "ok: %s returned %d", as.name, (int)state->result);
-    return 0;
-}
-
-static int call_function(const struct shell *sh, const char *source, size_t len, size_t num_args, char **argv)
+static int call_function(const struct shell *sh, const char *name, size_t num_args, char **argv)
 {
     int32_t args[FASM_MAX_ARGS] = { 0 };
-    struct function_outcome state;
+    struct function_outcome outcome;
     int ret = parse_numbers(sh, num_args, argv, args);
 
     if (ret != 0) {
         return ret;
     }
-    if (!assemble(source, len)) {
-        return print_error(sh, source, len);
-    }
-    ret = check_args(sh, num_args);
+    ret = function_call(name, num_args, args, &outcome);
     if (ret != 0) {
-        return ret;
+        return command_print_call_error(sh, name, num_args, ret);
     }
-    function_run_once(&as, args, &state);
-    return print_result(sh, &state);
+    name = function_assembled()->name;
+    if (outcome.status == FUNCTIONS_TIMEOUT) {
+        shell_print(sh, "error: %s was stopped because it ran longer than about 100 ms. Is there an endless loop?", name);
+        return -ENOEXEC;
+    }
+    if (outcome.status != 0) {
+        shell_print(sh, "error: %s stopped with fail %d", name, (int)outcome.status);
+        return -EIO;
+    }
+    shell_print(sh, "ok: %s returned %d", name, (int)outcome.result);
+    return 0;
 }
 
-/* A loaded function, or one that calls one of the firmware */
-int command_prepare_call(const struct shell *sh, const char *name, size_t num_args, uint8_t *slot)
+static int call_builtin(const struct shell *sh, const char *name, size_t num_args, char **argv)
 {
-    static char generated[256];
     const struct fasm_builtin *builtin;
-    size_t len;
-    const char *source = function_list_source(name, &len);
-    int ret;
+    int32_t args[FASM_MAX_ARGS] = { 0 }, result;
+    int ret = function_find_builtin(name, num_args, &builtin);
 
-    if (source == NULL) {
-        ret = find_for_shell(sh, name, num_args, &builtin);
-        if (ret != 0) {
-            return ret;
-        }
-        isa_write_call(generated, sizeof(generated), name, num_args);
-        source = generated;
-        len = strlen(generated);
+    if (ret != 0) {
+        return command_print_call_error(sh, name, num_args, ret);
     }
-    if (!assemble(source, len)) {
-        return print_error(sh, source, len);
-    }
-    ret = check_args(sh, num_args);
+    ret = parse_numbers(sh, num_args, argv, args);
     if (ret != 0) {
         return ret;
     }
-    ret = function_install(&as);
-    if (ret < 0) {
-        return -EBUSY;
+    result = function_call_builtin(builtin, args);
+    if (result == -1) {
+        shell_print(sh, "error: %s returned -1. %s%s", name, name, builtin->help);
+        return -EIO;
     }
-    *slot = (uint8_t)ret;
+    shell_print(sh, "ok: %s returned %d (0x%x)", name, (int)result, (unsigned int)result);
     return 0;
 }
 
 static int cmd_call(const struct shell *sh, size_t argc, char **argv)
 {
-    size_t len;
-    const char *source = function_list_source(argv[1], &len);
-    const struct fasm_builtin *builtin;
-    int32_t a[FASM_MAX_ARGS] = { 0 }, result;
-    int ret;
-
-    if (source != NULL) {
-        return call_function(sh, source, len, argc - 2, argv + 2);
-    }
-    ret = find_for_shell(sh, argv[1], argc - 2, &builtin);
-    ret = ret != 0 ? ret : parse_numbers(sh, argc - 2, argv + 2, a);
-    ret = ret != 0 ? ret : call_builtin(sh, builtin, a, &result);
-    if (ret == 0) {
-        shell_print(sh, "ok: %s returned %d (0x%x)", builtin->name, (int)result, (unsigned int)result);
-    }
-    return ret;
+    return (functions_exists(argv[1]) ? call_function : call_builtin)(sh, argv[1], argc - 2, argv + 2);
 }
 SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a function once", cmd_call, 2, FASM_MAX_ARGS);
 

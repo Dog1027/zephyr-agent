@@ -1,5 +1,8 @@
 /* The commands that only this firmware has, one file each.
  *
+ * They are only the interface: they read the arguments, print the result, and explain errors. What they do is in the folder
+ * of its part, such as rule/ and function/, which knows nothing about commands.
+ *
  * To add one:
  *   1. write a file here that registers it with SHELL_CMD_ARG_REGISTER, as for any
  *      Zephyr shell
@@ -36,15 +39,12 @@ struct command_input {
 };
 extern struct command_input command_input;
 
-/* All rules, active or saved: rule.c */
+/* All rules, active or saved: rule.c. Only with CONFIG_APP_RULE. */
 void command_print_rules(const struct shell *sh);
 
-/* The loaded ones: function.c */
+/* function.c, only with CONFIG_APP_FUNCTION: the loaded ones */
 void command_print_functions(const struct shell *sh);
-
-/* For rules: puts a function, a loaded one or one of the firmware, into a slot of functions.h. Prints an error and returns
- * it like a command otherwise, but only returns -EBUSY if there is no free slot: function.c
- */
-int command_prepare_call(const struct shell *sh, const char *name, size_t num_args, uint8_t *slot);
+/* Why functions_prepare() returned err for this call. Returns what the command returns. */
+int command_print_call_error(const struct shell *sh, const char *name, size_t num_args, int err);
 
 #endif

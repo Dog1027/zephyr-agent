@@ -5,7 +5,6 @@
 
 #include <zephyr/sys/util.h>
 
-#include "commands/commands.h"
 #include "functions.h"
 
 void functions_load(void)
@@ -55,16 +54,10 @@ size_t functions_in_use(void)
     return 0;
 }
 
-int command_prepare_call(const struct shell *sh, const char *name, size_t num_args, uint8_t *slot)
+int functions_prepare(const char *name, size_t num_args, uint8_t *slot)
 {
     ARG_UNUSED(name);
     ARG_UNUSED(num_args);
     ARG_UNUSED(slot);
-    shell_print(sh, "error: this firmware has no functions");
     return -ENOTSUP;
-}
-
-void command_print_functions(const struct shell *sh)
-{
-    ARG_UNUSED(sh);
 }

@@ -31,6 +31,11 @@ int functions_save(const char *name);
 
 /* --- Slots --- */
 
+/* Puts a function, a loaded one or one of the firmware, into a free slot. Returns -EBUSY if there is none. All other errors
+ * are explained by command_print_call_error().
+ */
+int functions_prepare(const char *name, size_t num_args, uint8_t *slot);
+
 /* 0, the N of fail, or FUNCTIONS_TIMEOUT. result is what it returned. caller: a name for its notifications, which must stay
  * valid while it runs.
  */

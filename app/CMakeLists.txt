@@ -29,6 +29,7 @@ if(CONFIG_APP_RULE)
     src/commands/rule.c
     src/rule/rule.c
     src/rule/rule_list.c
+    src/rule/rule_make.c
     src/rule/rules.c
     src/rule/runtime.c
   )
@@ -51,6 +52,7 @@ if(CONFIG_APP_FUNCTION)
     src/function/fasm.c
     src/function/fn_env.c
     src/function/function_list.c
+    src/function/function_load.c
     src/function/functions.c
     src/function/isa/${ISA}/asm.c
     src/function/isa/${ISA}/cpu.c

@@ -43,8 +43,12 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
         shell_print(sh, "pin %s (GPIO%u): %s", pins[i].name, pins[i].gpio,
             board_pin_is_on(pins[i].gpio) ? "on" : "off");
     }
-    command_print_rules(sh);
-    command_print_functions(sh);
+    if (IS_ENABLED(CONFIG_APP_RULE)) {
+        command_print_rules(sh);
+    }
+    if (IS_ENABLED(CONFIG_APP_FUNCTION)) {
+        command_print_functions(sh);
+    }
     return 0;
 }
 #if defined(CONFIG_APP_RULE)

@@ -1,7 +1,6 @@
 /* Instead of the rules, without CONFIG_APP_RULE */
 #include <zephyr/sys/util.h>
 
-#include "commands/commands.h"
 #include "rules.h"
 
 bool rules_load(void)
@@ -42,9 +41,4 @@ void rules_update_function(const char *function, void (*replace)(uint8_t slot))
 {
     ARG_UNUSED(function);
     ARG_UNUSED(replace);
-}
-
-void command_print_rules(const struct shell *sh)
-{
-    ARG_UNUSED(sh);
 }

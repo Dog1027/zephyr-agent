@@ -2,13 +2,26 @@
 
 [Back to the README](../README.md)
 
+## Where things are
+
+| Folder in `app/src/` | What |
+| --- | --- |
+| `commands/` | The commands that only this firmware has, one file each. Only the interface: arguments, results and explained errors |
+| `rule/`, `function/`, `memory/` | What these commands do. Each can be [left out](#without-rules-assembly-or-memory) |
+| `chat/` | The conversation: agent, prompt, history, console, menu, events, and the shell that runs all commands |
+| `llm/` | The connection to the LLM, Wi-Fi and JSON |
+| `hardware/` | Pins, sensors, values by name, clock and crashes; `port/` has what differs between chips |
+
+A header that only one part needs is in its folder, and others name it with the folder, such as `rule/runtime.h`: only
+`commands/` and the self-test do. All shared headers are in `app/include/`.
+
 ## Extending
 
 | To add | Change |
 | --- | --- |
 | Pin, analog input or sensor with a Zephyr driver | A node in `agent`, see [From the devicetree to the LLM](devicetree.md) |
 | Another class of hardware, for example dimmable lamps | `devices.h`, which says what each class can do in a rule; `devices.c` and `agent_node.h` |
-| Command of this firmware | A file in `app/src/commands/` and a line in `app/CMakeLists.txt`; see `commands/commands.h` |
+| Command of this firmware | A file in `app/src/commands/` and a line in `app/CMakeLists.txt`; see `commands/commands.h`. If it does more than a few lines, that goes to a folder of its own |
 | Zephyr's own shell command | No code: its `CONFIG_` option, and if needed a text for the LLM, see [Commands of Zephyr](devicetree.md#commands-of-zephyr) |
 | Check, question or log for all commands | `shell_run()` in `app/src/chat/shell.c`: every command goes in and out there |
 | What the LLM is told | `app/llm/prompt/system.txt` is the system prompt, `app/llm/help/` has examples and advice for commands: `builtin/` for our own, `zephyr/` for those of Zephyr. Then [rate the LLM](#rating-an-llm) |

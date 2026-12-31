@@ -1,210 +1,18 @@
-/* What goes on without the LLM: the rules. See rule.h for the language. */
+/* The command rule: what goes on without the LLM. See rule/rule.h for the language. */
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "commands.h"
 #include "functions.h"
-#include "rule/rule.h"
 #include "rule/rule_list.h"
+#include "rule/rule_make.h"
 #include "rule/runtime.h"
-
-#define CREATE "rule create "
-#define TEST   "rule test "
-/* So that a test can also become a saved rule */
-#define MAX_LINE (RULE_LIST_MAX_COMMAND - (int)(sizeof(CREATE) - sizeof(TEST)))
-
-static bool is_word(const char *s, const char *const *words)
-{
-    while (*words != NULL && strcmp(s, *words) != 0) {
-        words++;
-    }
-    return *words != NULL;
-}
-
-/* Prints an error and returns it if a rule cannot have this name */
-static int check_name(const struct shell *sh, const char *name)
-{
-    static const char *const reserved[] = { "when", "if", "every", "after", "at", "create", "add", "test", "rm", "list",
-        "NAME", NULL };
-
-    if (is_word(name, reserved)) {
-        shell_print(sh, "error: the name is missing before '%s', for example rule create night when ...", name);
-        return -EINVAL;
-    }
-    for (const char *c = name; *c != '\0'; c++) {
-        if (!(*c >= 'a' && *c <= 'z') && !(*c >= 'A' && *c <= 'Z') && !(*c >= '0' && *c <= '9') && *c != '_'
-            && *c != '-') {
-            shell_print(sh, "error: the name '%s' may only have letters, digits, _ and -", name);
-            return -EINVAL;
-        }
-    }
-    if (name[0] == '\0' || strlen(name) > APP_MAX_NAME) {
-        shell_print(sh, "error: the name must have 1 to %d characters", APP_MAX_NAME);
-        return -EINVAL;
-    }
-    return 0;
-}
 
 static int print_full(const struct shell *sh)
 {
     shell_print(sh, "error: there are too many rules or functions in them, see status. Delete one first");
     return -EBUSY;
-}
-
-/* All functions that the rule calls, or none. Returns like a command. */
-static int prepare_calls(const struct shell *sh, const struct rule_calls *calls, uint8_t slots[RULE_MAX_CALLS])
-{
-    for (size_t i = 0; i < calls->num; i++) {
-        int ret = command_prepare_call(sh, calls->call[i].name, calls->call[i].num_args, &slots[i]);
-
-        if (ret != 0) {
-            while (i > 0) {
-                functions_free(slots[--i]);
-            }
-            return ret == -EBUSY ? print_full(sh) : ret;
-        }
-    }
-    return 0;
-}
-
-/* What the LLM often forgets */
-static void print_hints(const struct shell *sh, const char *name)
-{
-    struct runtime_info info, other;
-
-    if (!runtime_find_rule(name, &info)) {
-        return;
-    }
-    for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
-        if (runtime_get_rule(i, &other) && strcmp(other.name, name) != 0 && (other.gpio_used & info.gpio_used) != 0) {
-            shell_print(sh, "Rule %s switches the same pin, and the last action counts. If they disturb each other, "
-                "make a single rule for all cases, rule create NAME when ... do ... else when ... do ... else "
-                            "..., and delete the others with rule rm", other.name);
-            break;
-        }
-    }
-}
-
-/* --- Saving --- */
-
-/* With the functions that it uses. Does not write what is already saved. */
-static int save_rule(const char *name, const char *command)
-{
-    struct runtime_info info = { 0 };
-    int ret;
-
-    runtime_find_rule(name, &info);
-    ret = rule_list_add(name, command, true, info.once);
-    for (size_t i = 0; ret == 0 && functions_name(i) != NULL; i++) {
-        if (rule_list_uses(command, functions_name(i))) {
-            ret = functions_save(functions_name(i));
-        }
-    }
-    return ret;
-}
-
-/* Starts it, and keeps the command if save. Returns like a command. */
-static int start(const struct shell *sh, const char *name, const char *line, bool save, const struct rule *rule,
-    const struct rule_calls *calls)
-{
-    uint8_t slots[RULE_MAX_CALLS];
-    int ret;
-
-    if (strlen(line) > MAX_LINE) {
-        shell_print(sh, "error: the rule is too long, all of it may have %d bytes", MAX_LINE);
-        return -E2BIG;
-    }
-    if (!rule_list_has_room(name, save)) {
-        return print_full(sh);
-    }
-    ret = prepare_calls(sh, calls, slots);
-    if (ret != 0) {
-        return ret;
-    }
-    if (runtime_start_rule(name, rule, calls, slots) != RUNTIME_OK) {
-        return print_full(sh);
-    }
-    if (save && rule->kind == RULE_AFTER) { /* nobody knows how much time is left after a restart */
-        rule_list_remove(name);
-    }
-    ret = save && rule->kind != RULE_AFTER ? save_rule(name, line) : rule_list_add(name, line, false, false);
-    shell_fprintf(sh, SHELL_NORMAL, "ok: %s is %s", name,
-        rule->kind == RULE_AFTER || rule->once ? "waiting for its time" : "active");
-    if (ret != 0) {
-        shell_print(sh, ". But it cannot be saved (%d), so it is gone after a restart", ret);
-    }
-    else if (!save) {
-        shell_print(sh, " as a test, gone after a restart. Only if the user wants to keep it: " CREATE "%s with the "
-            "same text", name);
-    }
-    else {
-        shell_print(sh, "%s", rule->kind == RULE_AFTER ? "" : ", also after a restart");
-    }
-    print_hints(sh, name);
-    return 0;
-}
-
-/* The first word, or all words before when, every and so on: "light on after 5 ..." gets the name
- * light_on. Returns the text after the name.
- */
-static const char *parse_name(const char *text, char *name, size_t cap)
-{
-    static const char *const kinds[] = { "when", "if", "every", "at", "after", NULL };
-    const char *after_first = NULL;
-    size_t first = 0, n = 0;
-
-    for (int words = 0; words < 5; words++) {
-        size_t len = strcspn(text, " ");
-        char word[APP_MAX_NAME + 1];
-
-        snprintf(word, sizeof(word), "%.*s", (int)len, text);
-        if (words > 0 && is_word(word, kinds)) {
-            return text;
-        }
-        if (len == 0) {
-            break;
-        }
-        for (size_t i = 0; i <= len && n < cap - 1; i++) {
-            char c = i > 0 ? text[i - 1] : '_';
-
-            if (c != '"' && c != '\'' && (i > 0 || words > 0)) {
-                name[n++] = c;
-            }
-        }
-        name[n] = '\0';
-        text += len;
-        text += strspn(text, " ");
-        if (words == 0) {
-            after_first = text;
-            first = n;
-        }
-    }
-    name[first] = '\0';
-    return after_first != NULL ? after_first : text;
-}
-
-/* text: NAME when ... do ... */
-static int make_rule(const struct shell *sh, const char *text, bool save)
-{
-    static char line[CONFIG_SHELL_CMD_BUFF_SIZE + sizeof(CREATE)];
-    char name[APP_MAX_NAME + 2]; /* one more, to see that it is too long */
-    static struct rule rule;
-    static struct rule_calls calls;
-    char error[256];
-    int ret;
-
-    text = parse_name(text, name, sizeof(name));
-    ret = check_name(sh, name);
-    if (ret != 0) {
-        return ret;
-    }
-    if (!rule_parse(&rule, &calls, text, error, sizeof(error))) {
-        shell_print(sh, "error: %s", error);
-        return -EINVAL;
-    }
-    snprintf(line, sizeof(line), "%s%s %s", save ? CREATE : TEST, name, text);
-    return start(sh, name, line, save, &rule, &calls);
 }
 
 static void print_names(const struct shell *sh)
@@ -217,45 +25,46 @@ static void print_names(const struct shell *sh)
     shell_print(sh, "");
 }
 
-/* Also the saved one, except if it is hidden by a test: then this only ends the test */
-static int remove_rule(const struct shell *sh, const char *text)
+static int print_made(const struct shell *sh, const struct rule_made *made, bool save)
 {
-    const char *saved;
-    char name[APP_MAX_NAME + 1];
-    bool active, was_test;
-    int ret;
+    struct runtime_info other;
 
-    snprintf(name, sizeof(name), "%.*s", (int)sizeof(name) - 1, text);
-    for (size_t n = strlen(name); n > 0 && name[n - 1] == ' '; n--) {
-        name[n - 1] = '\0';
+    shell_fprintf(sh, SHELL_NORMAL, "ok: %s is %s", made->name, made->after || made->once ? "waiting for its time" : "active");
+    if (made->save_error != 0) {
+        shell_print(sh, ". But it cannot be saved (%d), so it is gone after a restart", made->save_error);
     }
-    for (char *c = name; *c != '\0'; c++) { /* as in parse_name() */
-        *c = *c == ' ' ? '_' : *c;
+    else if (!save) {
+        shell_print(sh, " as a test, gone after a restart. Only if the user wants to keep it: rule create %s with the "
+            "same text", made->name);
     }
-    saved = rule_list_saved_command(name);
-    was_test = saved != NULL && rule_list_command(name) != saved;
-    active = runtime_stop_rule(name) == RUNTIME_OK;
-    if (was_test && active) {
-        rule_list_remove_unsaved(name);
-        shell_print(sh, "ok: the test is over, now the rule from before is back:");
-        return make_rule(sh, saved + strlen(CREATE), true);
+    else {
+        shell_print(sh, "%s", made->after ? "" : ", also after a restart");
     }
-    ret = rule_list_remove(name);
-    if (ret != 0 && ret != -ENOENT) {
-        shell_print(sh, "error: cannot write to the flash, so %s may be there again after a restart", name);
-        return -EIO;
+    if (rule_shares_pin(made->name, &other)) { /* what the LLM often forgets */
+        shell_print(sh, "Rule %s switches the same pin, and the last action counts. If they disturb each other, "
+            "make a single rule for all cases, rule create NAME when ... do ... else when ... do ... else "
+            "..., and delete the others with rule rm", other.name);
     }
-    if (active || ret == 0) {
-        shell_print(sh, "ok: rule %s is deleted, its pins are off", name);
-        return 0;
+    return 0;
+}
+
+/* text: NAME when ... do ... */
+static int make(const struct shell *sh, const char *text, bool save)
+{
+    struct rule_made made;
+    int ret = rule_make(text, save, &made);
+
+    if (ret == 0) {
+        return print_made(sh, &made, save);
     }
-    if (functions_exists(name)) {
-        shell_print(sh, "error: %s is a function, not a rule. To delete it: function rm %s", name, name);
-        return -ENOENT;
+    if (made.error[0] != '\0') {
+        shell_print(sh, "error: %s", made.error);
+        return ret;
     }
-    shell_fprintf(sh, SHELL_NORMAL, "error: there is no rule '%s', only", name);
-    print_names(sh);
-    return -ENOENT;
+    if (IS_ENABLED(CONFIG_APP_FUNCTION) && made.call != NULL) {
+        return command_print_call_error(sh, made.call->name, made.call->num_args, ret);
+    }
+    return print_full(sh);
 }
 
 /* The text after word if text starts with it, otherwise NULL */
@@ -351,12 +160,35 @@ static const char *name_and_rest(size_t argc, char **argv)
 
 static int cmd_create(const struct shell *sh, size_t argc, char **argv)
 {
-    return make_rule(sh, name_and_rest(argc, argv), strcmp(argv[0], "test") != 0);
+    return make(sh, name_and_rest(argc, argv), strcmp(argv[0], "test") != 0);
 }
 
 static int cmd_rm(const struct shell *sh, size_t argc, char **argv)
 {
-    return remove_rule(sh, name_and_rest(argc, argv));
+    char name[APP_MAX_NAME + 1];
+    const char *before;
+    int ret;
+
+    rule_read_name(name_and_rest(argc, argv), name, sizeof(name));
+    ret = rule_remove(name, &before);
+    if (before != NULL) {
+        shell_print(sh, "ok: the test is over, now the rule from before is back:");
+        return make(sh, before, true);
+    }
+    if (ret == 0) {
+        shell_print(sh, "ok: rule %s is deleted, its pins are off", name);
+    }
+    else if (ret != -ENOENT) {
+        shell_print(sh, "error: cannot write to the flash, so %s may be there again after a restart", name);
+    }
+    else if (functions_exists(name)) {
+        shell_print(sh, "error: %s is a function, not a rule. To delete it: function rm %s", name, name);
+    }
+    else {
+        shell_fprintf(sh, SHELL_NORMAL, "error: there is no rule '%s', only", name);
+        print_names(sh);
+    }
+    return ret;
 }
 
 static int cmd_list(const struct shell *sh, size_t argc, char **argv)
@@ -384,7 +216,7 @@ static int cmd_rule(const struct shell *sh, size_t argc, char **argv)
         return SHELL_CMD_HELP_PRINTED;
     }
     rest = after_word(text, "add");
-    return make_rule(sh, rest != NULL ? rest : text, true);
+    return make(sh, rest != NULL ? rest : text, true);
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
