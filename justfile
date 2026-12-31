@@ -52,19 +52,19 @@ test-qemu: check-env
     {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu {{app_dir}} -- -DEXTRA_CONF_FILE=selftest.conf
     {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-chat {{app_dir}} -- -DCONFIG_DEVICE_SHELL=y -DCONFIG_KERNEL_SHELL=y \
         -DLLM_HELP_DIR=../tests/qemu/llm_help
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-rules {{app_dir}} -- -DCONFIG_APP_FUNCTION=n
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-functions {{app_dir}} -- -DCONFIG_APP_RULE=n
-    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-commands {{app_dir}} -- -DCONFIG_APP_RULE=n -DCONFIG_APP_FUNCTION=n \
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-no-function {{app_dir}} -- -DCONFIG_APP_FUNCTION=n
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-no-rule {{app_dir}} -- -DCONFIG_APP_RULE=n
+    {{west}} build -b qemu_riscv32 -d {{topdir}}/build-qemu-minimal {{app_dir}} -- -DCONFIG_APP_RULE=n -DCONFIG_APP_FUNCTION=n \
         -DCONFIG_APP_MEMORY=n
     cd {{topdir}}/tests/qemu
     python3 run.py {{topdir}}/build-qemu/zephyr/zephyr.elf & selftest=$!
     python3 chat.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf & chat=$!
     python3 rules.py {{topdir}}/build-qemu-chat/zephyr/zephyr.elf & rules=$!
-    python3 rules.py {{topdir}}/build-qemu-rules/zephyr/zephyr.elf --no-assembly & no_assembly=$!
-    python3 without_rules.py {{topdir}}/build-qemu-functions/zephyr/zephyr.elf & no_rules=$!
-    python3 without_rules.py {{topdir}}/build-qemu-commands/zephyr/zephyr.elf --no-assembly --no-memory & only_commands=$!
+    python3 rules.py {{topdir}}/build-qemu-no-function/zephyr/zephyr.elf --no-function & no_function=$!
+    python3 parts.py {{topdir}}/build-qemu-no-rule/zephyr/zephyr.elf & no_rule=$!
+    python3 parts.py {{topdir}}/build-qemu-minimal/zephyr/zephyr.elf --no-function --no-memory & minimal=$!
     failed=0
-    for test in $selftest $chat $rules $no_assembly $no_rules $only_commands; do wait $test || failed=1; done
+    for test in $selftest $chat $rules $no_function $no_rule $minimal; do wait $test || failed=1; done
     exit $failed
 
 # Rate a real LLM with fixed questions in QEMU, before using it on the board:

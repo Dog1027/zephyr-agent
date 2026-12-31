@@ -71,7 +71,8 @@ This works because the rest of the firmware only knows one header of each:
 | Memory | `memory_list.h` | `memory_none.c` | `memory_list_add()`, `memory_list_remove()` |
 
 What both need is in neither: values that can be read by name in `inputs.h`, notifications in `events.h`, the watchdog in `board.h`.
-`just test-qemu` also builds and tests the firmware without rules, without assembly, and without all three.
+`just test-qemu` also builds and tests the firmware without rules, without assembly, and without all three. It fails too if a
+header is used outside of its part, see `PRIVATE` in `tests/qemu/parts.py`.
 
 In the texts in `app/llm/`, `{rules:A|B}` is A with rules and B without, and `{functions:A|B}` and `{memory:A|B}` the same for the others. A and B may
 contain more marks; `app/llm/expand.py` fills them in during the build. In C, use `RULES_TEXT()` and `FUNCTIONS_TEXT()`.

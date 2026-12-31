@@ -28,6 +28,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "..", "..", "app")
 sys.path.insert(0, os.path.join(HERE, "..", "qemu"))
 from board import Board  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "..", "fasm"))
+from run_tests import SOURCES  # noqa: E402
 
 HTTP_TIMEOUT = 120  # seconds per answer. Most take less than 10
 MAX_SECONDS = 240  # per question
@@ -524,8 +526,7 @@ def main():
         cli = tmp + "/cli"
         subprocess.run(["gcc", "-std=c11", "-O1", "-I" + APP + "/include", "-I" + APP + "/src",
                         "-I" + APP + "/src/function",
-                        *(APP + "/src/function/" + f for f in ("fasm.c", "fsim.c", "isa/riscv/asm.c",
-                                                               "isa/riscv/sim.c", "isa/riscv/text.c")),
+                        *(APP + "/src/function/" + f for f in SOURCES),
                         os.path.join(HERE, "..", "fasm", "fasm_cli.c"), "-o", cli], check=True)
         for _ in range(args.repeat):
             for name in names:

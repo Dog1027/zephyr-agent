@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests the rules in QEMU with simulated inputs. The scenarios run at the same time.
 
-rules.py zephyr.elf [--no-assembly]: for a firmware without CONFIG_APP_FUNCTION, everything that needs no function
+rules.py zephyr.elf [--no-function]: for a firmware without CONFIG_APP_FUNCTION, everything that needs no function
 """
 
 import calendar
@@ -19,7 +19,7 @@ def at(text):
     return f"/sim time {calendar.timegm(time.strptime(text, '%Y-%m-%d %H:%M:%S')) - 8 * 3600}"
 
 
-ASSEMBLY = "--no-assembly" not in sys.argv
+FUNCTION = "--no-function" not in sys.argv
 ZONE = "/timezone +8"
 # Its result is a value for conditions. It fails while the button is on.
 LEVEL = "function load <<EOF\n.func read_level\nli a0, button\ncall read_pin\nbnez a0, bad\nret\nbad:\nfail 7\nEOF"
@@ -110,7 +110,7 @@ ERRORS = {
 }
 
 
-if not ASSEMBLY:
+if not FUNCTION:
     SCENARIOS = {name: steps for name, steps in SCENARIOS.items() if not re.search("call|read_level", steps[0])}
     ERRORS = {command: error for command, error in ERRORS.items() if " call" not in command and "function" not in error}
     ERRORS |= {"rule create x every 1 do pin led on; sleep 0.0005; pin led off": "at least 10ms"}
@@ -192,7 +192,7 @@ def errors():
         listed = board.say("! rule list")[0]
         assert "active: rule create a every 5 do pin led on; sleep 1; pin led off" in listed and "temp:" not in listed, listed
         assert "there is no rule 'b', only a" in board.say("! rule rm b")[0]
-        assert not ASSEMBLY or "a is a rule, not a function. To delete it: rule rm a" in board.say("! function rm a")[0]
+        assert not FUNCTION or "a is a rule, not a function. To delete it: rule rm a" in board.say("! function rm a")[0]
         assert "ok: rule a is deleted, its pins are off" in board.say("! rule rm a")[0]
         out = board.say("! rule")[0]
         assert "\nrule create NAME every SECONDS do ACTIONS - " in out and ": rule rm NAME - " in out and "error" not in out and "active" not in out, out
@@ -203,7 +203,7 @@ def errors():
         assert "ok: light_on is waiting" in board.say("! rule create light on after 2h do notify x")[0]
         assert "ok: light_on is waiting" in board.say("! rule create \"light on\" after 2h do notify x")[0]
         assert "active: rule create light_on after 2h do notify x" in board.say("/status")[0]
-        assert not ASSEMBLY or "Rules of rule create are always saved" in board.say("! function save light_on")[0]
+        assert not FUNCTION or "Rules of rule create are always saved" in board.say("! function save light_on")[0]
         assert "ok: rule light_on is deleted" in board.say("! rule rm light on")[0]
         # Hints
         assert "Rule a switches" not in board.say("! rule create b after 2h do notify x")[0]
@@ -251,20 +251,20 @@ def errors():
         board.say(at("2026-12-30 07:05:59"))
         time.sleep(1.5)
         assert "07:06" not in board.say("! rule list")[0] + "\n"
-        if ASSEMBLY:
+        if FUNCTION:
             load(board, LEVEL)
-        assert "only clock led water_pump button temp.die_temp analog0.voltage co2.co2" + " read_level" * ASSEMBLY in board.say("! rule create x when level -gt 1 do pin led on")[0]
+        assert "only clock led water_pump button temp.die_temp analog0.voltage co2.co2" + " read_level" * FUNCTION in board.say("! rule create x when level -gt 1 do pin led on")[0]
         # Tests, also of what is there already. The rule from before comes back.
-        value, now = ("read_level", ". Now read_level is 0") if ASSEMBLY else ("temp.die_temp", "")
+        value, now = ("read_level", ". Now read_level is 0") if FUNCTION else ("temp.die_temp", "")
         first, second = f"rule create low when {value} -lt 100 do pin led on", f"rule test low when {value} -lt 50 do pin led off"
-        assert not ASSEMBLY or "read_level: not saved" in board.say("! function list")[0]
+        assert not FUNCTION or "read_level: not saved" in board.say("! function list")[0]
         assert "ok: low is active, also after a restart" in board.say("! " + first)[0]
-        assert not ASSEMBLY or "read_level: saved" in board.say("! function list")[0]
+        assert not FUNCTION or "read_level: saved" in board.say("! function list")[0]
         out = board.say("! " + second)[0]
         assert "ok: low is active as a test, gone after a restart. Only if the user wants to keep it: rule create low" in out, out
         out = board.say("! rule list")[0] + "\n"
         assert f"active: {second} (after a restart again: {first})" in out and out.count(first) == 1 and "not active" not in out, out
-        assert not ASSEMBLY or "Rules of rule create are always" in board.say("! function save low")[0]
+        assert not FUNCTION or "Rules of rule create are always" in board.say("! function save low")[0]
         out = board.say("! rule rm low")[0]
         assert "the test is over, now the rule from before is back:\nok: low is active, also" in out, out
         assert f"active: {first}{now}\n" in board.say("! rule list")[0] + "\n"
@@ -284,12 +284,12 @@ def errors():
         out = board.say("! rule test t every 9 do pin led off")[0]
         assert "ok: t is active as a test" in out and "every 9 do pin led off (gone after a restart)" in board.say("! rule list")[0] + "\n", out
         assert "ok: rule t is deleted" in board.say("! rule rm t")[0]
-        assert not ASSEMBLY or "there is no function 'nope', only" in board.say("! function save nope")[0]
+        assert not FUNCTION or "there is no function 'nope', only" in board.say("! function save nope")[0]
         assert "the rule is too long" in board.say("! rule create long every 1 do " + "pin led on; " * 18 + "pin led off")[0]
         # Too many
         for i in range(12):
-            board.say(f"! rule create r{i} every 1 do call read_pin led" if i < 8 and ASSEMBLY else f"! rule create r{i} every 1 do pin led off")
-        if ASSEMBLY:
+            board.say(f"! rule create r{i} every 1 do call read_pin led" if i < 8 and FUNCTION else f"! rule create r{i} every 1 do pin led off")
+        if FUNCTION:
             assert "too many rules or functions" in board.say("! rule create more every 1 do call read_pin led")[0]
             assert "ok: r1 is active" in board.say("! rule create r1 every 2 do call read_pin led")[0]
         else:  # the LLM is not told about them

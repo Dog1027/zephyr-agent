@@ -336,6 +336,7 @@ def conversation(b):
     out, req = b.say("broken", [call("function load <<EOF\n.func x\nfail 7\nEOF\nfunction call x"), call("function load <<EOF\n.func read_i2c0\nret\nEOF"),
                                 reply("fine"), reply("fine")])
     assert "error: x stopped with fail 7" in outputs(req[1])[0] and "error: read_i2c0" in outputs(req[2])[0], req[2]
+    assert "error: co2.co2 has no value now" in b.say("! function call read co2.co2")[0]
     # Loops, and one without an end
     b.say("/clear")
     out, req = b.say("pulses", [call("function manual"), call(load(example) + "\nfunction call send_pulses 20\nfunction rm send_pulses"),
@@ -455,7 +456,7 @@ def conversation(b):
     assert 6 < count < 28, count
     yield f"long conversation, {count} messages kept"
 
-    # Functions that are kept. Restarting is tested on the board, as QEMU has no flash. Rules: see rules.py
+    # Functions that are kept. QEMU has no flash: that they are there after a restart must be tried on the board. Rules: see rules.py
     b.say("/clear")
     long = ".func long\nli t0, 1\n" + "sltiu t0, t0, -2048\n" * 120 + "ret"
     out, req = b.say("load", [call("function manual"), call(load(COUNTER) + "\nfunction save cout\nstatus"), call("function save count"), call(load(long)),

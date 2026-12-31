@@ -509,7 +509,7 @@ void selftest_run(const struct crash_info *crash)
         test_calls();
         test_results();
         test_loops();
-    test_analog();
+        test_analog();
         test_run();
         test_reject();
         test_replace();
