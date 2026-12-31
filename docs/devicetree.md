@@ -213,7 +213,7 @@ west build ... -- -DEXTRA_CONF_FILE=$PWD/my.conf
 ```
 
 The LLM is told the help of each command. **If that is not enough, add a text**: a file with the name of the command, for example
-with the right device. It only explains and allows nothing. The texts of the project are in [app/llm_help/zephyr](../app/llm_help/zephyr). Put
+with the right device. It only explains and allows nothing. The texts of the project are in [app/llm/help/zephyr](../app/llm/help/zephyr). Put
 yours in a folder of your own, where a file replaces the one of the project with the same name:
 
 ```sh
@@ -335,7 +335,7 @@ For signals that change during a run, `call read_pin` and `call read_analog_mv` 
 | What each class can do in a rule, and reading sensors | `app/include/devices.h`, `app/src/devices.c` |
 | Pins and ADC are set up at boot | `board_init()` in `app/src/board.c` |
 | Names in assembly | `names_env` in `app/src/names.c` |
-| The system prompt | `app/prompt/system.txt`; the list of what is connected: `write_hardware()` in `app/src/prompt.c` |
+| The system prompt | `app/llm/prompt/system.txt`; the list of what is connected: `write_hardware()` in `app/src/prompt.c` |
 | The state before every message | `add_user_message()` in `app/src/agent.c`, `app/src/commands/status.c` |
 
 For hardware that is none of these, add a class or a function in C: see

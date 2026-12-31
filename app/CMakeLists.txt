@@ -66,7 +66,7 @@ target_sources(app PRIVATE
 # What the LLM should know about a command and its help does not say, such as examples: COMMAND.txt, in builtin/ for our own
 # commands and in zephyr/ for those of Zephyr. Without one, the LLM only gets the help. Files in
 # LLM_HELP_DIR, a folder of your own, are added and replace those with the same name.
-file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/llm_help/*/*.txt)
+file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/llm/help/*/*.txt)
 if(LLM_HELP_DIR)
   get_filename_component(dir ${LLM_HELP_DIR} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
   file(GLOB own_files CONFIGURE_DEPENDS ${dir}/*.txt)
@@ -95,7 +95,7 @@ file(CONFIGURE OUTPUT ${gen_dir}/llm_help.inc CONTENT "${entries}" @ONLY)
 # The system prompt, see src/prompt.c
 file(MAKE_DIRECTORY ${gen_dir}/prompt)
 foreach(name system memory)
-  generate_inc_file_for_target(app ${CMAKE_CURRENT_SOURCE_DIR}/prompt/${name}.txt ${gen_dir}/prompt/${name}.inc)
+  generate_inc_file_for_target(app ${CMAKE_CURRENT_SOURCE_DIR}/llm/prompt/${name}.txt ${gen_dir}/prompt/${name}.inc)
 endforeach()
 
 if(CONFIG_WIFI)

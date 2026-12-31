@@ -10,7 +10,7 @@
 #include "memory_list.h"
 #include "names.h"
 
-/* The files in prompt/, see CMakeLists.txt. {board}, {hardware} and {memory} in system.txt become what the functions below
+/* The files in llm/prompt/, see CMakeLists.txt. {board}, {hardware} and {memory} in system.txt become what the functions below
  * write. The last two are whole lines.
  */
 static const char system_text[] = {

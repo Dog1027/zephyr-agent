@@ -14,7 +14,7 @@
 #include "rule_list.h"
 
 /* What the LLM is told about commands besides their own help. The build makes this list from the
- * files in llm_help/, see CMakeLists.txt. It allows nothing: every command in the firmware can be used, and which ones of
+ * files in llm/help/, see CMakeLists.txt. It allows nothing: every command in the firmware can be used, and which ones of
  * Zephyr there are is decided by their CONFIG_ options.
  */
 static const struct llm_help {
