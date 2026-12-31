@@ -221,7 +221,7 @@ mkdir my_help && echo "Example: dac write_value dac0 0 128" > my_help/dac.txt
 west build ... -- -DEXTRA_CONF_FILE=$PWD/my.conf -DLLM_HELP_DIR=$PWD/my_help
 ```
 
-In the texts of `led`, `gpio` and `i2c`, `$` becomes a device of the board.
+The texts of the project use the names `gpio0` and `i2c0`. If a board has others, replace the files for it.
 
 | Option | Default | Command |
 | --- | --- | --- |

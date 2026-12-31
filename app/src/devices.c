@@ -128,29 +128,6 @@ static const char *command_name(const struct device *dev)
     return labels != NULL && labels->num_nodelabels > 0 ? labels->nodelabels[0] : dev->name;
 }
 
-/* All pins have the same one, see names.c */
-#define CONTROLLER(node) DEVICE_DT_GET(DT_GPIO_CTLR(AGENT_DEVICE(node), gpios)),
-
-bool devices_command_example(const char *cmd, char *buf, size_t cap)
-{
-    if (strcmp(cmd, "led") == 0 && leds[0].dev != NULL) {
-        snprintf(buf, cap, "%s %u", command_name(leds[0].dev), (unsigned int)leds[0].number);
-        return true;
-    }
-    if (strcmp(cmd, "gpio") == 0 && IS_ENABLED(CONFIG_GPIO_SHELL)) {
-        const struct device *dev = GET_ARG_N(1, AGENT_PINS(CONTROLLER) NULL);
-
-        snprintf(buf, cap, "%s", dev != NULL ? command_name(dev) : "gpio0");
-        return true;
-    }
-    if (strcmp(cmd, "i2c") == 0 && IS_ENABLED(CONFIG_I2C_SHELL)) {
-        snprintf(buf, cap, "%s", COND_CODE_1(DT_NODE_HAS_PROP(AGENT_NODE, i2c),
-            (command_name(DEVICE_DT_GET(DT_PHANDLE(AGENT_NODE, i2c)))), ("i2c0")));
-        return true;
-    }
-    return false;
-}
-
 /* --- Sensors --- */
 
 static bool has_channel(const struct sensor *s, size_t channel)

@@ -10,7 +10,6 @@
 
 #include "board.h"
 #include "commands/commands.h"
-#include "devices.h"
 #include "rule_list.h"
 
 /* What the LLM is told about commands besides their own help. The build makes this list from the
@@ -19,7 +18,7 @@
  */
 static const struct llm_help {
     const char *cmd;
-    const char *text; /* may be empty. $ is a device for it, see devices_command_example() */
+    const char *text;
 } llm_help[] = {
 #include "llm_help.inc"
 };
@@ -110,17 +109,12 @@ static const struct llm_help *find_help(const char *line)
 static void add_help(char *s, size_t cap, const char *line)
 {
     const struct llm_help *help = find_help(line);
-    char example[48] = "$";
     size_t n = strlen(s);
 
     if (help == NULL || help->text[0] == '\0') {
         return;
     }
-    devices_command_example(help->cmd, example, sizeof(example));
-    n += (size_t)snprintf(s + n, cap - n, "\n");
-    for (const char *c = help->text; *c != '\0' && n < cap; c++) {
-        n += (size_t)snprintf(s + n, cap - n, *c == '$' ? "%s" : "%.1s", *c == '$' ? example : c);
-    }
+    snprintf(s + n, cap - n, "\n%s", help->text);
     for (n = strlen(s); n > 0 && s[n - 1] == '\n'; n--) {
         s[n - 1] = '\0';
     }
