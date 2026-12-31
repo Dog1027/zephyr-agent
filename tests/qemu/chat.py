@@ -89,7 +89,7 @@ def notifications(b):
     b.say("! function manual")
     before = b.log.count("[notify]")
     b.say("keep talking", [call(load(".func noisy\nlw a0, ctx.s0\naddi a0, a0, 1\nsw a0, ctx.s0\ncall notify_user\nret") + "\nrule create noisy every 10ms do call noisy"),
-                    call(load(".func broken\nfail 7") + "\nrule create broken every 100ms do call broken"), reply("fine")], ["y", "y"])
+                    call(load(".func broken\nfail 7") + "\nrule create broken every 100ms do call broken"), reply("fine")])
     b.wait(r"\[notify\] broken kept failing and was stopped \(error code 7\)\n> ")
     time.sleep(1)
     content = b.say("what happened", [reply("fine")])[1][0]["messages"][-1]["content"]
@@ -324,7 +324,7 @@ def conversation(b):
     b.say("! led off leds 0")
     yield "input pins"
 
-    # Without the manual, nothing is loaded and nobody is asked. The rest of the answer was
+    # Without the manual, nothing is loaded. The rest of the answer was
     # written without it as well.
     b.say("/clear")
     out, req = b.say("count", [call(load(COUNTER), load("mov r1")), reply("fine"), reply("fine")])
@@ -338,12 +338,11 @@ def conversation(b):
     assert "ASSEMBLY MANUAL" in manual and "did not change the board" in out, req[1]
     yield "assembly manual"
 
-    # The error goes back to the LLM without asking the user. Loading alone runs nothing.
-    out, req = b.say("count", [call(load(BAD)), call(load(COUNTER)), call("rule create count every 10ms do call count"), reply("It is finished")], ["y"])
+    # The error goes back to the LLM by itself. Loading alone runs nothing.
+    out, req = b.say("count", [call(load(BAD)), call(load(COUNTER)), call("rule create count every 10ms do call count"), reply("It is finished")])
     assert 'line 2 "lw t0, ctx.nope": NAME: unknown name \'ctx.nope\'' in outputs(req[1])[0], req[1]
     assert outputs(req[2])[0].startswith("ok: function count is loaded, but not running. To run it once: function call count. To use its result in a condition: rule create NAME when count -lt"), req[2]
     assert outputs(req[3])[0].startswith("ok: count is active, also after a restart"), req[3]
-    assert "--- function count ---\nControls: no pins\n" + COUNTER in out, out
     out = b.say("/status")[0]
     assert "active: rule create count every 10ms do call count\n" in out and "function count: saved" in out, out
     # A rule and a function with the same name are deleted one by one
@@ -352,15 +351,12 @@ def conversation(b):
     assert "ok: rule count is deleted, its pins are off" in b.say("! rule rm count")[0]
     assert "there is no function 'count'" in b.say("! function rm count")[0]
     assert "there is no 'count' to call" in b.say("! rule create count every 1 do call count")[0]
-    # Nothing after a refusal, not even another request
-    out, _ = b.say("count", [call(load(COUNTER), "led on leds 0")], ["n"])
-    assert "Cancelled. What should be different?" in out and "turning on" not in out and "did not change" not in out, out
-    req = b.say("never mind", [reply("fine")])[1]
-    assert [m["content"] for m in req[0]["messages"]][-4:-1] == [
-        "The user refused.", "Not run, because of the result before.", "Cancelled. What should be different?"], req
-    out = b.say("/status")[0]
-    assert "no rules are active" in out and "led (GPIO8): off" in out and "\nfunction" not in out, out
-    yield "load, rm: correction, permission, refusal"
+    # Nobody is asked, and the next command runs as well
+    out, _ = b.say("count", [call(load(COUNTER), "led on leds 0"), reply("fine")])
+    assert "ok: function count is loaded" in out and "led (GPIO8): on" in b.say("/status")[0], out
+    b.say("! function rm count")
+    b.say("! led off leds 0")
+    yield "load, rm: correction, no questions"
 
     # The example of the manual must be valid. Unusual forms of the command
     example = manual.split("on a pin called led:\n")[1].split("\n\n")[0].strip()
@@ -369,9 +365,9 @@ def conversation(b):
     ok = "ok: function send_pulses is loaded"
     for text in (load(example), f"function load <<'END'\n{example}\n  END\n", f"function load <<EOF\n{example}",
                  f"function load <<EOF\n\n# hot\n{example}\nEOF\nstatus"):
-        out, req = b.say("in a row", [call(text), reply("fine")], ["y"])
-        assert ok in outputs(req[1])[0] and "Controls: led (GPIO8)" in out, (text, req[1])
-    out, req = b.say("replace", [call(f"function rm send_pulses\n{load(COUNTER)}\nrule create c every 1 do call count\nrule rm c\nfunction rm count"), reply("fine")], ["y"])
+        out, req = b.say("in a row", [call(text), reply("fine")])
+        assert ok in outputs(req[1])[0], (text, req[1])
+    out, req = b.say("replace", [call(f"function rm send_pulses\n{load(COUNTER)}\nrule create c every 1 do call count\nrule rm c\nfunction rm count"), reply("fine")])
     assert [o[:12] for o in outputs(req[1])[0].split("\n")] == ["ok: function", "ok: function", "ok: c is act", "ok: rule c i", "ok: function"], req[1]
     out, req = b.say("empty", [call("function load <<EOF\nEOF"), call("function load"), reply("fine"), reply("fine")])
     assert all("error: no function" in outputs(r)[0] for r in req[1:3]), req
@@ -380,7 +376,7 @@ def conversation(b):
     # call: runs once and returns a result
     b.say("/clear")
     once = "function load <<EOF\n.func read\nli t0, 25\nadd t0, t0, a0\nli a0, led\nli a1, 1\ncall set_pin\nmv a0, t0\nret\nEOF"
-    out, req = b.say("read", [call("function manual"), call(once + "\nfunction call read 0"), reply("25")], ["y"])
+    out, req = b.say("read", [call("function manual"), call(once + "\nfunction call read 0"), reply("25")])
     assert outputs(req[2])[0].endswith("\nok: read returned 25"), req[2]
     out = b.say("/status")[0]
     assert "led (GPIO8): on" in out and "no rules are active" in out and "function read: not saved" in out, out
@@ -388,7 +384,7 @@ def conversation(b):
     assert "ok: read returned 33" in b.say("! function call read led")[0] and "'x' is not a number" in b.say("! function call read x")[0]
     for c in ("function call read", "function call read 1 2", "rule create x every 1 do call read", "rule create x when read -gt 5 do pin led on"):
         assert "error: read needs 1 numbers, but got" in b.say("! " + c)[0], c
-    out, req = b.say("broken", [call("function load <<EOF\n.func x\nfail 7\nEOF\nfunction call x"), reply("fine"), reply("fine")], ["y"])
+    out, req = b.say("broken", [call("function load <<EOF\n.func x\nfail 7\nEOF\nfunction call x"), reply("fine"), reply("fine")])
     assert outputs(req[1])[0].endswith("\nerror: x stopped with fail 7"), req[1]
     out, req = b.say("name", [call("function load <<EOF\n.func read_i2c\nret\nEOF"), call("function load <<EOF\n.func y\n.period 100\nret\nEOF"),
                               reply("fine"), reply("fine")])
@@ -397,16 +393,16 @@ def conversation(b):
     # Loops, and one without an end
     b.say("/clear")
     out, req = b.say("pulses", [call("function manual"), call(load(example) + "\nfunction call send_pulses 20\nfunction rm send_pulses"),
-                                call(load(".func forever\na: j a") + "\nfunction call forever"), call("rule create forever every 10ms do call forever"), reply("fine")], ["y", "y"])
+                                call(load(".func forever\na: j a") + "\nfunction call forever"), call("rule create forever every 10ms do call forever"), reply("fine")])
     assert "\nok: send_pulses returned 0\n" in outputs(req[2])[0], req[2]
     assert "forever was stopped because it ran longer than about 100 ms. Is there an endless loop?" in outputs(req[3])[0], req[3]
     b.wait(r"\[notify\] forever kept failing and was stopped \(it ran too long\)\n> ")
     assert "forever was stopped because it ran too long" in b.say("howdy", [reply("howdy")])[1][0]["messages"][-1]["content"]
     b.say("! rule rm forever")
     b.say("! function rm forever")
-    # The pins that it controls are shown
-    out, req = b.say("pump", [call("function load <<EOF\n.func pump\nli a0, water_pump\nli a1, 1\ncall set_pin\nret\nEOF\nfunction call pump"), reply("fine")], ["y"])
-    assert "Controls: water_pump (GPIO5)" in out and "water_pump (GPIO5): on" in b.say("/status")[0], out
+    # Pins too
+    out, req = b.say("pump", [call("function load <<EOF\n.func pump\nli a0, water_pump\nli a1, 1\ncall set_pin\nret\nEOF\nfunction call pump"), reply("fine")])
+    assert "water_pump (GPIO5): on" in b.say("/status")[0], out
     b.say("! led off leds 1")
     for name in ("read", "x", "pump"):
         b.say(f"! function rm {name}")
@@ -433,7 +429,7 @@ def conversation(b):
     many = " ".join(f"{i:02x}" for i in range(0x40, 0x48))
     assert many in b.say(f"! i2c write i2c0 50 40 {many}")[0] + b.say("! i2c read i2c0 50 40 8")[0]
     b.say("! i2c write i2c0 50 4 " + "0 " * 32)  # the longest one
-    out, req = b.say("write", [call("function manual"), call(load(EEPROM) + "\nfunction call write_eeprom\nfunction rm write_eeprom"), reply("fine")], ["y"])
+    out, req = b.say("write", [call("function manual"), call(load(EEPROM) + "\nfunction call write_eeprom\nfunction rm write_eeprom"), reply("fine")])
     assert f"\nok: write_eeprom returned {0x3456}\n" in outputs(req[2])[0], req[2]
     yield "I2C"
 
@@ -455,7 +451,7 @@ def conversation(b):
     sensor = (".func read_humidity\nli a0, 0x50\nli a1, 0x20\nli a2, 1\ncall read_i2c\nbltz a0, bad\nret\nbad:\nfail 1")
     fan = "rule create fan when read_humidity -gt 70 do pin led on else when read_humidity -lt 60 do pin led off"
     b.say("! i2c write i2c0 50 20 41")
-    out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call read_humidity\n{fan}"), reply("fine")], ["y"])
+    out, req = b.say("fan", [call("function manual"), call(fan), call(load(sensor) + f"\nfunction call read_humidity\n{fan}"), reply("fine")])
     assert "no input 'read_humidity', only clock led water_pump button temp.die_temp analog0.voltage" in outputs(req[2])[0], req[2]
     time.sleep(0.5)
     out = outputs(req[3])[0] + b.say("/status")[0]
@@ -483,11 +479,11 @@ def conversation(b):
     assert outputs(req[2])[1].startswith("ok: rule r is deleted"), req[2]
     # Announced, but not done: reminded, and again after the next command, but not twice in a row
     b.say("/clear")
-    out, req = b.say("count", [call("function manual"), reply("It is loaded"), call(load(BAD)), reply("I corrected it"), call(load(COUNTER) + "\nrule create count every 10ms do call count"), reply("It is finished")], ["y"])
+    out, req = b.say("count", [call("function manual"), reply("It is loaded"), call(load(BAD)), reply("I corrected it"), call(load(COUNTER) + "\nrule create count every 10ms do call count"), reply("It is finished")])
     assert "loaded no function" in out and "did not try again" in out and "count is active" in outputs(req[5])[0], out
     b.say("! rule rm count")
     b.say("! function rm count")
-    out, req = b.say("count", [call(load(BAD)), reply("I will correct the function"), call(load(COUNTER) + "\nrule create count every 10ms do call count"), reply("It is finished")], ["y"])
+    out, req = b.say("count", [call(load(BAD)), reply("I will correct the function"), call(load(COUNTER) + "\nrule create count every 10ms do call count"), reply("It is finished")])
     assert "last command failed" in req[2]["messages"][-1]["content"] and "count is active" in outputs(req[3])[0], req
     b.say("! rule rm count")
     b.say("! function rm count")
@@ -539,14 +535,14 @@ def conversation(b):
     b.say("/clear")
     long = ".func long\nli t0, 1\n" + "sltiu t0, t0, -2048\n" * 120 + "ret"
     out, req = b.say("load", [call("function manual"), call(load(COUNTER) + "\nfunction save cout\nstatus"), call("function save count"), call(load(long)),
-                              reply("fine"), reply("fine")], ["y"] * 2)
+                              reply("fine"), reply("fine")])
     assert "error: there is no function 'cout', only count" in outputs(req[2])[0], req[2]
     assert outputs(req[3]) == ["ok: function count is saved, it is still there after a restart"], req[3]
     assert "longer than 2048 bytes" in outputs(req[4])[0], req[4]
     out = b.say("/status")[0]
     assert "function count: saved" in out and "no rules are active" in out, out
     b.say("/clear")
-    b.say("again", [call("function manual"), call(load(COUNTER)), call(load(COUNTER.replace("1", "2"))), reply("fine")], ["y"] * 2)
+    b.say("again", [call("function manual"), call(load(COUNTER)), call(load(COUNTER.replace("1", "2"))), reply("fine")])
     assert "function count: an older version is saved" in b.say("/status")[0]
     # A rule saves its function as well, a test does not
     b.say("! rule test tick every 1 do call count")
@@ -561,11 +557,11 @@ def conversation(b):
     give = lambda n: load(f".func give_number\nli a0, {n}\nret")
     b.say("/clear")
     b.say("rules", [call("function manual"), call(give(5) + "\nrule create big when give_number -gt 7 do pin led on else pin led off\n"
-                    "rule test soon after 3 do call give_number; notify soon"), reply("fine")], ["y"])
+                    "rule test soon after 3 do call give_number; notify soon"), reply("fine")])
     time.sleep(1.5)
     assert "Now give_number is 5" in b.say("! rule list")[0]
     begin = time.time()
-    _, req = b.say("fix it", [call(give(9)), reply("fine")], ["y"])
+    _, req = b.say("fix it", [call(give(9)), reply("fine")])
     assert outputs(req[1]) == ["ok: the new version of give_number is loaded, and these rules use it from now on: big soon. "
                                "To run it once: function call give_number"], req[1]
     time.sleep(0.3)
@@ -577,20 +573,18 @@ def conversation(b):
     _, req = b.say("numbers", [call(load(".func give_number\naddi a0, a0, 1\nret")), reply("fine"), reply("fine")])
     assert "error: rule big uses give_number with 0 numbers, but this version needs 1" in outputs(req[1])[0], req[1]
     pump = load(".func give_number\nli a0, water_pump\nli a1, 1\ncall set_pin\nli a0, 3\nret")
-    b.say("pump", [call(pump)], ["n"])
-    assert "Now give_number is 9" in b.say("! rule list")[0]
-    b.say("pump", [call(pump), reply("fine")], ["y"])
+    b.say("pump", [call(pump), reply("fine")])
     time.sleep(0.3)
     out = b.say("/status")[0]
     assert "Now give_number is 3" in out and "pin led (GPIO8): off" in out and "water_pump (GPIO5): on" in out, out
     # The pins of the old version do not stay on
-    b.say("fail", [call(load(".func give_number\nfail 3")), reply("fine")], ["y"])
+    b.say("fail", [call(load(".func give_number\nfail 3")), reply("fine")])
     assert "water_pump (GPIO5): off" in b.say("/status")[0]
     # A rule that was stopped goes on
     b.say("! rule create often every 10ms do call give_number")
     b.wait(r"often kept failing and was stopped \(error code 3\)\n> ")
     assert "It was stopped after failures" in b.say("! rule list")[0]
-    b.say("fixed", [call(give(1)), reply("fine")], ["y"])
+    b.say("fixed", [call(give(1)), reply("fine")])
     assert "stopped" not in b.say("! rule list")[0].replace("[notify]", "")
     b.say("! rule rm big")
     b.say("! rule rm often")

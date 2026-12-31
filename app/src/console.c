@@ -170,21 +170,3 @@ int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden)
 {
     return read_line(prompt, buf, cap, hidden, !hidden);
 }
-
-bool console_confirm(const char *question)
-{
-    char answer[8];
-
-    while (true) {
-        printk("%s", question);
-        if (read_line(" (y/n) ", answer, sizeof(answer), false, false) < 0) {
-            return false;
-        }
-        if (strcmp(answer, "y") == 0 || strcmp(answer, "Y") == 0) {
-            return true;
-        }
-        if (strcmp(answer, "n") == 0 || strcmp(answer, "N") == 0) {
-            return false;
-        }
-    }
-}

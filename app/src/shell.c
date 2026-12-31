@@ -275,8 +275,7 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     rule_list_forget_finished();
     shell_backend_dummy_clear_output(sh);
     ret = shell_execute_cmd(sh, line);
-    result.refused = ret == -ECANCELED;
-    result.failed = ret < 0 && !result.refused;
+    result.failed = ret < 0;
     result.temporary = ret == -EIO;
     result.changed = ret == 0 && changes_board(line);
     out = output(sh, result.failed);

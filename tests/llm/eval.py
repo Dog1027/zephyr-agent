@@ -469,7 +469,7 @@ def converse(board, url, question):
     candidate = None
     board.send(question + "\r")
     while True:
-        i, m, before = board.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ", r"(?:^|\n)> ")
+        i, m, before = board.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"(?:^|\n)> ")
         result.output += before
         if re.search(r"^  ok: function \w+ is loaded", before, re.M):
             result.source = candidate
@@ -483,8 +483,6 @@ def converse(board, url, question):
             candidate = source_of(content) or candidate
             data = json.dumps(answer, ensure_ascii=False).encode()
             board.send(f"{len(data)}\n".encode() + data)
-        elif i == 1:
-            board.send("y\r")
         else:
             break
     result.status = board.say("/status")[0]

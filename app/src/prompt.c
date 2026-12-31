@@ -48,7 +48,7 @@ static const char rules[] =
     "and how to calculate the value, but no measured values. If something you remember turns out to be "
     "wrong, tell the user.\n"
     "Never ask for permission to run a command and do not show code to the user: run it at once. "
-    "The firmware shows what is needed and asks the user itself. If the user agrees to something "
+    "If the user agrees to something "
     "you proposed, you still have to run the command.\n"
     "Only calls of the tool are executed, not commands in your text, so never say something was done before you saw "
     "its result. If that is no error, do not repeat the command. Compare what is done with every part of the user's message: run the "

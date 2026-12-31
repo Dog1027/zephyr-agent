@@ -24,7 +24,4 @@ void console_on_idle(void (*handler)(void));
  */
 int console_read_line(const char *prompt, char *buf, size_t cap, bool hidden);
 
-/* Asks until the answer is y or n. Ctrl-C means no. */
-bool console_confirm(const char *question);
-
 #endif

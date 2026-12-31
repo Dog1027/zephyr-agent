@@ -8,7 +8,6 @@
 #include "builtins.h"
 #include "commands.h"
 #include "shell.h"
-#include "console.h"
 #include "function_list.h"
 #include "isa.h"
 #include "rule_list.h"
@@ -24,25 +23,6 @@ static const struct fasm_builtin *find_builtin(const char *name)
         }
     }
     return NULL;
-}
-
-/* The facts come from the function itself, not from the LLM */
-static bool user_agrees(const struct shell *sh, const char *source, size_t len)
-{
-    const struct fasm *as = &command_fasm;
-
-    printk("\n--- function %s ---\nControls: ", as->name);
-    for (size_t i = 0; i < NUM_PINS; i++) {
-        if ((as->gpio_used & BIT(pins[i].gpio)) != 0) {
-            printk("%s (GPIO%u) ", pins[i].name, pins[i].gpio);
-        }
-    }
-    printk("%s\n%.*s\n", as->gpio_used == 0 ? "no pins" : "", (int)len, source);
-    if (!console_confirm("Load it?")) {
-        shell_print(sh, "The user refused.");
-        return false;
-    }
-    return true;
 }
 
 /* The rules that use it can only go on with a new version that gets the same numbers. Returns like a command. */
@@ -112,9 +92,6 @@ static int load(const struct shell *sh, const char *source, size_t len)
     ret = check_rules_using(sh, &used);
     if (ret != 0) {
         return ret;
-    }
-    if (!user_agrees(sh, source, len)) {
-        return -ECANCELED;
     }
     ret = function_list_add(name, source, len);
     if (ret == -E2BIG) {

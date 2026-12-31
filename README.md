@@ -64,8 +64,8 @@ LLM server (OpenAI-compatible)
 3. For permanent behaviour, it makes a `rule`. This goes on without the LLM.
 4. Only if that is not enough, it writes an assembly function. `function call` runs it once, and rules can use it.
 
-The LLM is trusted to mean well, but not to make no mistakes. All checks and questions to the user are in
-the firmware and do not depend on the LLM. Commands in the text of an answer are not run. Only if the LLM is
+The LLM is trusted to mean well, but not to make no mistakes. The firmware checks rules and
+functions itself, but asks nothing before it runs a command. Commands in the text of an answer are not run. Only if the LLM is
 reminded of that and answers with nothing but a command again, the firmware takes it as a call. It also points out
 if an answer changed nothing on the board.
 
@@ -82,7 +82,7 @@ board, with commands of Zephyr and some that only this firmware has.
 | `rule create NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below. Kept over a restart |
 | `rule test NAME ...` | The same, but only until the board restarts |
 | `rule rm NAME`, `rule list` | Delete a rule, list all of them |
-| `function load <<EOF` … `EOF` | Load an assembly function. **Loading always asks the user first** |
+| `function load <<EOF` … `EOF` | Check and load an assembly function |
 | `function call NAME [NUMBER...]` | Run a loaded function, or one of the firmware, once and show its result. Sensor values such as `temp.die_temp` can be used as numbers, rounded |
 | `function save NAME`, `function rm NAME` | Keep a loaded one over a restart, delete it. Rules keep what they use by themselves |
 | `function list` | All functions |
@@ -245,7 +245,7 @@ is for its antenna) and GPIO0–4 on the ESP32-C3, except the I2C pins.
 ## Assembly functions
 
 If the commands are not enough, the LLM writes a function like this one: numbers go in, one number comes out. The board
-shows it to you and asks before it loads it. `function call measure_distance_cm` then runs it once and shows the result. In the
+checks and loads it without asking; `/debug` shows it. `function call measure_distance_cm` then runs it once and shows the result. In the
 condition of a rule, its name is like a sensor, and the rule runs it once per second:
 `rule create near when measure_distance_cm -lt 20 do pin led on else pin led off`.
 

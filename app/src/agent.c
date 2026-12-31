@@ -31,7 +31,6 @@ static char text[TEXT_SIZE];
 
 struct turn {
     bool changed; /* a command changed the board */
-    bool refused; /* the user refused a command */
     bool manual; /* the last command only returned the manual */
     bool failed_last; /* the last command failed */
     bool told_to_call; /* that a command in the text is not executed */
@@ -167,7 +166,6 @@ static struct shell_result run_command(struct turn *turn, const char *cmd, size_
         }
     }
     turn->changed |= result.changed;
-    turn->refused |= result.refused;
     return result;
 }
 
@@ -195,7 +193,7 @@ static bool run_call(struct turn *turn, struct mj call, struct mj_out *out)
         printk("  %s\n", manual ? "(assembly manual)" : result.output);
         mj_text(out, result.output);
         cmd = shell_find(cmd + len, &len);
-        if (turn->refused || turn->repeated >= MAX_REPEATED || (manual && !knows_manual)) {
+        if (turn->repeated >= MAX_REPEATED || (manual && !knows_manual)) {
             return false; /* the rest was written without the manual */
         }
         if (cmd != NULL) {
@@ -254,11 +252,7 @@ static int after_commands(const struct turn *turn)
 {
     const char *answer;
 
-    if (turn->refused) {
-        /* No further request: the LLM would only ask for the same again */
-        answer = "Cancelled. What should be different?";
-    }
-    else if (turn->repeated >= MAX_REPEATED) {
+    if (turn->repeated >= MAX_REPEATED) {
         /* Kept in the history, so that the user can give a hint */
         answer = "The same error keeps coming back, so I stop here. Say it in other words, or tell me what to change.";
     }
@@ -438,7 +432,7 @@ void agent_chat(const char *user_text)
     ret = run_turn(&turn, user_text);
     if (ret == 0) {
         /* Models may claim to have done something without running a command */
-        if (!turn.changed && !turn.refused) {
+        if (!turn.changed) {
             printk("(This did not change the board)\n");
         }
         return;

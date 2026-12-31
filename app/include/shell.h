@@ -26,7 +26,6 @@ struct shell_result {
     bool failed;
     bool temporary; /* the hardware failed: the same command may work the next time */
     bool changed; /* the board */
-    bool refused; /* by the user */
 };
 
 /* Runs one command. knows_manual: see struct command_input.

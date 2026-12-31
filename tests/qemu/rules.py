@@ -114,7 +114,7 @@ def start():
 
 
 def load(board, function):
-    out = board.say("load it", [call("function manual"), call(function), reply("fine")], ["y"])[0]
+    out = board.say("load it", [call("function manual"), call(function), reply("fine")])[0]
     assert "ok: " in out, out
 
 

@@ -61,7 +61,7 @@ LLM 伺服器（相容 OpenAI API）
 3. 要持續執行的事：建立 `rule`，之後不需要 LLM 也會繼續執行。
 4. 以上都做不到時，才寫組語函式。`function call` 執行一次，規則也能使用它。
 
-我們信任 LLM 的意圖，但不假設它不會寫錯。所有檢查與詢問都由韌體負責，不依賴 LLM。
+我們信任 LLM 的意圖，但不假設它不會寫錯。規則和函式由韌體自己檢查，但執行指令前不會詢問。
 只寫在回答文字中的指令不會執行；只有在韌體提醒之後，LLM 仍然只回答一個指令時，才會當作要執行。回答後若板子沒有任何變更，韌體也會標示出來。
 
 ## 指令
@@ -222,7 +222,7 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 
 ## 組語函式
 
-指令不夠用時，LLM 會寫這樣的函式：輸入數字，回傳一個數字。板子會先顯示內容並詢問，同意後才載入。之後 `function call measure_distance_cm`
+指令不夠用時，LLM 會寫這樣的函式：輸入數字，回傳一個數字。檢查通過後就會載入，不會詢問；用 `/debug` 可以看到內容。之後 `function call measure_distance_cm`
 執行一次並顯示結果。在規則的條件中，它的名稱就像感測器，規則每秒執行它一次：
 `rule create near when measure_distance_cm -lt 20 do pin led on else pin led off`。
 

@@ -46,13 +46,12 @@ class Board:
         self.proc.stdin.write(data if isinstance(data, bytes) else data.encode())
         self.proc.stdin.flush()
 
-    def say(self, line, llm=(), user=()):
-        """Sends a line and plays LLM and user until the next prompt. Returns (output, requests)"""
-        llm, user, out, requests = list(llm), list(user), "", []
+    def say(self, line, llm=()):
+        """Sends a line and plays the LLM until the next prompt. Returns (output, requests)"""
+        llm, out, requests = list(llm), "", []
         self.send((line if isinstance(line, bytes) else line.encode()) + b"\r")
         while True:
-            i, m, before = self.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"\(y/n\) ",
-                                     r"(?:^|\n)> ")
+            i, m, before = self.wait(r"@@LLM (\S+) (\d+)\n(.*?)\n@@END\n", r"(?:^|\n)> ")
             out += before
             if i == 0:
                 path, length, body = m.groups()
@@ -65,11 +64,8 @@ class Board:
                     continue
                 body = body.encode()
                 self.send(f"{len(body)}\n".encode() + body)
-            elif i == 1:
-                assert user, f"unexpected question: {out[-300:]}"
-                self.send(user.pop(0) + "\r")
             else:
-                assert not llm and not user, f"not used: {llm} {user}, output: {out}"
+                assert not llm, f"not used: {llm}, output: {out}"
                 return out, requests
 
 

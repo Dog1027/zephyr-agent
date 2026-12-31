@@ -14,7 +14,6 @@
  *   -EINVAL                 wrong arguments
  *   -EIO                    the hardware did not answer: the same command may be run again
  *   another negative error
- *   -ECANCELED              refused by the user
  *   SHELL_CMD_HELP_PRINTED  it only explained something
  */
 #ifndef COMMANDS_H
