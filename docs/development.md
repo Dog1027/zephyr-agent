@@ -8,9 +8,9 @@
 | --- | --- |
 | Pin, analog input or sensor with a Zephyr driver | A node in `agent`, see [From the devicetree to the LLM](devicetree.md) |
 | Another class of hardware, for example dimmable lamps | `devices.h`, which says what each class can do in a rule; `devices.c` and `agent_node.h` |
-| Command of this firmware | A file in `app/src/commands/` and its name in `app/CMakeLists.txt`; see `commands/commands.h` |
-| Zephyr's own shell command | No code: its `CONFIG_` option, and a text file for the LLM, see [Commands of Zephyr](devicetree.md#commands-of-zephyr) |
-| Check, question or log for all commands, or only for those of the LLM | `shell_run()` and `shell_run_llm()` in `shell.c`: every command goes in and out there |
+| Command of this firmware | A file in `app/src/commands/` and a line in `app/CMakeLists.txt`; see `commands/commands.h` |
+| Zephyr's own shell command | No code: its `CONFIG_` option, and if needed a text for the LLM, see [Commands of Zephyr](devicetree.md#commands-of-zephyr) |
+| Check, question or log for all commands | `shell_run()` in `shell.c`: every command goes in and out there |
 | Built-in function, for `function call` and rules | `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
 | Other CPU | A folder in `app/src/isa/` that implements `isa.h`, selected in `app/CMakeLists.txt` |

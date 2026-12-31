@@ -1,9 +1,9 @@
 /* The commands that only this firmware has, one file each. What several of them need is in common.c.
  *
  * To add one:
- *   1. write a file here with the name of the command, that registers it with SHELL_CMD_ARG_REGISTER, as for any
+ *   1. write a file here that registers it with SHELL_CMD_ARG_REGISTER, as for any
  *      Zephyr shell
- *   2. add the name to the list in CMakeLists.txt
+ *   2. add the file to CMakeLists.txt
  * The help text is what COMMAND -h prints and what the LLM is told: the complete command line, then
  * what it does. No % in it.
  *

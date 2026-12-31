@@ -101,7 +101,7 @@ static void status(const char *arg)
     }
     printk("LLM: %s, model %s\n", chat_config.server[0] != '\0' ? chat_config.server : "not set",
         chat_config.model[0] != '\0' ? chat_config.model : "not chosen");
-    printk("%s\n", shell_run(cmd, strlen(cmd)).output);
+    printk("%s\n", shell_run(cmd, strlen(cmd), true).output);
 }
 
 static void clear(const char *arg)

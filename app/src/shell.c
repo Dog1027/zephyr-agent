@@ -13,14 +13,15 @@
 #include "devices.h"
 #include "rule_list.h"
 
-/* What the LLM may use and is told about: our own commands, and those of Zephyr with a file in llm_commands/. The build
- * makes this list, see CMakeLists.txt. The user can use every command in the firmware.
+/* What the LLM is told about commands besides their own help, in this order. The build makes this list with the
+ * files in llm_help/, see CMakeLists.txt. It allows nothing: every command in the firmware can be used, and which ones of
+ * Zephyr there are is decided by their CONFIG_ options.
  */
-static const struct llm_command {
+static const struct llm_help {
     const char *cmd;
     const char *text; /* from the file, or empty. $ is a device for it, see devices_command_example() */
-} llm_commands[] = {
-#include "llm_commands.inc"
+} llm_help[] = {
+#include "llm_help.inc"
 };
 
 /* --- Finding commands --- */
@@ -95,29 +96,29 @@ static bool exists(const char *line)
     return false;
 }
 
-/* NULL if the LLM may not use it, or if it is not in the firmware */
-static const struct llm_command *find_llm_command(const char *line)
+static const struct llm_help *find_help(const char *line)
 {
-    for (size_t i = 0; i < ARRAY_SIZE(llm_commands); i++) {
-        if (matches(line, llm_commands[i].cmd) && exists(line)) {
-            return &llm_commands[i];
+    for (size_t i = 0; i < ARRAY_SIZE(llm_help); i++) {
+        if (matches(line, llm_help[i].cmd)) {
+            return &llm_help[i];
         }
     }
     return NULL;
 }
 
-/* Adds the text about a command to s, which has room for cap bytes */
-static void add_text(char *s, size_t cap, const struct llm_command *command)
+/* Adds the text about the command in line to s, which has room for cap bytes */
+static void add_help(char *s, size_t cap, const char *line)
 {
+    const struct llm_help *help = find_help(line);
     char example[48] = "$";
     size_t n = strlen(s);
 
-    if (command->text[0] == '\0') {
+    if (help == NULL || help->text[0] == '\0') {
         return;
     }
-    devices_command_example(command->cmd, example, sizeof(example));
+    devices_command_example(help->cmd, example, sizeof(example));
     n += (size_t)snprintf(s + n, cap - n, "\n");
-    for (const char *c = command->text; *c != '\0' && n < cap; c++) {
+    for (const char *c = help->text; *c != '\0' && n < cap; c++) {
         n += (size_t)snprintf(s + n, cap - n, *c == '$' ? "%s" : "%.1s", *c == '$' ? example : c);
     }
     for (n = strlen(s); n > 0 && s[n - 1] == '\n'; n--) {
@@ -131,7 +132,7 @@ bool shell_is_command(const char *s)
 
     s += strspn(s, "$ \t");
     snprintf(line, sizeof(line), "%.*s", (int)strcspn(s, "\r\n"), s);
-    return find_llm_command(line) != NULL;
+    return exists(line);
 }
 
 /* What the shell printed, without \r and empty lines around it */
@@ -163,35 +164,42 @@ static char *output(const struct shell *sh, bool failed)
     return s;
 }
 
-void shell_describe(struct mj_out *out)
+static void describe(struct mj_out *out, const char *cmd)
 {
     const struct shell *sh = shell_backend_dummy_get_ptr();
     char line[32];
+    char *s;
 
-    for (size_t i = 0; i < ARRAY_SIZE(llm_commands); i++) {
-        char *s;
+    snprintf(line, sizeof(line), "%s -h", cmd);
+    shell_backend_dummy_clear_output(sh);
+    shell_execute_cmd(sh, line);
+    s = output(sh, false);
+    add_help(s, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, cmd);
+    mj_text(out, s);
+    mj_text(out, "\n");
+}
 
-        if (!exists(llm_commands[i].cmd)) {
-            continue;
+void shell_describe(struct mj_out *out)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(llm_help); i++) {
+        if (exists(llm_help[i].cmd)) {
+            describe(out, llm_help[i].cmd);
         }
-        snprintf(line, sizeof(line), "%s -h", llm_commands[i].cmd);
-        shell_backend_dummy_clear_output(sh);
-        shell_execute_cmd(sh, line);
-        s = output(sh, false);
-        add_text(s, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, &llm_commands[i]);
-        mj_text(out, s);
-        mj_text(out, "\n");
+    }
+    TYPE_SECTION_FOREACH(const union shell_cmd_entry, shell_root_cmds, cmd) {
+        if (find_help(cmd->entry->syntax) == NULL) {
+            describe(out, cmd->entry->syntax);
+        }
     }
 }
 
-static struct shell_result run(const char *cmd, size_t len, bool knows_manual)
+struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
 {
     const struct shell *sh = shell_backend_dummy_get_ptr();
     const char *start = cmd + strspn(cmd, "$ \t"); /* some write the prompt as well */
     size_t n = MIN(strcspn(start, "\r\n"), len - (size_t)(start - cmd));
     char line[CONFIG_SHELL_CMD_BUFF_SIZE];
     struct shell_result result = { 0 };
-    const struct llm_command *command;
     char *comment, *out;
     int ret;
 
@@ -227,31 +235,8 @@ static struct shell_result run(const char *cmd, size_t len, bool knows_manual)
     result.temporary = ret == -EIO;
     out = output(sh, result.failed);
     result.output = out;
-    command = find_llm_command(line);
-    if (command != NULL && (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL)) { /* wrong number of arguments */
-        add_text(out, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, command);
+    if (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL) { /* wrong number of arguments */
+        add_help(out, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, line);
     }
     return result;
-}
-
-struct shell_result shell_run(const char *cmd, size_t len)
-{
-    return run(cmd, len, true);
-}
-
-struct shell_result shell_run_llm(const char *cmd, size_t len, bool knows_manual)
-{
-    static char error[256];
-    size_t n;
-
-    if (shell_is_command(cmd)) {
-        return run(cmd, len, knows_manual);
-    }
-    n = (size_t)snprintf(error, sizeof(error), "error: '%.*s' is not an available command, only", (int)MIN(strcspn(cmd, "\r\n"), 40), cmd);
-    for (size_t i = 0; i < ARRAY_SIZE(llm_commands) && n < sizeof(error); i++) {
-        if (exists(llm_commands[i].cmd)) {
-            n += (size_t)snprintf(error + n, sizeof(error) - n, " %s", llm_commands[i].cmd);
-        }
-    }
-    return (struct shell_result){ .output = error, .failed = true };
 }

@@ -96,7 +96,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 
 * 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
-* 編進韌體的 shell 指令，你都能用。LLM 能用的是上面這些，以及在 `app/llm_commands/` 裡有文字檔的 Zephyr 指令。增加的方法見 [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr)。韌體不檢查這些指令的參數：裝置寫錯可能讓板子當機並重新開機。
+* 編進韌體的 shell 指令，你和 LLM 都能用。要增加 Zephyr 的指令，只要打開它的 `CONFIG_` 選項，見 [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr)。韌體不檢查這些指令的參數：裝置寫錯可能讓板子當機並重新開機。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非在那之後有其他指令成功，或是硬體沒有回應。
 
 ### 規則
