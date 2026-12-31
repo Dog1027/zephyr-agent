@@ -154,15 +154,22 @@ static int load(const struct shell *sh, const char *source, size_t len)
         update_rules_using(sh);
         return 0;
     }
+    shell_fprintf(sh, SHELL_NORMAL, "ok: function %s is loaded, but not running. ", name);
     if (as.num_args > 0) {
-        shell_print(sh, "ok: function %s is loaded, but not running. It needs %u numbers. To run it once: function call %s "
-            "NUMBER..., also with values such as temp.die_temp. In a rule: rule create NAME every 1 do call %s NUMBER...",
-            name, as.num_args, name, name);
-        return 0;
+        shell_fprintf(sh, SHELL_NORMAL, "It needs %u numbers. To run it once: function call %s NUMBER..., also with values such "
+            "as temp.die_temp", as.num_args, name);
+        if (IS_ENABLED(CONFIG_APP_RULES)) {
+            shell_fprintf(sh, SHELL_NORMAL, ". In a rule: rule create NAME every 1 do call %s NUMBER...", name);
+        }
     }
-    shell_print(sh, "ok: function %s is loaded, but not running. To run it once: function call %s. To use its result in a "
-        "condition: rule create NAME when %s -lt NUMBER do ACTIONS else ACTIONS. To run it again and again: rule create "
-        "NAME every 1 do call %s", name, name, name, name);
+    else {
+        shell_fprintf(sh, SHELL_NORMAL, "To run it once: function call %s", name);
+        if (IS_ENABLED(CONFIG_APP_RULES)) {
+            shell_fprintf(sh, SHELL_NORMAL, ". To use its result in a condition: rule create NAME when %s -lt NUMBER do ACTIONS "
+                "else ACTIONS. To run it again and again: rule create NAME every 1 do call %s", name, name);
+        }
+    }
+    shell_print(sh, "");
     return 0;
 }
 
@@ -174,9 +181,9 @@ static void print_manual(const struct shell *sh)
         "ends it without a result, for example if a device does not answer. It gets the numbers "
         "of function call NAME NUMBER... A function cannot read sensors, so give it their values like numbers: function "
         "call NAME temp.die_temp.\n"
-        "function load only loads it. function call NAME runs it once. In the condition of a rule, its name is a value "
-        "like a sensor, and the rule runs it every second by itself: rule create near when measure_distance_cm -lt 20 do "
-        "pin led on else pin led off. Leave limits to the rule.");
+        "function load only loads it. function call NAME runs it once."
+        RULES_TEXT(" In the condition of a rule, its name is a value like a sensor, and the rule runs it every second by itself: "
+        "rule create near when measure_distance_cm -lt 20 do pin led on else pin led off. Leave limits to the rule."));
     shell_fprintf(sh, SHELL_NORMAL, "%s", isa_manual);
     for (size_t i = 0; i < NUM_BUILTINS; i++) {
         shell_print(sh, "%s%s", builtins[i].name, builtins[i].help);

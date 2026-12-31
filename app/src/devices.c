@@ -247,7 +247,7 @@ void devices_describe(size_t i, char *buf, size_t cap)
 
     if (i < NUM_PINS) {
         if (pins[i].input) {
-            snprintf(buf, cap, "Only for conditions, on or off, GPIO%u", pins[i].gpio);
+            snprintf(buf, cap, RULES_TEXT("Only for conditions, on") RULES_NONE_TEXT("An input, on") " or off, GPIO%u", pins[i].gpio);
             return;
         }
         for (const struct led *led = leds; led->dev != NULL; led++) {
@@ -255,7 +255,8 @@ void devices_describe(size_t i, char *buf, size_t cap)
                 const char *dev = command_name(led->dev);
                 unsigned int number = led->number;
 
-                snprintf(buf, cap, "For conditions and actions, on or off, GPIO%u. Commands: led on %s %u, led off %s %u",
+                snprintf(buf, cap, RULES_TEXT("For conditions and actions, on") RULES_NONE_TEXT("On")
+                    " or off, GPIO%u. Commands: led on %s %u, led off %s %u",
                     pins[i].gpio, dev, number, dev, number);
             }
         }
@@ -264,7 +265,7 @@ void devices_describe(size_t i, char *buf, size_t cap)
     if (i >= NUM_PINS + NUM_SENSORS) {
         const struct i2c_bus *bus = &buses[i - NUM_PINS - NUM_SENSORS];
 
-        n = (size_t)snprintf(buf, cap, "Not for conditions");
+        n = (size_t)snprintf(buf, cap, RULES_TEXT("Not for conditions") RULES_NONE_TEXT("A bus"));
         if (IS_ENABLED(CONFIG_I2C_SHELL)) {
             n += (size_t)snprintf(buf + n, cap - n, ". Commands: i2c scan %s", command_name(bus->dev));
         }
@@ -273,7 +274,7 @@ void devices_describe(size_t i, char *buf, size_t cap)
         }
         return;
     }
-    n = (size_t)snprintf(buf, cap, "Only for conditions, a number");
+    n = (size_t)snprintf(buf, cap, RULES_TEXT("Only for conditions, a number") RULES_NONE_TEXT("A number"));
     read_sensor(&sensors[i - NUM_PINS], SENSOR_CHAN_ALL, NULL);
     for (int value = devices_next_value(-1); value >= 0; value = devices_next_value(value)) {
         char name[DEVICES_MAX_VALUE_NAME + 1];

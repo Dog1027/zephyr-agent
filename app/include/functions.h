@@ -19,15 +19,6 @@
 #define FUNCTIONS_SLOTS   (FUNCTIONS_MAX + FUNCTIONS_SPARE + 1) /* the last one is for running a function once */
 #define FUNCTIONS_TIMEOUT 256 /* instead of the N of fail: it ran longer than about 100 ms */
 
-/* For texts that only make sense with functions, or without */
-#ifdef CONFIG_APP_ASSEMBLY
-#define FUNCTIONS_TEXT(text) text
-#define FUNCTIONS_NONE_TEXT(text) ""
-#else
-#define FUNCTIONS_TEXT(text) ""
-#define FUNCTIONS_NONE_TEXT(text) text
-#endif
-
 /* --- The loaded ones --- */
 
 /* Those that are saved, at boot. After chat_config_load(). */

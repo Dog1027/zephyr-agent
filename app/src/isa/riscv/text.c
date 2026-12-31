@@ -21,7 +21,7 @@ const char isa_manual[] =
     "no longer needed. Every other register must be written before it is read; values are lost when the "
     "function ends.\n"
     "Memory only by name: lw t0, ctx.PIN (1 if on) / lw t0, ctx.time_ms / lw or sw t0, ctx.s0 to ctx.s7 "
-    "(0 at first; kept from run to run in a rule).\n"
+    "(0 at first" RULES_TEXT("; kept from run to run in a rule") ").\n"
     "add sub and or xor sll srl sra slt sltu mul div divu rem remu rd, rs1, rs2 - only registers, so to divide by 58: "
     "li t1, 58, then div a0, a0, t1\n"
     "addi andi ori xori slti sltiu rd, rs1, imm (-2048 to 2047) / slli srli srai rd, rs1, 0-31\n"
@@ -64,7 +64,7 @@ const char isa_example[] =
     "ret\n"
     "bad:              # no pulse: no result\n"
     "fail 1\n"
-    "Then: rule create slow when measure_fan_rpm -lt 500 do pin led on else pin led off\n";
+    RULES_TEXT("Then: rule create slow when measure_fan_rpm -lt 500 do pin led on else pin led off\n");
 
 void isa_write_call(char *buf, size_t cap, const char *name, size_t num_args)
 {

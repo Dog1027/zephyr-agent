@@ -30,25 +30,34 @@ The code is the same for all boards, and Zephyr selects the board: `west build -
 The CPU must be 32-bit RISC-V, unless you add an instruction set. If something is missing, the build says what. Run
 `just board-test selftest` first: it shows whether code can run from RAM.
 
-## Without assembly
+## Without rules or assembly
 
-`CONFIG_APP_ASSEMBLY=n` leaves out the command `function` and everything behind it. Rules, sensors, notifications and the
-commands of Zephyr stay the same, and the LLM is not told about functions:
+Two switches leave out a part, and the LLM is not told about it. They can be combined; then only commands are left:
 
 ```sh
+west build ... -- -DCONFIG_APP_RULES=n
 west build ... -- -DCONFIG_APP_ASSEMBLY=n
 ```
 
-What is lost: values from devices without a driver in conditions, pulses in microseconds, and calculations. Saved rules that use
-a function are not started then.
+| Switch off | Leaves out | What is lost |
+| --- | --- | --- |
+| `CONFIG_APP_RULES` | The command `rule` | Everything that the board does later or by itself. Functions only run once, with `function call` |
+| `CONFIG_APP_ASSEMBLY` | The command `function` | Values from devices without a driver in conditions, pulses in microseconds, and calculations |
 
-This works because the dependency goes one way. Rules only know `functions.h`: names, and running what is in a slot. Assembly is
-behind it, in `functions.c`; without it, `functions_none.c` takes its place. So a rule or a device must not include `fasm.h`,
-`isa.h`, `builtins.h` or `function_exec.h`: the build without assembly in `just test-qemu` would fail. In `system.txt`,
-`{functions:A|B}` is A with assembly and B without; in C, use `FUNCTIONS_TEXT()`.
+Saved rules stay in the flash without being started: all of them without rules, and those that use a function without assembly.
 
-It is the same the other way round: everything outside the rules only knows `rules.h`, not `rule.h`, `runtime.h` or `rule_list.h`.
+This works because the rest of the firmware only knows one header of each:
+
+| Part | Header | Without it | Only for the part itself |
+| --- | --- | --- | --- |
+| Rules | `rules.h` | `rules_none.c` | `rule.h`, `runtime.h`, `rule_list.h` |
+| Assembly | `functions.h` | `functions_none.c` | `fasm.h`, `isa.h`, `builtins.h`, `function_exec.h` |
+
 What both need is in neither: values that can be read by name in `inputs.h`, notifications in `events.h`, the watchdog in `board.h`.
+`just test-qemu` also builds and tests the firmware without each part, and without both.
+
+In the texts in `app/llm/`, `{rules:A|B}` is A with rules and B without, and `{functions:A|B}` the same for assembly. A and B may
+contain more marks; `app/llm/expand.py` fills them in during the build. In C, use `RULES_TEXT()` and `FUNCTIONS_TEXT()`.
 
 ## Connection to the LLM
 
@@ -94,5 +103,5 @@ Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just
 | `just test-asm` | Assembler: compared with GNU as, invalid and random functions | no |
 | `just test-json` | JSON code | no |
 | `just test-http` | HTTP client with a fake server | no |
-| `just test-qemu` | Rules, also without assembly, and whole conversations with a scripted LLM | no |
+| `just test-qemu` | Rules, functions and commands, also without rules or assembly, and whole conversations with a scripted LLM | no |
 | `just board-test selftest` | Rules and functions on the chip, including crashes | yes |

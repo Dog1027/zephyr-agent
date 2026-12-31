@@ -47,4 +47,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
     command_print_functions(sh);
     return 0;
 }
-SHELL_CMD_ARG_REGISTER(status, NULL, "sensors, pins" FUNCTIONS_TEXT(", rules and functions") FUNCTIONS_NONE_TEXT(" and rules"), cmd_status, 1, 0);
+#if defined(CONFIG_APP_RULES)
+#define HELP "sensors, pins" FUNCTIONS_TEXT(", rules and functions") FUNCTIONS_NONE_TEXT(" and rules")
+#else
+#define HELP "sensors" FUNCTIONS_TEXT(", pins and functions") FUNCTIONS_NONE_TEXT(" and pins")
+#endif
+SHELL_CMD_ARG_REGISTER(status, NULL, HELP, cmd_status, 1, 0);

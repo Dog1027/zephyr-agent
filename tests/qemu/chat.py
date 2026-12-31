@@ -12,7 +12,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from board import CANCEL, Board, call, reply
+from board import CANCEL, Board, call, check_numbers, reply
 
 
 def outputs(request):
@@ -174,9 +174,10 @@ def conversation(b):
     assert body["messages"][1]["content"].startswith("[temp.die_temp: 25 degrees C\n")
     assert body["messages"][1]["content"].endswith("off\nno rules are active]\n\nhello")
     # The marks in system.txt are filled in
-    assert not re.search(r"\{(board|hardware|memory|functions)\b", body["messages"][0]["content"]), body["messages"][0]
-    # What is in the devicetree
+    assert not re.search(r"\{(board|hardware|memory|rules|functions)\b", body["messages"][0]["content"]), body["messages"][0]
     system = body["messages"][0]["content"]
+    check_numbers(system)
+    # What is in the devicetree
     for name, words in {"led": "On-board LED.*GPIO8.*led on leds 0", "water_pump": 'Pump for the "tank".*GPIO5.*led on leds 1', "button": "Only for conditions.*GPIO9",
                         "temp": "temp.die_temp in degrees C", "co2": "does not answer", "i2c0": "Not for conditions.*i2c scan i2c0.*read_i2c0, write_i2c0, read_i2c0_direct", "clock": "18:30"}.items():
         assert re.search(rf"\n- {name}: .*{words}", system), (name, system)

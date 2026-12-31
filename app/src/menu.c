@@ -175,7 +175,7 @@ static const struct {
 static void help(const char *arg)
 {
     ARG_UNUSED(arg);
-    printk("Just type what you want, for example: turn on the LED, turn it on above 70 degrees, how warm is it?\n");
+    printk("Just type what you want, for example: turn on the LED, " RULES_TEXT("turn it on above 70 degrees, ") "how warm is it?\n");
     for (size_t i = 0; i < ARRAY_SIZE(items); i++) {
         printk("  %s %s\n", items[i].name, items[i].help);
     }

@@ -494,7 +494,7 @@ static bool directive(struct fasm *as, struct fasm_token t)
         return FASM_FAIL(as, FASM_E_DIRECTIVE, ".func must come first");
     }
 
-    if (fasm_token_is(t, ".period")) { /* a thing that LLMs like to write */
+    if (APP_HAS_RULES && fasm_token_is(t, ".period")) { /* a thing that LLMs like to write */
         return FASM_FAIL(as, FASM_E_DIRECTIVE, "a function has no period, that is given in a rule: rule create %s "
             "every 1 do call %s",
             as->name, as->name);

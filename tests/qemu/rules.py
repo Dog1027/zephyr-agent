@@ -12,7 +12,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from board import Board, call, reply
+from board import Board, call, check_numbers, reply
 
 def at(text):
     """Sets the simulated clock to this time in the zone +8"""
@@ -294,6 +294,7 @@ def errors():
             assert "ok: r1 is active" in board.say("! rule create r1 every 2 do call read_pin led")[0]
         else:  # the LLM is not told about them
             body = board.say("hello", [reply("hello")])[1][0]
+            check_numbers(body["messages"][0]["content"])
             told = body["messages"][0]["content"] + body["tools"][0]["function"]["description"] + board.say("! rule manual")[0]
             assert not re.search(r"\bfunctions?\b|assembl|FUNCTION|read_i2c0|\{", told), told
         assert "too many rules" in board.say("! rule create more every 1 do pin led on")[0]

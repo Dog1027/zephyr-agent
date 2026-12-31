@@ -23,6 +23,19 @@ else()
 endif()
 target_sources(app PRIVATE src/isa/${ISA}/fault.c)
 
+# Everything about rules. The rest only knows include/rules.h.
+if(CONFIG_APP_RULES)
+  target_sources(app PRIVATE
+    src/commands/rule.c
+    src/rule.c
+    src/rule_list.c
+    src/rules.c
+    src/runtime.c
+  )
+else()
+  target_sources(app PRIVATE src/rules_none.c)
+endif()
+
 # Everything about assembly. The rest only knows include/functions.h.
 if(CONFIG_APP_ASSEMBLY)
   target_sources(app PRIVATE
@@ -59,19 +72,25 @@ target_sources(app PRIVATE
   src/memory_list.c
   src/names.c
   src/prompt.c
-  src/rule_list.c
-  src/rules.c
-  src/runtime.c
   src/shell.c
-  src/rule.c
 )
 
 # Our own commands, see src/commands/commands.h
 target_sources(app PRIVATE
   src/commands/memory.c
-  src/commands/rule.c
   src/commands/status.c
 )
+
+# The texts in llm/ may have marks for what this firmware has, see llm/expand.py. Writes text as a list of numbers for C
+# to inc.
+set(LLM_HAS $<$<BOOL:${CONFIG_APP_RULES}>:rules> $<$<BOOL:${CONFIG_APP_ASSEMBLY}>:functions>)
+function(generate_llm_text text inc)
+  add_custom_command(OUTPUT ${inc}.txt
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/llm/expand.py ${text} ${inc}.txt ${LLM_HAS}
+    DEPENDS ${text} ${CMAKE_CURRENT_SOURCE_DIR}/llm/expand.py ${AUTOCONF_H}
+    COMMAND_EXPAND_LISTS)
+  generate_inc_file_for_target(app ${inc}.txt ${inc})
+endfunction()
 
 # What the LLM should know about a command and its help does not say, such as examples: COMMAND.txt, in builtin/ for our own
 # commands and in zephyr/ for those of Zephyr. Without one, the LLM only gets the help. Files in
@@ -97,7 +116,7 @@ set(gen_dir ${ZEPHYR_BINARY_DIR}/include/generated)
 file(MAKE_DIRECTORY ${gen_dir}/llm_help)
 set(entries "")
 foreach(command ${commands})
-  generate_inc_file_for_target(app ${file_${command}} ${gen_dir}/llm_help/${command}.inc)
+  generate_llm_text(${file_${command}} ${gen_dir}/llm_help/${command}.inc)
   string(APPEND entries "{ \"${command}\", (const char[]){\n#include \"llm_help/${command}.inc\"\n0 } },\n")
 endforeach()
 file(CONFIGURE OUTPUT ${gen_dir}/llm_help.inc CONTENT "${entries}" @ONLY)
@@ -105,7 +124,7 @@ file(CONFIGURE OUTPUT ${gen_dir}/llm_help.inc CONTENT "${entries}" @ONLY)
 # The system prompt, see src/prompt.c
 file(MAKE_DIRECTORY ${gen_dir}/prompt)
 foreach(name system memory)
-  generate_inc_file_for_target(app ${CMAKE_CURRENT_SOURCE_DIR}/llm/prompt/${name}.txt ${gen_dir}/prompt/${name}.inc)
+  generate_llm_text(${CMAKE_CURRENT_SOURCE_DIR}/llm/prompt/${name}.txt ${gen_dir}/prompt/${name}.inc)
 endforeach()
 
 if(CONFIG_WIFI)

@@ -1,4 +1,4 @@
 Only for calculations and very fast signals. Read function manual before function load.
-A loaded function runs with function call, or in a rule. function call can also run some functions of the firmware, see function manual.
+A loaded function runs with function call{rules:, or in a rule|}. function call can also run some functions of the firmware, see function manual.
 NUMBER is decimal, hexadecimal with 0x, or a value such as temp.die_temp, rounded.
-Run function save only if the user asks: functions that rules use are kept anyway.
+Run function save only if the user asks{rules:: functions that rules use are kept anyway|}.
