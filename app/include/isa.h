@@ -67,8 +67,6 @@ void isa_write_call(char *buf, size_t cap, const char *name, size_t num_args);
 
 /* --- CPU: cpu.c, not in the host tests --- */
 
-struct arch_esf;
-
 /* Calls an assembled function and returns its status. While it runs, it can
  * use builtins_dispatch() of builtins.h. When builtins_time_is_up(), it ends at the next jump back.
  */
@@ -76,8 +74,5 @@ int32_t isa_call(uintptr_t code, void *ctx, const int32_t args[FASM_MAX_ARGS], i
 
 /* Makes code that was just written visible to instruction fetches */
 void isa_sync_code(void);
-
-/* Where and why the CPU stopped. esf may be NULL. */
-void isa_fault_info(const struct arch_esf *esf, uint32_t *pc, uint32_t *cause);
 
 #endif

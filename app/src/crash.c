@@ -12,8 +12,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
-#include "isa.h"
-#include "runtime.h"
+#include "fault.h"
 
 #define CRASH_MAGIC 0x43525348U
 
@@ -24,7 +23,7 @@ static PORT_RETAINED struct {
     uint32_t fault;
     uint32_t pc;
     uint32_t cause;
-    char names[RUNTIME_ENTRIES][APP_MAX_NAME + 1];
+    char names[CRASH_MAX_ENTRIES][APP_MAX_NAME + 1];
 } record;
 
 static bool was_reset_by(uint32_t expected)
@@ -52,7 +51,7 @@ void crash_boot(struct crash_info *info)
         else if (was_reset_by(RESET_WATCHDOG)) { /* not by the user in the middle of a call */
             info->kind = CRASH_HANG;
         }
-        if (info->kind != CRASH_NONE && record.last < RUNTIME_ENTRIES
+        if (info->kind != CRASH_NONE && record.last < CRASH_MAX_ENTRIES
             && (record.running & BIT(record.last)) != 0) {
             memcpy(info->name, record.names[record.last], sizeof(info->name) - 1);
         }
@@ -92,7 +91,7 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
     ARG_UNUSED(reason);
 
     record.fault = 1;
-    isa_fault_info(esf, &record.pc, &record.cause);
+    fault_info(esf, &record.pc, &record.cause);
 
     /* Output is buffered: send it all before it is lost */
     LOG_PANIC();

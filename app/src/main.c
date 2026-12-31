@@ -13,7 +13,7 @@
 #include "console.h"
 #include "crash.h"
 #include "devices.h"
-#include "function_list.h"
+#include "functions.h"
 #include "memory_list.h"
 #include "menu.h"
 #include "rule_list.h"
@@ -73,7 +73,7 @@ int main(void)
     clock_set_zone(chat_config.timezone);
     clock_start();
     memory_list_load();
-    function_list_load();
+    functions_load();
     has_rules = rule_list_load();
     console_on_idle(rule_list_forget_finished);
     if (IS_ENABLED(CONFIG_WIFI)) {

@@ -24,6 +24,7 @@ endif()
 target_sources(app PRIVATE
   src/isa/${ISA}/asm.c
   src/isa/${ISA}/cpu.c
+  src/isa/${ISA}/fault.c
   src/isa/${ISA}/text.c
 )
 
@@ -48,6 +49,7 @@ target_sources(app PRIVATE
   src/memory_list.c
   src/names.c
   src/function_list.c
+  src/functions.c
   src/prompt.c
   src/rule_list.c
   src/runtime.c
@@ -57,7 +59,6 @@ target_sources(app PRIVATE
 
 # Our own commands, see src/commands/commands.h
 target_sources(app PRIVATE
-  src/commands/common.c
   src/commands/function.c
   src/commands/memory.c
   src/commands/rule.c

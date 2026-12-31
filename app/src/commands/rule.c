@@ -4,8 +4,7 @@
 #include <string.h>
 
 #include "commands.h"
-#include "function_list.h"
-#include "isa.h"
+#include "functions.h"
 #include "rule.h"
 #include "rule_list.h"
 #include "runtime.h"
@@ -47,30 +46,30 @@ static int check_name(const struct shell *sh, const char *name)
     return 0;
 }
 
-/* The source of a function that the rule uses: a loaded one, or one that calls one of the firmware */
-static int find_source(const struct shell *sh, const struct rule_call *call, char *buf, size_t cap,
-    struct runtime_source *source)
+int command_print_full(const struct shell *sh)
 {
-    const struct fasm_builtin *builtin;
-    int ret;
+    shell_print(sh, "error: there are too many rules or functions in them, see status. Delete one first");
+    return -EBUSY;
+}
 
-    source->call = call;
-    source->s = function_list_source(call->name, &source->len);
-    if (source->s != NULL) {
-        return 0;
+/* All functions that the rule calls, or none. Returns like a command. */
+static int prepare_calls(const struct shell *sh, const struct rule_calls *calls, uint8_t slots[RULE_MAX_CALLS])
+{
+    for (size_t i = 0; i < calls->num; i++) {
+        int ret = command_prepare_call(sh, &calls->call[i], &slots[i]);
+
+        if (ret != 0) {
+            while (i > 0) {
+                functions_free(slots[--i]);
+            }
+            return ret;
+        }
     }
-    ret = command_find_builtin(sh, call->name, call->num_args, &builtin);
-    if (ret != 0) {
-        return ret;
-    }
-    isa_write_call(buf, cap, call->name, call->num_args);
-    source->s = buf;
-    source->len = strlen(buf);
     return 0;
 }
 
 /* What the LLM often forgets */
-static void print_hints(const struct shell *sh, const char *name, uint32_t gpio_used)
+static void print_hints(const struct shell *sh, const char *name)
 {
     struct runtime_info info, other;
 
@@ -78,7 +77,7 @@ static void print_hints(const struct shell *sh, const char *name, uint32_t gpio_
         return;
     }
     for (size_t i = 0; i < RUNTIME_MAX_RULES; i++) {
-        if (runtime_get_rule(i, &other) && strcmp(other.name, name) != 0 && (other.gpio_used & gpio_used) != 0) {
+        if (runtime_get_rule(i, &other) && strcmp(other.name, name) != 0 && (other.gpio_used & info.gpio_used) != 0) {
             shell_print(sh, "Rule %s switches the same pin, and the last action counts. If they disturb each other, "
                 "make a single rule for all cases, rule create NAME when ... do ... else when ... do ... else "
                             "..., and delete the others with rule rm", other.name);
@@ -97,21 +96,19 @@ static int save_rule(const char *name, const char *command)
 
     runtime_find_rule(name, &info);
     ret = rule_list_add(name, command, true, info.once);
-    for (size_t i = 0; ret == 0 && function_list_name(i) != NULL; i++) {
-        if (rule_list_uses(command, function_list_name(i)) && function_list_state(function_list_name(i)) != FUNCTION_SAVED) {
-            ret = function_list_save(function_list_name(i));
+    for (size_t i = 0; ret == 0 && functions_name(i) != NULL; i++) {
+        if (rule_list_uses(command, functions_name(i))) {
+            ret = functions_save(functions_name(i));
         }
     }
     return ret;
 }
 
 /* Starts it, and keeps the command if save. Returns like a command. */
-static int start(const struct shell *sh, const char *name, const char *line, bool save, struct rule *rule,
-    const struct runtime_source *sources, size_t num)
+static int start(const struct shell *sh, const char *name, const char *line, bool save, const struct rule *rule,
+    const struct rule_calls *calls)
 {
-    uint32_t gpio_used = rule->gpio_used;
-    enum runtime_err err;
-    size_t failed = 0;
+    uint8_t slots[RULE_MAX_CALLS];
     int ret;
 
     if (strlen(line) > MAX_LINE) {
@@ -119,22 +116,14 @@ static int start(const struct shell *sh, const char *name, const char *line, boo
         return -E2BIG;
     }
     if (!rule_list_has_room(name, save)) {
-        return command_print_error(sh, RUNTIME_E_FULL, "", 0);
+        return command_print_full(sh);
     }
-    for (size_t i = 0; i < num; i++) {
-        err = runtime_check_function(sources[i].s, sources[i].len, &command_fasm);
-        if (err != RUNTIME_OK) {
-            return command_print_error(sh, err, sources[i].s, sources[i].len);
-        }
-        ret = command_check_args(sh, sources[i].call->num_args);
-        if (ret != 0) {
-            return ret;
-        }
-        gpio_used |= command_fasm.gpio_used;
+    ret = prepare_calls(sh, calls, slots);
+    if (ret != 0) {
+        return ret;
     }
-    err = runtime_start_rule(name, rule, sources, num, &command_fasm, &failed);
-    if (err != RUNTIME_OK) {
-        return command_print_error(sh, err, sources[failed].s, sources[failed].len);
+    if (runtime_start_rule(name, rule, calls, slots) != RUNTIME_OK) {
+        return command_print_full(sh);
     }
     if (save && rule->kind == RULE_AFTER) { /* nobody knows how much time is left after a restart */
         rule_list_remove(name);
@@ -152,7 +141,7 @@ static int start(const struct shell *sh, const char *name, const char *line, boo
     else {
         shell_print(sh, "%s", rule->kind == RULE_AFTER ? "" : ", also after a restart");
     }
-    print_hints(sh, name, gpio_used);
+    print_hints(sh, name);
     return 0;
 }
 
@@ -202,8 +191,6 @@ static int make_rule(const struct shell *sh, const char *text, bool save)
     char name[APP_MAX_NAME + 2]; /* one more, to see that it is too long */
     static struct rule rule;
     static struct rule_calls calls;
-    static char generated[RULE_MAX_CALLS][256];
-    struct runtime_source sources[RULE_MAX_CALLS] = { 0 };
     char error[256];
     int ret;
 
@@ -216,14 +203,8 @@ static int make_rule(const struct shell *sh, const char *text, bool save)
         shell_print(sh, "error: %s", error);
         return -EINVAL;
     }
-    for (size_t i = 0; i < calls.num; i++) {
-        ret = find_source(sh, &calls.call[i], generated[i], sizeof(generated[i]), &sources[i]);
-        if (ret != 0) {
-            return ret;
-        }
-    }
     snprintf(line, sizeof(line), "%s%s %s", save ? CREATE : TEST, name, text);
-    return start(sh, name, line, save, &rule, sources, calls.num);
+    return start(sh, name, line, save, &rule, &calls);
 }
 
 static void print_names(const struct shell *sh)
@@ -268,7 +249,7 @@ static int remove_rule(const struct shell *sh, const char *text)
         shell_print(sh, "ok: rule %s is deleted, its pins are off", name);
         return 0;
     }
-    if (function_list_state(name) != FUNCTION_NONE) {
+    if (functions_exists(name)) {
         shell_print(sh, "error: %s is a function, not a rule. To delete it: function rm %s", name, name);
         return -ENOENT;
     }

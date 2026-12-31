@@ -8,6 +8,8 @@
 
 #include "base.h"
 
+#define CRASH_MAX_ENTRIES 11
+
 struct crash_info {
     enum {
         CRASH_NONE,
@@ -23,7 +25,7 @@ struct crash_info {
 /* Call once at boot, before the runtime starts: returns and clears the record */
 void crash_boot(struct crash_info *info);
 
-/* For the runtime: entry is the index in its function table. Several can be running, if they wait for
+/* For functions.c: entry is the slot, below CRASH_MAX_ENTRIES. Several can be running, if they wait for
  * the hardware.
  */
 void crash_set_name(size_t entry, const char *name);

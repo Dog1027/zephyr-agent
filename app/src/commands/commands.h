@@ -1,4 +1,4 @@
-/* The commands that only this firmware has, one file each. What several of them need is in common.c.
+/* The commands that only this firmware has, one file each.
  *
  * To add one:
  *   1. write a file here that registers it with SHELL_CMD_ARG_REGISTER, as for any
@@ -25,8 +25,8 @@
 #include <zephyr/shell/shell.h>
 
 #include "board.h"
-#include "isa.h"
 #include "names.h"
+#include "rule.h"
 #include "runtime.h"
 
 /* What else a command may need besides its arguments */
@@ -44,18 +44,12 @@ void command_print_rules(const struct shell *sh);
 /* The loaded ones: function.c */
 void command_print_functions(const struct shell *sh);
 
-/* A function of builtins.h that the shell may use. Prints an error and returns it like a command: function.c */
-int command_find_builtin(const struct shell *sh, const char *name, size_t num_args, const struct fasm_builtin **builtin);
+/* Puts a function that a rule calls into a slot of functions.h. Prints an error and returns it like a command otherwise:
+ * function.c
+ */
+int command_prepare_call(const struct shell *sh, const struct rule_call *call, uint8_t *slot);
 
-/* --- common.c --- */
-
-/* Working memory of the assembler for all commands */
-extern struct fasm command_fasm;
-
-/* Prints an error and returns a negative number */
-int command_print_error(const struct shell *sh, enum runtime_err err, const char *source, size_t len);
-
-/* Whether the function in command_fasm gets as many numbers as it uses. Prints an error and returns it otherwise. */
-int command_check_args(const struct shell *sh, size_t num_args);
+/* Too many rules or functions: prints an error and returns it: rule.c */
+int command_print_full(const struct shell *sh);
 
 #endif

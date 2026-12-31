@@ -9,6 +9,7 @@
 
 #include "clock.h"
 #include "base.h"
+#include "functions.h"
 #include "rule.h"
 
 #define MAX_EVENTS  8
@@ -135,7 +136,7 @@ void events_print(void)
         printk("[notify] %s", time);
         if (e.kind == EVENT_STOPPED) {
             printk("%s kept failing and was stopped (", e.rule);
-            if (e.value == RUNTIME_TIMEOUT) {
+            if (e.value == FUNCTIONS_TIMEOUT) {
                 printk("it ran too long)");
             }
             else {
@@ -174,7 +175,7 @@ void events_describe(struct mj_out *out)
         else {
             snprintf(line, sizeof(line), "%s %d",
                 e.kind != EVENT_STOPPED ? "notified the user:"
-                    : e.value == RUNTIME_TIMEOUT ? "was stopped because it ran too long, code"
+                    : e.value == FUNCTIONS_TIMEOUT ? "was stopped because it ran too long, code"
                                                  : "was stopped after failures, last code",
                 (int)e.value);
         }

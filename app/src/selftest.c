@@ -12,6 +12,7 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
+#include "function_exec.h"
 #include "isa.h"
 #include "runtime.h"
 
@@ -32,7 +33,8 @@ static PORT_RETAINED struct {
 } progress;
 
 static struct fasm as;
-static struct runtime_info info;
+static struct runtime_info info; /* of a rule */
+static struct function_outcome state; /* of its function, or of one that ran once */
 
 #define HEAD(name) ".func " name "\n\n" /* the code starts at line 3 */
 
@@ -61,36 +63,70 @@ static void check(const char *name, bool ok)
     }
 }
 
-/* As a rule with the name of the function */
-static enum runtime_err start(const char *src, uint32_t period_ms)
+enum result { OK, REJECTED, FULL };
+
+static enum result assemble(const char *src)
 {
-    struct runtime_source source = { .s = src, .len = strlen(src) };
+    if (fasm_assemble(&as, &fn_env, src, strlen(src)) != FASM_OK) {
+        printk("  line %u %s: %s\n", as.err_line, fasm_err_name(as.err), as.err_msg);
+        return REJECTED;
+    }
+    return OK;
+}
+
+/* Runs what is in as as a rule with the name of the function */
+static enum result start_rule(uint32_t period_ms)
+{
     struct rule rule = {
         .kind = RULE_EVERY, .period_ms = period_ms, .num_branches = 1, .branch[0].num_steps = 1,
         .step[0].action = RULE_CALL,
     };
-    enum runtime_err err = runtime_check_function(src, strlen(src), &as);
-    char name[sizeof(as.name)];
-    size_t failed;
+    struct rule_calls calls = { .num = 1 };
+    uint8_t slots[RULE_MAX_CALLS];
+    int slot = function_install(&as);
 
-    if (err == RUNTIME_OK) {
-        strcpy(name, as.name);
-        err = runtime_start_rule(name, &rule, &source, 1, &as, &failed);
+    if (slot < 0) {
+        return FULL;
     }
-    if (err == RUNTIME_E_ASM) {
-        printk("  line %u %s: %s\n", as.err_line, fasm_err_name(as.err), as.err_msg);
-    }
-    return err;
+    slots[0] = (uint8_t)slot;
+    strcpy(calls.call[0].name, as.name);
+    return runtime_start_rule(as.name, &rule, &calls, slots) == RUNTIME_OK ? OK : FULL;
 }
 
-static enum runtime_err load(const char *src)
+static enum result start(const char *src, uint32_t period_ms)
+{
+    enum result result = assemble(src);
+
+    return result == OK ? start_rule(period_ms) : result;
+}
+
+static enum result load(const char *src)
 {
     return start(src, 10);
 }
 
+static enum result run_once(const char *src, const int32_t args[FASM_MAX_ARGS])
+{
+    enum result result = assemble(src);
+
+    if (result == OK) {
+        function_run_once(&as, args, &state);
+    }
+    return result;
+}
+
+static bool find_rule(const char *name)
+{
+    if (!runtime_find_rule(name, &info)) {
+        return false;
+    }
+    function_get_outcome(info.slot[0], &state);
+    return true;
+}
+
 static bool rejected(const char *src, enum fasm_err err, unsigned int line)
 {
-    return load(src) == RUNTIME_E_ASM && as.err == err && as.err_line == line;
+    return load(src) == REJECTED && as.err == err && as.err_line == line;
 }
 
 static bool led_is_on(void)
@@ -103,10 +139,10 @@ static void test_once(void)
     static const char src[] = ".func once\nlw t0, ctx.s0\naddi t0, t0, 5\nsw t0, ctx.s0\nli a0, led\n"
                               "li a1, 1\ncall set_pin\nret\n";
     static const int32_t args[FASM_MAX_ARGS] = { 7 };
-    enum runtime_err err = runtime_call_function(src, strlen(src), args, &as, &info);
+    enum result err = run_once(src, args);
 
-    check("run once", err == RUNTIME_OK && info.last_fail == 0 && info.s[0] == 5 && led_is_on());
-    check("nothing of it stays", runtime_functions_used() == 0 && !runtime_find_rule("once", &info));
+    check("run once", err == OK && state.status == 0 && state.s[0] == 5 && led_is_on());
+    check("nothing of it stays", functions_in_use() == 0 && !find_rule("once"));
     board_pin_set(LED, false);
 }
 
@@ -117,7 +153,7 @@ static void test_run(void)
     bool last;
 
     check("LED is off at first", !led_is_on());
-    check("load", start(TOGGLE, 100) == RUNTIME_OK);
+    check("load", start(TOGGLE, 100) == OK);
 
     last = led_is_on();
     end = k_uptime_get() + 1000;
@@ -131,7 +167,7 @@ static void test_run(void)
     printk("  LED changed %d times in 1 s\n", changes);
     check("LED toggles every 100 ms", changes >= 8 && changes <= 12);
     check("state is kept between calls",
-        runtime_find_rule("toggle", &info) && info.s[0] == (int32_t)info.runs && info.runs >= 8);
+        find_rule("toggle") && state.s[0] == (int32_t)info.runs && info.runs >= 8);
 }
 
 /* A call may only change a0, and gets its arguments in order */
@@ -142,7 +178,7 @@ static void test_calls(void)
     static char src[1024];
     int n = snprintf(src, sizeof(src), ".func calls\n");
     static const int32_t no_args[FASM_MAX_ARGS];
-    enum runtime_err err;
+    enum result err;
 
     for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
         n += snprintf(src + n, sizeof(src) - n, "li %s, %d\n", regs[i], 1 << i);
@@ -154,9 +190,9 @@ static void test_calls(void)
         n += snprintf(src + n, sizeof(src) - n, "add a0, a0, %s\n", regs[i]);
     }
     snprintf(src + n, sizeof(src) - n, "sw a0, ctx.s0\nret\n");
-    err = runtime_call_function(src, strlen(src), no_args, &as, &info);
-    check("calls keep all registers but a0", err == RUNTIME_OK && info.s[0] == (1 << ARRAY_SIZE(regs)) - 1);
-    check("calls return results", info.s[1] == 0 && info.s[2] == 1 && info.s[3] == 0);
+    err = run_once(src, no_args);
+    check("calls keep all registers but a0", err == OK && state.s[0] == (1 << ARRAY_SIZE(regs)) - 1);
+    check("calls return results", state.s[1] == 0 && state.s[2] == 1 && state.s[3] == 0);
     board_pin_set(LED, false);
 }
 
@@ -164,8 +200,8 @@ static bool returns(const char *src, int32_t status, int32_t result)
 {
     static const int32_t args[FASM_MAX_ARGS] = { 3, 4 };
 
-    return runtime_call_function(src, strlen(src), args, &as, &info) == RUNTIME_OK && info.last_fail == status
-        && info.result == result;
+    return run_once(src, args) == OK && state.status == status
+        && state.result == result;
 }
 
 static void test_results(void)
@@ -179,13 +215,13 @@ static void test_results(void)
 static int32_t run(const char *src)
 {
     static const int32_t no_args[FASM_MAX_ARGS];
-    enum runtime_err err = runtime_call_function(src, strlen(src), no_args, &as, &info);
+    enum result err = run_once(src, no_args);
 
-    if (err != RUNTIME_OK) {
+    if (err != OK) {
         printk("  line %u %s: %s\n", as.err_line, fasm_err_name(as.err), as.err_msg);
         return -1;
     }
-    return info.s[0];
+    return state.s[0];
 }
 
 static bool is_timeout(const char *src, uint32_t max_ms)
@@ -195,8 +231,8 @@ static bool is_timeout(const char *src, uint32_t max_ms)
 
     run(src);
     ms = (uint32_t)(k_uptime_get() - start);
-    printk("  stopped after %u ms, code %d\n", ms, info.last_fail);
-    return info.last_fail == RUNTIME_TIMEOUT && ms <= max_ms;
+    printk("  stopped after %u ms, code %d\n", ms, state.status);
+    return state.status == FUNCTIONS_TIMEOUT && ms <= max_ms;
 }
 
 /* Times are only checked roughly: QEMU is not exact */
@@ -217,7 +253,7 @@ static void test_loops(void)
     us = run(HEAD("short") "li t0, 1000\nli t2, 0\ncall read_time_us\nmv t1, a0\nmv t3, a0\nagain:\nli a0, 10\ncall wait_us\n"
                            "call read_time_us\nsub t4, a0, t3\nmv t3, a0\nble t4, t2, less\nmv t2, t4\nless:\naddi t0, t0, -1\n"
                            "bnez t0, again\nsub t1, a0, t1\nli t0, 10\ndiv t1, t1, t0\nsw t1, ctx.s0\nsw t2, ctx.s1\nret\n");
-    printk("  wait_us 10 with read_time_us: average %d.%02d us, longest %d us\n", us / 100, us % 100, info.s[1]);
+    printk("  wait_us 10 with read_time_us: average %d.%02d us, longest %d us\n", us / 100, us % 100, state.s[1]);
     check("wait_us 10", us >= 1000 && us < 3000);
     us = run(HEAD("fast") "li t0, 1000\ncall read_time_us\nmv t1, a0\nli a0, led\nagain:\nli a0, led\nandi a1, t0, 1\n"
                           "call set_pin\naddi t0, t0, -1\nbnez t0, again\ncall read_time_us\nsub t1, a0, t1\nsw t1, ctx.s0\nret\n");
@@ -240,9 +276,9 @@ static void test_loops(void)
     /* It must leave time for others, until it is stopped after 3 failures */
     load(HEAD("busy") "again:\nj again\n");
     k_msleep(50);
-    check("a function that takes too long is stopped", runtime_find_rule("busy", &info));
+    check("a function that takes too long is stopped", find_rule("busy"));
     k_msleep(1500);
-    check("after 3 runs", runtime_find_rule("busy", &info) && info.disabled && info.runs == 3);
+    check("after 3 runs", find_rule("busy") && info.disabled && info.runs == 3);
     runtime_stop_rule("busy");
 }
 
@@ -286,7 +322,7 @@ static void test_reject(void)
 {
     uint32_t runs;
 
-    runtime_find_rule("toggle", &info);
+    find_rule("toggle");
     runs = info.runs;
     check("other pins are rejected",
         rejected(HEAD("other") "li a0, 10\nli a1, 1\ncall set_pin\nret\n", FASM_E_PIN,
@@ -295,7 +331,7 @@ static void test_reject(void)
         rejected(HEAD("toggle") "li t0, 1\nnope t0\n", FASM_E_INSN, 4));
     k_msleep(300);
     check("the old version keeps running",
-        runtime_find_rule("toggle", &info) && info.runs > runs && info.period_ms == 100);
+        find_rule("toggle") && info.runs > runs && info.period_ms == 100);
 }
 
 static void test_replace(void)
@@ -303,30 +339,30 @@ static void test_replace(void)
     bool ok = true;
     char src[128];
 
-    check("replace", start(TOGGLE, 20) == RUNTIME_OK && runtime_find_rule("toggle", &info)
-            && info.period_ms == 20 && info.runs < 5 && runtime_functions_used() == 1);
+    check("replace", start(TOGGLE, 20) == OK && find_rule("toggle")
+            && info.period_ms == 20 && info.runs < 5 && functions_in_use() == 1);
 
     /* Every version stores its own number, so a stale one would be noticed */
     for (int i = 1; ok && i <= 1000; i++) {
         snprintf(src, sizeof(src), HEAD("number") "li t0, %d\nsw t0, ctx.s0\nret\n", i * 4097);
-        ok = load(src) == RUNTIME_OK;
+        ok = load(src) == OK;
         for (int wait = 0; ok && wait < 100; wait++) {
-            if (runtime_find_rule("number", &info) && info.runs > 0) {
+            if (find_rule("number") && info.runs > 0) {
                 break;
             }
             k_msleep(1);
         }
-        ok = ok && info.runs > 0 && info.s[0] == i * 4097;
+        ok = ok && info.runs > 0 && state.s[0] == i * 4097;
         if (!ok) {
-            printk("  version %d: runs %u, value %d\n", i, info.runs, info.s[0]);
+            printk("  version %d: runs %u, value %d\n", i, info.runs, state.s[0]);
         }
         else if (i % 250 == 0) {
             printk("  %d replacements\n", i);
         }
     }
     check("1000 replacements each run the new code", ok);
-    check("no slots are lost", runtime_functions_used() == 2);
-    check("remove", runtime_stop_rule("number") == RUNTIME_OK && !runtime_find_rule("number", &info)
+    check("no slots are lost", functions_in_use() == 2);
+    check("remove", runtime_stop_rule("number") == RUNTIME_OK && !find_rule("number")
             && runtime_stop_rule("number") == RUNTIME_E_NOT_FOUND);
 }
 
@@ -366,21 +402,21 @@ static void test_simulator(void)
         }
         snprintf(src + n, sizeof(src) - n, "sw t2, ctx.s6\nli t2, 1\nsw t2, ctx.s7\nret\n");
 
-        ok = load(src) == RUNTIME_OK;
+        ok = load(src) == OK;
         fsim_init(&sim);
         ok = ok && isa_sim_call(&sim, &fn_env, as.code, as.num_words) == 0;
         for (int wait = 0; ok && wait < 100; wait++) {
-            if (runtime_find_rule("sim", &info) && info.runs > 0) {
+            if (find_rule("sim") && info.runs > 0) {
                 break;
             }
             k_msleep(1);
         }
-        ok = ok && info.s[7] == 1
-            && memcmp(info.s, &sim.ctx[offsetof(struct fn_ctx, s) / 4], sizeof(info.s)) == 0;
+        ok = ok && state.s[7] == 1
+            && memcmp(state.s, &sim.ctx[offsetof(struct fn_ctx, s) / 4], sizeof(state.s)) == 0;
         if (!ok) {
             printk("  0x%x and 0x%x:\n", a, b);
             for (int k = 0; k < FN_NUM_STATE; k++) {
-                printk("  s%d CPU 0x%x simulator 0x%x\n", k, info.s[k],
+                printk("  s%d CPU 0x%x simulator 0x%x\n", k, state.s[k],
                     sim.ctx[offsetof(struct fn_ctx, s) / 4 + k]);
             }
         }
@@ -398,18 +434,18 @@ static void test_fail(void)
     check("remove switches the pin off", !led_is_on());
     load(COUNTER("counter"));
     check("load failing function", start(HEAD("bad") "li a0, led\nli a1, 1\ncall set_pin\n"
-                                                        "fail 42\n", 20) == RUNTIME_OK);
+                                                        "fail 42\n", 20) == OK);
     k_msleep(15);
     check("failing function switched the LED on", led_is_on());
     k_msleep(200);
-    check("disabled after 3 failures", runtime_find_rule("bad", &info) && info.disabled
+    check("disabled after 3 failures", find_rule("bad") && info.disabled
             && info.runs == 3 && info.fails == 3 && info.last_fail == 42);
     check("its LED is off again", !led_is_on());
-    runtime_find_rule("counter", &info);
+    find_rule("counter");
     runs = info.runs;
     k_msleep(100);
-    check("other functions keep running", runtime_find_rule("counter", &info) && info.runs > runs);
-    check("its pin can be used again", start(TOGGLE, 100) == RUNTIME_OK);
+    check("other functions keep running", find_rule("counter") && info.runs > runs);
+    check("its pin can be used again", start(TOGGLE, 100) == OK);
 
     runtime_stop_rule("bad");
     runtime_stop_rule("counter");
@@ -424,23 +460,23 @@ static void test_full(void)
     bool ok = true;
 
     for (size_t i = 0; i < ARRAY_SIZE(src); i++) {
-        ok = ok && load(src[i]) == RUNTIME_OK;
+        ok = ok && load(src[i]) == OK;
     }
     k_msleep(200);
     for (size_t i = 0; i < ARRAY_SIZE(src); i++) {
-        ok = ok && runtime_get_rule(i, &info) && info.runs >= 10 && info.s[0] == (int32_t)info.runs;
+        ok = ok && runtime_get_rule(i, &info) && find_rule(info.name) && info.runs >= 10 && state.s[0] == (int32_t)info.runs;
     }
     check("8 functions run at the same time", ok);
-    check("a 9th is refused", load(COUNTER("f8")) == RUNTIME_E_FULL);
-    check("replacing still works when full", load(src[3]) == RUNTIME_OK);
-    check("so does running once", runtime_call_function(src[0], strlen(src[0]), one, &as, &info) == RUNTIME_OK && info.s[0] == 1);
+    check("a 9th is refused", load(COUNTER("f8")) == FULL);
+    check("replacing still works when full", load(src[3]) == OK);
+    check("so does running once", run_once(src[0], one) == OK && state.s[0] == 1);
 
     for (size_t i = 0; i < ARRAY_SIZE(src); i++) {
         char name[] = { 'f', (char)('0' + i), '\0' };
 
         runtime_stop_rule(name);
     }
-    check("all slots are free again", runtime_functions_used() == 0);
+    check("all slots are free again", functions_in_use() == 0);
 }
 
 static void crash_on_purpose(enum stage stage, const char *name, uint32_t insn)
@@ -448,7 +484,11 @@ static void crash_on_purpose(enum stage stage, const char *name, uint32_t insn)
     printk("\nCrashing on purpose (%s), the board reboots...\n", name);
     k_msleep(200); /* send the buffered output */
     progress.stage = stage;
-    runtime_inject(name, &insn, 1);
+    memset(&as, 0, sizeof(as)); /* unchecked machine code */
+    strcpy(as.name, name);
+    as.code[0] = insn;
+    as.num_words = 1;
+    start_rule(10);
     k_sleep(K_SECONDS(5));
     check("reboot after a crash", false);
 }
@@ -496,7 +536,7 @@ void selftest_run(const struct crash_info *crash)
         break;
     }
 
-    check("nothing is loaded after a crash", runtime_functions_used() == 0);
+    check("nothing is loaded after a crash", functions_in_use() == 0);
     progress.stage = STAGE_START;
     printk("\n===== SELFTEST %s: %u passed, %u failed =====\n",
         progress.failed == 0 ? "PASSED" : "FAILED", progress.passed, progress.failed);

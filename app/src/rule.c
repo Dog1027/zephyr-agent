@@ -12,7 +12,7 @@
 #include "clock.h"
 #include "devices.h"
 #include "events.h"
-#include "function_list.h"
+#include "functions.h"
 #include "names.h"
 #include "runtime.h"
 
@@ -196,9 +196,8 @@ static bool too_many_calls(struct parser *ps)
 static int find_value(struct parser *ps)
 {
     struct rule_calls *calls = ps->calls;
-    size_t len;
 
-    if (function_list_source(ps->word, &len) == NULL) {
+    if (!functions_exists(ps->word)) {
         return -1;
     }
     for (size_t i = 0; i < calls->num; i++) {
@@ -228,8 +227,8 @@ static bool no_input(struct parser *ps)
     }
     runtime_input_names(names, sizeof(names));
     n = strlen(names);
-    for (size_t i = 0; function_list_name(i) != NULL && n < sizeof(names); i++) {
-        n += (size_t)snprintf(names + n, sizeof(names) - n, " %s", function_list_name(i));
+    for (size_t i = 0; functions_name(i) != NULL && n < sizeof(names); i++) {
+        n += (size_t)snprintf(names + n, sizeof(names) - n, " %s", functions_name(i));
     }
     return fail(ps, "there is no input '%s', only%s", ps->word, names);
 }
