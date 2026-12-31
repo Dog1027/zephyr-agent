@@ -1,19 +1,39 @@
 #!/usr/bin/env python3
 """What is left without rules, in QEMU: commands, and functions that run once.
 
-without_rules.py zephyr.elf [--no-assembly]: for a firmware without CONFIG_APP_RULE, and maybe without CONFIG_APP_FUNCTION
+without_rules.py zephyr.elf [--no-assembly] [--no-memory]: for a firmware without CONFIG_APP_RULE, and maybe also without
+CONFIG_APP_FUNCTION or CONFIG_APP_MEMORY
 """
 
+import itertools
 import re
 import sys
+from pathlib import Path
 
 from board import Board, call, check_numbers, reply
 
+LLM = Path(__file__).resolve().parents[2] / "app/llm"
+sys.path.insert(0, str(LLM))
+from expand import expand  # noqa: E402
+
 ASSEMBLY = "--no-assembly" not in sys.argv
+MEMORY = "--no-memory" not in sys.argv
 DOUBLE = "function load <<EOF\n.func double\nadd a0, a0, a0\nret\nEOF"
 
 
+def check_all_prompts():
+    """The steps are numbered correctly with any parts, also those that no test builds"""
+    text = (LLM / "prompt/system.txt").read_text(encoding="utf-8")
+    for chosen in itertools.product([True, False], repeat=3):
+        parts = [p for p, on in zip(["rules", "functions", "memory"], chosen) if on]
+        system = expand(text, parts)
+        check_numbers(system)
+        assert ("memory create" in system) == ("memory" in parts), (parts, system)
+
+
 def main():
+    check_all_prompts()
+    print("[PASS] the prompt with any parts")
     b = Board(sys.argv[1])
     try:
         b.wait(r"type /help for help\n")
@@ -23,12 +43,12 @@ def main():
         body = b.say("hello", [reply("hello")])[1][0]
         system = body["messages"][0]["content"]
         told = system + body["tools"][0]["function"]["description"] + body["messages"][-1]["content"] + b.say("! status -h")[0]
-        missing = r"\brules?\b|condition|\{" + ("" if ASSEMBLY else r"|\bfunctions?\b|assembl|read_i2c0")
+        missing = r"\brules?\b|condition|\{" + ("" if ASSEMBLY else r"|\bfunctions?\b|assembl|read_i2c0") + ("" if MEMORY else r"|memory|you remember")
         found = re.search(missing, told, re.I)
         assert not found, told[max(0, found.start() - 100):found.end() + 100]
         check_numbers(system)
         assert "\n- led: " in system and "led on leds 0" in system and "temp.die_temp in degrees C" in system, system
-        for command in ["rule list"] + ["function list"] * (not ASSEMBLY):
+        for command in ["rule list"] + ["function list"] * (not ASSEMBLY) + ["memory list"] * (not MEMORY):
             assert "is not an available command" in b.say("! " + command)[0], command
         print("[PASS] what the LLM is told")
 
@@ -36,8 +56,11 @@ def main():
         assert "led (GPIO8): on" in b.say("/status")[0], out
         assert "ok" in b.say("! i2c write i2c0 50 40 01 2c")[0] and "01 2c" in b.say("! i2c read i2c0 50 40 2")[0]
         assert "temp.die_temp: 31 degrees C" in b.say("/sim temp.die_temp 31")[0] + b.say("! status")[0]
-        assert "error: " not in b.say("! memory create note the pump is new")[0]
-        assert "the pump is new" in b.say("hello", [reply("hello")])[1][0]["messages"][0]["content"]
+        if MEMORY:
+            assert "error: " not in b.say("! memory create note the pump is new")[0]
+            assert "the pump is new" in b.say("hello", [reply("hello")])[1][0]["messages"][0]["content"]
+        else:
+            assert "You cannot remember anything for later conversations" in system, system
         print("[PASS] commands")
 
         if ASSEMBLY:

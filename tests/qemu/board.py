@@ -17,7 +17,7 @@ CANCEL = b"\x03"  # instead of an answer: Ctrl-C while waiting
 def check_numbers(system):
     """The numbers in the system prompt follow each other, whatever the firmware has, and "see N" is one of them"""
     numbers, letters = re.findall(r"^(\d)\. ", system, re.M), re.findall(r"^   ([a-z])\) ", system, re.M)
-    assert numbers == [str(i + 1) for i in range(len(numbers))] and len(numbers) >= 4, system
+    assert numbers == [str(i + 1) for i in range(len(numbers))] and len(numbers) >= 3, system
     assert letters == list("abcdefgh"[:len(letters)]) and len(letters) >= 2, system
     assert set(re.findall(r"see (\d)", system)) <= set(numbers), system
 

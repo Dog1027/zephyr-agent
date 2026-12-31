@@ -30,21 +30,24 @@ The code is the same for all boards, and Zephyr selects the board: `west build -
 The CPU must be 32-bit RISC-V, unless you add an instruction set. If something is missing, the build says what. Run
 `just board-test selftest` first: it shows whether code can run from RAM.
 
-## Without rules or assembly
+## Without rules, assembly or memory
 
-Two switches leave out a part, and the LLM is not told about it. They can be combined; then only commands are left:
+Three switches, called like the commands, leave out a part, and the LLM is not told about it. They can be combined; without all
+three, only `status` and the commands of Zephyr are left. `status` has no switch: every message to the LLM starts with its output.
 
 ```sh
 west build ... -- -DCONFIG_APP_RULE=n
 west build ... -- -DCONFIG_APP_FUNCTION=n
+west build ... -- -DCONFIG_APP_MEMORY=n
 ```
 
 | Switch off | Leaves out | What is lost |
 | --- | --- | --- |
 | `CONFIG_APP_RULE` | The command `rule` | Everything that the board does later or by itself. Functions only run once, with `function call` |
 | `CONFIG_APP_FUNCTION` | The command `function` | Values from devices without a driver in conditions, pulses in microseconds, and calculations |
+| `CONFIG_APP_MEMORY` | The command `memory` | What the LLM should know in later conversations |
 
-Saved rules stay in the flash without being started: all of them without rules, and those that use a function without assembly.
+Saved memories stay in the flash, unused. Saved rules stay in the flash without being started: all of them without rules, and those that use a function without assembly.
 
 This works because the rest of the firmware only knows one header of each:
 
@@ -52,11 +55,12 @@ This works because the rest of the firmware only knows one header of each:
 | --- | --- | --- | --- |
 | Rules | `rules.h` | `rules_none.c` | `rule.h`, `runtime.h`, `rule_list.h` |
 | Assembly | `functions.h` | `functions_none.c` | `fasm.h`, `isa.h`, `builtins.h`, `function_exec.h` |
+| Memory | `memory_list.h` | `memory_none.c` | `memory_list_add()`, `memory_list_remove()` |
 
 What both need is in neither: values that can be read by name in `inputs.h`, notifications in `events.h`, the watchdog in `board.h`.
-`just test-qemu` also builds and tests the firmware without each part, and without both.
+`just test-qemu` also builds and tests the firmware without rules, without assembly, and without all three.
 
-In the texts in `app/llm/`, `{rules:A|B}` is A with rules and B without, and `{functions:A|B}` the same for assembly. A and B may
+In the texts in `app/llm/`, `{rules:A|B}` is A with rules and B without, and `{functions:A|B}` and `{memory:A|B}` the same for the others. A and B may
 contain more marks; `app/llm/expand.py` fills them in during the build. In C, use `RULES_TEXT()` and `FUNCTIONS_TEXT()`.
 
 ## Connection to the LLM
@@ -103,5 +107,5 @@ Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just
 | `just test-asm` | Assembler: compared with GNU as, invalid and random functions | no |
 | `just test-json` | JSON code | no |
 | `just test-http` | HTTP client with a fake server | no |
-| `just test-qemu` | Rules, functions and commands, also without rules or assembly, and whole conversations with a scripted LLM | no |
+| `just test-qemu` | Rules, functions and commands, also without rules, assembly or memory, and whole conversations with a scripted LLM | no |
 | `just board-test selftest` | Rules and functions on the chip, including crashes | yes |

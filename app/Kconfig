@@ -26,6 +26,14 @@ config APP_FUNCTION
 	  conditions, and the action call. Without it, everything else stays
 	  the same, and the LLM is not told about functions.
 
+config APP_MEMORY
+	bool "Memory"
+	default y
+	help
+	  The command memory: what the LLM is to remember for later
+	  conversations. Without it, everything else stays the same, and the
+	  LLM is told that it cannot do this.
+
 config APP_SELFTEST
 	bool "Test the function runtime at boot"
 	depends on APP_RULE && APP_FUNCTION

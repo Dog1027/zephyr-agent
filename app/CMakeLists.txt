@@ -36,6 +36,13 @@ else()
   target_sources(app PRIVATE src/rules_none.c)
 endif()
 
+# What the LLM remembers. The rest only knows include/memory_list.h.
+if(CONFIG_APP_MEMORY)
+  target_sources(app PRIVATE src/commands/memory.c src/memory_list.c)
+else()
+  target_sources(app PRIVATE src/memory_none.c)
+endif()
+
 # Everything about assembly. The rest only knows include/functions.h.
 if(CONFIG_APP_FUNCTION)
   target_sources(app PRIVATE
@@ -69,7 +76,6 @@ target_sources(app PRIVATE
   src/minijson.c
   src/main.c
   src/inputs.c
-  src/memory_list.c
   src/names.c
   src/prompt.c
   src/shell.c
@@ -77,13 +83,12 @@ target_sources(app PRIVATE
 
 # Our own commands, see src/commands/commands.h
 target_sources(app PRIVATE
-  src/commands/memory.c
   src/commands/status.c
 )
 
 # The texts in llm/ may have marks for what this firmware has, see llm/expand.py. Writes text as a list of numbers for C
 # to inc.
-set(LLM_HAS $<$<BOOL:${CONFIG_APP_RULE}>:rules> $<$<BOOL:${CONFIG_APP_FUNCTION}>:functions>)
+set(LLM_HAS $<$<BOOL:${CONFIG_APP_RULE}>:rules> $<$<BOOL:${CONFIG_APP_FUNCTION}>:functions> $<$<BOOL:${CONFIG_APP_MEMORY}>:memory>)
 function(generate_llm_text text inc)
   add_custom_command(OUTPUT ${inc}.txt
     COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/llm/expand.py ${text} ${inc}.txt ${LLM_HAS}

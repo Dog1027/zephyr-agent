@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Fills in the marks {rules:A|B} and {functions:A|B} in a text for the LLM: A if the firmware has them, otherwise B.
+"""Fills in the marks {rules:A|B}, {functions:A|B} and {memory:A|B} in a text for the LLM: A if the firmware has them, otherwise B.
 
 A and B may contain more marks. Everything else stays as it is, also other braces such as {hardware}.
 
-expand.py IN OUT [rules] [functions]
+expand.py IN OUT [rules] [functions] [memory]
 """
 
 import re
 import sys
 
-MARK = re.compile(r"\{(rules|functions):")
+MARK = re.compile(r"\{(rules|functions|memory):")
 
 
 def expand(text, available):

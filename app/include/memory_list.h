@@ -1,5 +1,5 @@
 /* What the LLM is to remember across conversations, for example how to use a connected device.
- * Stored in flash and part of every request.
+ * Stored in flash and part of every request. Without CONFIG_APP_MEMORY, memory_none.c takes its place, and there is nothing.
  */
 #ifndef MEMORY_LIST_H
 #define MEMORY_LIST_H
