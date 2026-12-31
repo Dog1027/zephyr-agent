@@ -103,7 +103,7 @@ static int request(void)
 static int add_user_message(const char *content)
 {
     static const char status[] = "status";
-    struct shell_result result = shell_run(status, strlen(status), false);
+    struct shell_result result = shell_run(status, strlen(status));
     struct mj_out *out = history_begin("user");
 
     mj_text(out, "[");
@@ -157,7 +157,7 @@ static struct shell_result run_command(struct turn *turn, const char *cmd, size_
         turn->repeated++;
     }
     else {
-        result = shell_run(cmd, len, knows_manual);
+        result = shell_run_llm(cmd, len, knows_manual);
         if (!result.failed) {
             turn->num_failed = 0; /* the same command may work now */
         }
@@ -467,7 +467,7 @@ void agent_chat(const char *user_text)
 
 void agent_run_command(const char *command)
 {
-    struct shell_result result = shell_run(command, strlen(command), true);
+    struct shell_result result = shell_run(command, strlen(command));
     struct mj_out *out;
 
     printk("%s\n", result.output);

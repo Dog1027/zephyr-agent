@@ -1,0 +1,1 @@
+Lists all commands. For how to use one: COMMAND -h

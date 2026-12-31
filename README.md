@@ -103,9 +103,9 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * For the LLM, say that the device is on I2C, with its address and register. Zephyr takes
   arguments that are not numbers as 0.
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
-* Every shell command in the firmware can be used, by you and the LLM. For more of Zephyr's commands, only their
-  `CONFIG_` option is needed, see [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr). The firmware does not check
-  their arguments: a wrong device can crash the board, which then restarts.
+* You can use every shell command in the firmware. The LLM can use the ones above, and those of Zephyr that have a text file
+  in `app/llm_commands/`. How to add more: [Commands of Zephyr](docs/devicetree.md#commands-of-zephyr). The firmware
+  does not check their arguments: a wrong device can crash the board, which then restarts.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless another command
   has succeeded since or the hardware did not answer.
 

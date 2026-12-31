@@ -13,35 +13,14 @@
 #include "devices.h"
 #include "rule_list.h"
 
-/* Every command in the firmware can be used: which ones of Zephyr there are is decided by its CONFIG_ options.
- * What a command does and how it is written is told by itself, see COMMAND -h.
- *
- * The LLM is told the whole help of these at once, in this order, and of all others only the first line. A new command
- * need not be here.
+/* What the LLM may use and is told about: our own commands, and those of Zephyr with a file in llm_commands/. The build
+ * makes this list, see CMakeLists.txt. The user can use every command in the firmware.
  */
-static const struct described {
+static const struct llm_command {
     const char *cmd;
-    /* Optional, for a command of Zephyr: what its help does not say. $ is a device for it, see
-     * devices_command_example(); without one, the command is of no use and not described.
-     */
-    const char *note;
-} described[] = {
-    { "status" },
-    { "led", "Switches an output right now. DEVICE and LED are not its name but a device and a number: copy the command "
-        "from the list of what is connected, for example led on $. "
-        "They can only be on or off. To blink, or for anything that goes on: a rule, for example rule create blink "
-        "after 0 do pin led blink 500. In rules, outputs have names instead of numbers" },
-    { "gpio", "Any pin by its GPIO number, if the user names one that is not in the list of what is connected. First "
-        "configure it: gpio conf $ 4 o for an output, i for an input, iu for an input with pull-up. Then gpio set "
-        "$ 4 1 switches it on, gpio get $ 4 reads it. Pins in the list are already configured, never use conf for "
-        "them. Rules cannot use other pins than those in the list" },
-    { "rule" },
-    { "function" },
-    { "memory" },
-    { "i2c", "The bus is $. All numbers are hexadecimal, with or without 0x, also in the output. "
-        "Example: i2c read $ 50 40 2 reads 2 bytes from register 40 on of the device with the address 50. "
-        "If it prints 01 2c, that is 0x012c = 300 if the high byte is first. i2c scan $ prints a table: a number in "
-        "it is the address of a device, -- is nothing" },
+    const char *text; /* from the file, or empty. $ is a device for it, see devices_command_example() */
+} llm_commands[] = {
+#include "llm_commands.inc"
 };
 
 /* --- Finding commands --- */
@@ -116,31 +95,34 @@ static bool exists(const char *line)
     return false;
 }
 
-static const struct described *find_described(const char *line)
+/* NULL if the LLM may not use it, or if it is not in the firmware */
+static const struct llm_command *find_llm_command(const char *line)
 {
-    for (size_t i = 0; i < ARRAY_SIZE(described); i++) {
-        if (matches(line, described[i].cmd)) {
-            return &described[i];
+    for (size_t i = 0; i < ARRAY_SIZE(llm_commands); i++) {
+        if (matches(line, llm_commands[i].cmd) && exists(line)) {
+            return &llm_commands[i];
         }
     }
     return NULL;
 }
 
-/* NULL if there is none */
-static const char *find_note(const char *line)
+/* Adds the text about a command to s, which has room for cap bytes */
+static void add_text(char *s, size_t cap, const struct llm_command *command)
 {
-    static char note[640];
-    const struct described *entry = find_described(line);
-    char example[48];
-    size_t n = 0;
+    char example[48] = "$";
+    size_t n = strlen(s);
 
-    if (entry == NULL || entry->note == NULL || !devices_command_example(entry->cmd, example, sizeof(example))) {
-        return NULL;
+    if (command->text[0] == '\0') {
+        return;
     }
-    for (const char *s = entry->note; *s != '\0' && n < sizeof(note); s++) {
-        n += (size_t)snprintf(note + n, sizeof(note) - n, *s == '$' ? "%s" : "%.1s", *s == '$' ? example : s);
+    devices_command_example(command->cmd, example, sizeof(example));
+    n += (size_t)snprintf(s + n, cap - n, "\n");
+    for (const char *c = command->text; *c != '\0' && n < cap; c++) {
+        n += (size_t)snprintf(s + n, cap - n, *c == '$' ? "%s" : "%.1s", *c == '$' ? example : c);
     }
-    return note;
+    for (n = strlen(s); n > 0 && s[n - 1] == '\n'; n--) {
+        s[n - 1] = '\0';
+    }
 }
 
 bool shell_is_command(const char *s)
@@ -149,7 +131,7 @@ bool shell_is_command(const char *s)
 
     s += strspn(s, "$ \t");
     snprintf(line, sizeof(line), "%.*s", (int)strcspn(s, "\r\n"), s);
-    return exists(line);
+    return find_llm_command(line) != NULL;
 }
 
 /* What the shell printed, without \r and empty lines around it */
@@ -181,55 +163,35 @@ static char *output(const struct shell *sh, bool failed)
     return s;
 }
 
-/* For example "dac - DAC shell commands" */
-static void describe_shortly(struct mj_out *out, const struct shell_static_entry *cmd)
-{
-    const char *help = shell_help_is_structured(cmd->help) ? ((const struct shell_cmd_help *)cmd->help)->description : cmd->help;
-    char line[128];
-
-    help = help != NULL ? help : "";
-    snprintf(line, sizeof(line), "%s - %.*s\n", cmd->syntax, (int)MIN(strcspn(help, "\r\n"), 80), help);
-    mj_text(out, line);
-}
-
 void shell_describe(struct mj_out *out)
 {
     const struct shell *sh = shell_backend_dummy_get_ptr();
-    char line[24];
+    char line[32];
 
-    for (size_t i = 0; i < ARRAY_SIZE(described); i++) {
-        const char *note = find_note(described[i].cmd);
+    for (size_t i = 0; i < ARRAY_SIZE(llm_commands); i++) {
+        char *s;
 
-        if (!exists(described[i].cmd) || (described[i].note != NULL && note == NULL)) {
+        if (!exists(llm_commands[i].cmd)) {
             continue;
         }
-        snprintf(line, sizeof(line), "%s -h", described[i].cmd);
+        snprintf(line, sizeof(line), "%s -h", llm_commands[i].cmd);
         shell_backend_dummy_clear_output(sh);
         shell_execute_cmd(sh, line);
-        mj_text(out, output(sh, false));
+        s = output(sh, false);
+        add_text(s, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, &llm_commands[i]);
+        mj_text(out, s);
         mj_text(out, "\n");
-        if (note != NULL) {
-            mj_text(out, note);
-            mj_text(out, "\n");
-        }
     }
-    TYPE_SECTION_FOREACH(const union shell_cmd_entry, shell_root_cmds, cmd) {
-        if (find_described(cmd->entry->syntax) == NULL && strcmp(cmd->entry->syntax, "help") != 0) {
-            describe_shortly(out, cmd->entry);
-        }
-    }
-    mj_text(out, "help - lists all commands, also those of Zephyr that are not described here. For how to use one: "
-        "COMMAND -h\n");
 }
 
-struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
+static struct shell_result run(const char *cmd, size_t len, bool knows_manual)
 {
     const struct shell *sh = shell_backend_dummy_get_ptr();
     const char *start = cmd + strspn(cmd, "$ \t"); /* some write the prompt as well */
     size_t n = MIN(strcspn(start, "\r\n"), len - (size_t)(start - cmd));
     char line[CONFIG_SHELL_CMD_BUFF_SIZE];
     struct shell_result result = { 0 };
-    const char *note;
+    const struct llm_command *command;
     char *comment, *out;
     int ret;
 
@@ -265,10 +227,31 @@ struct shell_result shell_run(const char *cmd, size_t len, bool knows_manual)
     result.temporary = ret == -EIO;
     out = output(sh, result.failed);
     result.output = out;
-    note = find_note(line);
-    if (note != NULL && (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL)) { /* wrong number of arguments */
-        n = strlen(out);
-        snprintf(out + n, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE - n, "\n%s", note);
+    command = find_llm_command(line);
+    if (command != NULL && (ret == SHELL_CMD_HELP_PRINTED || ret == -EINVAL)) { /* wrong number of arguments */
+        add_text(out, CONFIG_SHELL_BACKEND_DUMMY_BUF_SIZE, command);
     }
     return result;
+}
+
+struct shell_result shell_run(const char *cmd, size_t len)
+{
+    return run(cmd, len, true);
+}
+
+struct shell_result shell_run_llm(const char *cmd, size_t len, bool knows_manual)
+{
+    static char error[256];
+    size_t n;
+
+    if (shell_is_command(cmd)) {
+        return run(cmd, len, knows_manual);
+    }
+    n = (size_t)snprintf(error, sizeof(error), "error: '%.*s' is not an available command, only", (int)MIN(strcspn(cmd, "\r\n"), 40), cmd);
+    for (size_t i = 0; i < ARRAY_SIZE(llm_commands) && n < sizeof(error); i++) {
+        if (exists(llm_commands[i].cmd)) {
+            n += (size_t)snprintf(error + n, sizeof(error) - n, " %s", llm_commands[i].cmd);
+        }
+    }
+    return (struct shell_result){ .output = error, .failed = true };
 }

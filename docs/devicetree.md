@@ -204,15 +204,22 @@ those that select the boot mode: see the comments in the overlays.
 
 ## Commands of Zephyr
 
-The devicetree says what is connected, not which commands there are. That is part of the configuration: every shell command of
-Zephyr in the firmware can be used, by you and the LLM, without changing any code. To add one, build with a file of your
-own, added with `-DEXTRA_CONF_FILE=<path of the file>`:
+The devicetree says what is connected, not which commands there are. For a command of Zephyr, two things decide, both without
+changing any code:
 
-```
-CONFIG_DAC_SHELL=y
-```
+1. **Its `CONFIG_` option puts it into the firmware.** Then you can use it with `!`.
+2. **A text file with its name lets the LLM use it**, for example `dac.txt`. The LLM is told the help of the command and the text in
+   the file: what the help does not say, such as an example with the right device. The file may be empty. In the texts of `led`,
+   `gpio` and `i2c`, `$` becomes a device of the board.
 
-The LLM is told the name and the first line of the help, and finds the rest with `COMMAND -h`.
+The files of the project are in [app/llm_commands](../app/llm_commands). For more, use a configuration file and a folder of your
+own. A file there replaces the one of the project with the same name:
+
+```sh
+echo CONFIG_DAC_SHELL=y > my.conf
+mkdir my_commands && echo "Example: dac write_value dac0 0 128" > my_commands/dac.txt
+west build ... -- -DEXTRA_CONF_FILE=$PWD/my.conf -DLLM_COMMANDS_DIR=$PWD/my_commands
+```
 
 | Option | Default | Command |
 | --- | --- | --- |
@@ -220,7 +227,7 @@ The LLM is told the name and the first line of the help, and finds the rest with
 | `CONFIG_I2C_SHELL` | `y` | `i2c`: every device on every I2C bus, for example to test a new one |
 | `CONFIG_GPIO_SHELL` | `n` | `gpio`: every pin by its number, for example `gpio conf gpio0 4 o` and then `gpio set gpio0 4 1` |
 
-Whoever switches a command on accepts what it can do:
+All three have a file. Whoever switches a command on accepts what it can do:
 
 * The firmware does not check the arguments, and Zephyr does not check all of them. A wrong device or number can crash the board,
   which then restarts.

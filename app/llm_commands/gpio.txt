@@ -1,0 +1,5 @@
+Any pin by its GPIO number, if the user names one that is not in the list of what is connected.
+First configure it: gpio conf $ 4 o for an output, i for an input, iu for an input with pull-up.
+Then gpio set $ 4 1 switches it on, gpio get $ 4 reads it.
+Pins in the list are already configured, never use conf for them.
+Rules cannot use other pins than those in the list

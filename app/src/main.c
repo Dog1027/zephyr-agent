@@ -34,7 +34,7 @@ static void start_saved_rules(void)
             continue;
         }
         strcpy(command, rule_list_command(name)); /* starting it writes to the list */
-        result = shell_run(command, strlen(command), true);
+        result = shell_run(command, strlen(command));
         if (result.failed) {
             printk("%s was not started: %s\n", name, result.output);
         }

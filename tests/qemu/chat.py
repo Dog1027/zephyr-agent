@@ -230,10 +230,15 @@ def conversation(b):
                  "gpio get uart0 1": "unknown gpio controller", "gpio set gpio0 8": "wrong parameter count"}.items():
         out = b.say(f"! {c}")[0]
         assert e in out, (c, out)
-    # A command that nothing in this firmware knows, only with CONFIG_DEVICE_SHELL
-    out, req = b.say("devices", [call("device list"), reply("fine")])
-    assert "\ndevice - Device commands\n" in req[0]["tools"][0]["function"]["description"], req[0]["tools"]
-    assert "leds" in outputs(req[1])[0] and "READY" in outputs(req[1])[0], req[1]
+    # Of Zephyr's commands, the LLM only gets those with a file in llm_commands/, here device.txt of tests/qemu/llm_commands. The
+    # user has all: kernel has no file
+    out, req = b.say("devices", [call("device list", "kernel uptime"), reply("fine"), reply("fine")])
+    description = req[0]["tools"][0]["function"]["description"]
+    assert "\ndevice - Device commands\n" in description and "\nTest text: \"100%\" \\ $\n" in description and "kernel" not in description, description
+    r = outputs(req[1])
+    assert "leds" in r[0] and "READY" in r[0], r
+    assert r[1] == "error: 'kernel uptime' is not an available command, only status rule function memory gpio help i2c led device", r
+    assert "Uptime: " in b.say("! kernel uptime")[0]
     # Zephyr's own errors, with what the LLM should know about the command
     for c, e in {"led on leds 2": "Error: -22\nSwitches an output", "led on nope 0": "LED device nope not found", "i2c scan i2c1": "I2C: Device driver i2c1 not found"}.items():
         out = b.say(f"! {c}")[0]
@@ -245,8 +250,8 @@ def conversation(b):
     yield "commands of Zephyr"
 
     cases = [
-        ("ls -la", "error: 'ls -la' is not an available command, see help"), ("", "error: "),
-        ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help led", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("led --help", "led - LED commands"), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
+        ("ls -la", "error: 'ls -la' is not an available command, only status rule"), ("", "error: "),
+        ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, only status rule"), ("help led", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("led --help", "led - LED commands"), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
         ("status", "temp.die_temp: 25 degrees C"), ("status  # look", "temp.die_temp: 25 degrees C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: sensors"),
         ("led on leds", "error: on: wrong parameter count\non - "), ("led on nope 0", "error: LED device nope not found"),
         ("led on leds led", "error: Invalid LED number parameter led"), ('led off leds 0', "leds: turning off LED 0"),
@@ -255,15 +260,15 @@ def conversation(b):
         ("led on leds 7", r"error: leds: turning on LED 7\nError: -22\nSwitches an output"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),
         ("led blink leds 0 200", "error: leds: blinking LED 0"), ("led on leds -1", "error: leds: turning on LED -1\nError: -22"),
         ("sleep 1", "error: 'sleep 1' is not an available command"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
-        ("rm hot", "error: 'rm hot' is not an available command, see help"), ("call read_analog_mv 0", "error: 'call read_analog_mv 0' is not an available command, see help"),
+        ("rm hot", "error: 'rm hot' is not an available command, only status rule"), ("call read_analog_mv 0", "error: 'call read_analog_mv 0' is not an available command, only status rule"),
         ("led", r"led - LED commands\nSubcommands:[\s\S]*\nSwitches an output right now"), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
-        ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: 'input' is not an available command, see help"), ("function call", "error: "),
+        ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: 'input' is not an available command, only status rule"), ("function call", "error: "),
         ("function", "function - assembly functions\nSubcommands:"),
         ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\nread_pin(pin) - "),
         ("rule rm hot", "ok: rule hot is deleted, its pins are off"), ("rule create", "error: create: wrong parameter count\ncreate - rule create NAME"), ("rule rm", "error: rm: wrong parameter count\nrm - "), ("rule create -h", "create - rule create NAME"),
         ("rule rm -h", "rm - rule rm NAME"), ("memory create", "error: create: wrong parameter count\ncreate - memory create"), ("memory create --help", "create - memory create"),
         ("rule rm hot", "error: there is no rule 'hot', only"), ("rule create x when", "error: "), ("rule test x at", "error: "),
-        ("rule manual", "CONDITION: INPUT -gt"), ("kill hot", "error: 'kill hot' is not an available command, see help"),
+        ("rule manual", "CONDITION: INPUT -gt"), ("kill hot", "error: 'kill hot' is not an available command, only status rule"),
     ]
     for i in range(0, len(cases), 5):
         part = cases[i:i + 5]

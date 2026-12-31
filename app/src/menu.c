@@ -101,7 +101,7 @@ static void status(const char *arg)
     }
     printk("LLM: %s, model %s\n", chat_config.server[0] != '\0' ? chat_config.server : "not set",
         chat_config.model[0] != '\0' ? chat_config.model : "not chosen");
-    printk("%s\n", shell_run(cmd, strlen(cmd), true).output);
+    printk("%s\n", shell_run(cmd, strlen(cmd)).output);
 }
 
 static void clear(const char *arg)
@@ -179,7 +179,7 @@ static void help(const char *arg)
     for (size_t i = 0; i < ARRAY_SIZE(items); i++) {
         printk("  %s %s\n", items[i].name, items[i].help);
     }
-    printk("  ! <command>      run a command of the LLM yourself, ! help lists them all\n");
+    printk("  ! <command>      run a shell command yourself, ! help lists them all\n");
 }
 
 void menu_run(char *line)

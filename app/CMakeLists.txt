@@ -54,14 +54,43 @@ target_sources(app PRIVATE
   src/rule.c
 )
 
-# Commands of the LLM, see src/commands/commands.h
-target_sources(app PRIVATE
-  src/commands/common.c
-  src/commands/function.c
-  src/commands/memory.c
-  src/commands/rule.c
-  src/commands/status.c
-)
+# Our own commands, one file each with the name of the command, see src/commands/commands.h. The LLM may use them all.
+set(commands status rule function memory)
+target_sources(app PRIVATE src/commands/common.c)
+foreach(command ${commands})
+  target_sources(app PRIVATE src/commands/${command}.c)
+endforeach()
+
+# Commands of Zephyr that the LLM may use: COMMAND.txt for each, with what its help does not say. Files in
+# LLM_COMMANDS_DIR, a folder of your own, are added and replace those with the same name.
+file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/llm_commands/*.txt)
+if(LLM_COMMANDS_DIR)
+  get_filename_component(dir ${LLM_COMMANDS_DIR} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+  file(GLOB own_files CONFIGURE_DEPENDS ${dir}/*.txt)
+  if(NOT own_files)
+    message(FATAL_ERROR "LLM_COMMANDS_DIR: there is no .txt file in ${dir}")
+  endif()
+endif()
+foreach(file ${files} ${own_files})
+  get_filename_component(command ${file} NAME_WE)
+  list(APPEND commands ${command})
+  set(file_${command} ${file})
+endforeach()
+list(REMOVE_DUPLICATES commands)
+
+# Both kinds become the list llm_commands[] in src/shell.c
+set(gen_dir ${ZEPHYR_BINARY_DIR}/include/generated)
+file(MAKE_DIRECTORY ${gen_dir}/llm_commands)
+set(entries "")
+foreach(command ${commands})
+  set(text "")
+  if(file_${command})
+    generate_inc_file_for_target(app ${file_${command}} ${gen_dir}/llm_commands/${command}.inc)
+    set(text "\n#include \"llm_commands/${command}.inc\"\n")
+  endif()
+  string(APPEND entries "{ \"${command}\", (const char[]){ ${text}0 } },\n")
+endforeach()
+file(CONFIGURE OUTPUT ${gen_dir}/llm_commands.inc CONTENT "${entries}" @ONLY)
 
 if(CONFIG_WIFI)
   target_sources(app PRIVATE src/llm_http.c src/chat_wifi.c)
