@@ -1,10 +1,11 @@
-# ESP32 LLM 硬體 agent
+# zephyr-agent：用一般的話控制硬體
 
 [English](README.md)
 
 在序列埠用一般的話告訴微控制器你想做什麼。板子透過 Wi-Fi 詢問 LLM，LLM 則使用**板子上**的小型 shell
 做事：開關腳位、操作 I2C 裝置、設定規則。指令做不到時，LLM 才寫組語函式，由板子自己檢查、組譯，並在 RAM 中執行。
 不需要重新燒錄或外部編譯器；電腦上只需要序列埠終端機與 LLM 伺服器。
+使用 Zephyr RTOS，試過的板子見[測試過的硬體](#測試過的硬體)。
 
 ```
 > 超過 40 度持續 10 秒就開燈，低於 35 度關燈
@@ -13,20 +14,15 @@
 設定好了，超過 40 度滿 10 秒會開燈，低於 35 度關燈。
 ```
 
-使用 Zephyr RTOS。韌體訊息為英文，提示詞要求 LLM 以使用者的語言回答。測試過的板子：
-
-| `chip` | Zephyr 板子 | `led` | `button`（BOOT） | `analog0` | I2C SDA、SCL | 不能使用 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO0（D0） | GPIO22、GPIO23 | GPIO12–13、24–30 |
-| `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO9 | GPIO0 | GPIO1、GPIO3 | GPIO12–19 |
+韌體訊息為英文，提示詞要求 LLM 以使用者的語言回答。
 
 ## 快速開始
 
-需要上表其中一塊板子，以及相容 OpenAI API、**支援工具呼叫**並接受區域網路連線的 LLM 伺服器。
+需要一塊[測試過的板子](#測試過的硬體)，以及相容 OpenAI API、**支援工具呼叫**並接受區域網路連線的 LLM 伺服器。
 
 1. 在 dev container 中開啟專案。
-2. 確認 `justfile` 的序列埠與燒錄設定，再編譯、燒錄並開啟聊天：`just run`；另一塊板子用
-   `just chip=esp32c3 run`。程式碼相同，每塊板子各自編譯成自己的韌體。
+2. 確認 `justfile` 的序列埠與燒錄設定，再編譯、燒錄並開啟聊天：`just run`。這是預設的板子，
+   其他板子在 `just` 後面加 `chip=`，例如 `just chip=esp32c3 run`。程式碼相同，每塊板子各自編譯成自己的韌體。
 3. 在聊天中輸入：
 
 ```
@@ -42,9 +38,10 @@
 | --- | --- |
 | `/wifi`、`/server`、`/models`、`/model` | 設定連線 |
 | `/timezone +8` | 設定時區，也可以是 `+5:30` |
-| `/status` | 連線、溫度、腳位、執行中的項目 |
+| `/status` | 連線、感測器數值、腳位、規則與函式 |
 | `/clear` | 清除對話 |
 | `/debug on`、`raw`、`off` | 顯示 LLM 的輸入輸出 |
+| `/help` | 列出這些輸入 |
 | `! 指令` | 自己執行下列指令（`function load` 除外），斷線時也能用 |
 | Ctrl-C | 取消請求 |
 | 其他文字 | 交給 LLM |
@@ -54,7 +51,7 @@
 ```
 序列埠終端機
    │ USB：只有聊天文字
-板子：聊天、shell、白名單、組譯器、規則迴圈
+板子：聊天、shell、白名單、規則、組譯器
    │ Wi-Fi：HTTP
 LLM 伺服器（相容 OpenAI API）
 ```
@@ -62,7 +59,7 @@ LLM 伺服器（相容 OpenAI API）
 1. 提示詞要求 LLM 在缺少必要資訊（例如關閉門檻）時先問，否則直接做。小型模型常會自己選一個數值。
 2. 現在要做的事：下指令，看結果，再決定下一個指令。
 3. 要持續執行的事：建立 `rule`，之後不需要 LLM 也會繼續執行。
-4. 以上都做不到時，才寫組語函式：先 `function load`，再用 `function call` 執行，規則裡則寫 `call`。
+4. 以上都做不到時，才寫組語函式。`function call` 執行一次，規則也能使用它。
 
 我們信任 LLM 的意圖，但不假設它不會寫錯。所有檢查與詢問都由韌體負責，不依賴 LLM。
 只寫在回答文字中的指令不會執行；只有在韌體提醒之後，LLM 仍然只回答一個指令時，才會當作要執行。回答後若板子沒有任何變更，韌體也會標示出來。
@@ -73,15 +70,15 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 
 | 指令 | 用途 |
 | --- | --- |
-| `status` | 輸入、腳位、規則與函式 |
+| `status` | 感測器數值、時間、腳位、規則與函式 |
 | `led on DEVICE LED`、`led off DEVICE LED` | Zephyr 內建的指令，立刻切換輸出。例如 `led on leds 0`：編號是 `gpio-leds` 子節點的順序，從 0 開始。規則中則使用名稱 |
 | `gpio get DEVICE PIN`、`gpio set DEVICE PIN 0\|1` | Zephyr 操作單一腳位的指令，例如 `gpio get gpio0 9`。只能使用 `agent` 裡的腳位，輸入只能讀取 |
 | `rule create NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方。重開機後仍然有效 |
 | `rule test NAME ...` | 同上，但只到重開機為止 |
 | `rule rm NAME`、`rule list` | 刪除規則、列出全部規則 |
 | `function load <<EOF` … `EOF` | 載入組語函式。**載入一定會先問使用者** |
-| `function call NAME [NUMBER...]` | 執行一次載入的函式，或韌體函式 |
-| `function save NAME`、`function rm NAME` | 重開機後保留載入的函式、刪除它。規則會自動保留它呼叫的函式 |
+| `function call NAME [NUMBER...]` | 執行一次載入的函式或韌體函式，並顯示結果。數字也可以是感測器數值，例如 `temp.die_temp`，會四捨五入 |
+| `function save NAME`、`function rm NAME` | 重開機後保留載入的函式、刪除它。規則會自動保留它用到的函式 |
 | `function list` | 列出所有函式 |
 | `memory create NAME TEXT`、`memory rm NAME`、`memory list` | 長期記憶 |
 | `help`、`COMMAND -h` | 所有指令，以及某個指令的用法，和一般 Zephyr shell 相同。`rule manual` 說明規則的完整寫法，`function manual` 是組語手冊 |
@@ -99,8 +96,8 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 
 * 要 LLM 操作時，請說明裝置接在 I2C，以及位址和暫存器。注意 Zephyr 會把不是數字的參數當成 0。
 * `i2c` 指令的數字都是十六進位。`function call` 是十進位，十六進位要加 `0x`。
-* 白名單是 `app/src/shell.c` 的 `allowed[]`，也是所有指令共用的唯一一道檢查。每個指令自己帶著說明，也就是給 LLM 的說明。
-* devicetree 中標示 `confirm` 的腳位，每次用 `led` 開啟，或建立會用到它的規則、執行函式時，都要使用者同意；關閉則不用。
+* 白名單是 `app/src/shell.c` 的 `allowed[]`，決定能用哪些指令。`led`、`gpio`、`i2c` 還只能操作 devicetree 的 `agent` 節點裡有的東西。每個指令自己帶著說明，也就是給 LLM 的說明。
+* devicetree 中標示 `confirm` 的腳位，每次用 `led` 或 `gpio` 開啟，或建立會用到它的規則、執行函式時，都要使用者同意；關閉則不用。
 * 處理同一個要求時，LLM 不能原封不動重複失敗的指令，除非板子在那之後有變更，或是硬體沒有回應。
 
 ### 規則
@@ -120,13 +117,13 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 ```
 
 * **條件**以 `-gt -ge -lt -le -eq -ne` 比較輸入，用 `and`、`or` 連接。腳位用 `on` 或 `off`，感測器用數字，例如 `24.5`，載入的函式則用名稱代表它的結果。`for` 表示條件必須已經持續多久。
-* **動作**以 `;` 分隔，有 `pin`、`sleep`、`notify 文字`，以及呼叫函式的 `call`。每次條件成立時執行一次。
+* **動作**以 `;` 分隔，有 `pin`、`sleep`、`notify 文字`，以及呼叫函式的 `call 函式 [數字...]`。每次條件成立時執行一次。
 * **`else`** 是條件不成立時的動作。有好幾種情況時，以第一個成立的為準。沒有 `else` 時，進行中的動作會做完；
   條件再次成立則重新開始。
 * 返回時要用另一個界限，就寫成 `else when`，例如上面的 `cool`。
 * **`at`** 每天執行，也可以指定星期幾，或用 `once` 只做一次。條件中的 `clock` 是現在幾點。兩者都要等到知道時間才會動作：
   板子透過 Wi-Fi 對時（`pool.ntp.org`），時區由你用 `/timezone +8` 設定一次。不支援日光節約時間。關機期間錯過的時間不會補做。
-* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但感測器每秒最多讀取一次。
+* 時間單位是秒，也可以寫 `500ms`、`10m`、`2h`。每 10 ms 檢查一次，但感測器每秒最多讀取一次，條件中的函式也是每秒最多執行一次。
 * **好幾條規則可以使用同一支腳，以最後的動作為準。** 用相同的名稱 `rule create` 就取代舊規則。
 * `rule rm` 會刪除規則並關閉它的腳位。`after` 與 `once` 的規則做完就自動結束並刪除。
 
@@ -206,15 +203,24 @@ LLM 寫的內容可能有錯；看到 `ok: remembered …` 才代表真的存了
 ```
 
 輸出在開機時全部關閉。輸入在 `on` 時是 1，否則是 0，條件與函式都能使用；條件每 10 ms 檢查一次。
-預設只開放 LED 與按鈕。不能使用的腳位是給 Flash 與 USB 用的。
+預設開放 LED、按鈕、晶片溫度、一個類比輸入與 I2C 匯流排。不能使用的腳位是給 Flash 與 USB 用的。
 
 **類比輸入**是 `compatible = "voltage-divider"` 的節點，範圍約 0 到 3.3 V。有 Zephyr 驅動程式的**感測器**只要在 `agent`
 加一個節點。兩者的範例見 [From the devicetree to the LLM](docs/devicetree.md)。
 
-兩種晶片的通道 N 都是 GPIO N。ESP32-C6 可用 GPIO0–6（XIAO 上空著的是 D0–D2，GPIO3 給天線使用），ESP32-C3 可用 GPIO0–4，
-但不能和 I2C 的腳位重複。需要快速取樣時，`function call read_analog_mv` 約 33 µs 取樣一次，單位是 mV。
+需要快速取樣時，組語的 `read_analog_mv` 約 33 µs 取樣一次，單位是 mV。
 
-**I2C**：100 kHz、3.3 V，腳位見上方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
+**I2C**：100 kHz、3.3 V，腳位見下方表格，匯流排在同一個檔案指定。內建的上拉電阻只適合短線。
+
+### 測試過的硬體
+
+| `chip` | Zephyr 板子 | `led` | `button`（BOOT） | `analog0` | I2C SDA、SCL | 不能使用 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `esp32c6`（預設） | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO0（D0） | GPIO22、GPIO23 | GPIO12–13、24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`，也適用 LED 在 GPIO8 的模組 | GPIO8 | GPIO9 | GPIO0 | GPIO1、GPIO3 | GPIO12–19 |
+
+兩種晶片的類比通道 N 都是 GPIO N。ESP32-C6 可用 GPIO0–6（XIAO 上空著的是 D0–D2，GPIO3 給天線使用），ESP32-C3 可用 GPIO0–4，
+但不能和 I2C 的腳位重複。
 
 ## 組語函式
 
@@ -242,7 +248,7 @@ bad:
 
 板子只接受不會越界的函式：只能用已知的名稱、最多 128 條指令，一次執行約 100 ms 內一定結束，
 寫成無窮迴圈也一樣。但它**無法判斷邏輯是否正確**，
-危險的硬體請另外加上硬體保護。最多同時有 12 條規則。函式一直失敗時，該規則會被停用；當機或卡死時會重開機。
+危險的硬體請另外加上硬體保護。最多同時有 12 條規則。函式一直失敗時，用 `call` 呼叫它的規則會被停用，條件用到它的規則則會等待；當機或卡死時會重開機。
 
 格式、檢查與執行方式見 [Assembly functions](docs/assembly.md)（英文）。
 
@@ -251,7 +257,9 @@ bad:
 * **只支援 HTTP**，沒有加密與 API 金鑰，只能用在可信任的網路。同網路的人可能看到對話，或假冒 LLM。
   要用雲端模型，就在區域網路內架設代理（例如 LiteLLM、Caddy 或 nginx），由它負責 HTTPS 與 API 金鑰。
 * **重開機後，`rule create` 的規則會全部自動生效**，包括會開啟 `confirm` 腳位的規則。 LLM 或 Wi-Fi 斷線時，規則仍會繼續執行。
-* I2C 與感測器只以模擬的 EEPROM 與感測器測試過，還沒接過真的裝置。
+* **小型模型常把組語函式寫錯**，例如從脈波長度換算距離的公式。9B 的模型應付大多數指令與規則已經夠用。
+  在規則中使用函式之前，請先用 `function call` 執行，確認結果符合實際情況。
+* I2C 裝置、外接感測器與上面的函式只在模擬環境測試過，還沒接過真的硬體。
 * 尚未完成：由通知觸發 LLM、逐字顯示回答。
 
 ## 更多說明（英文）

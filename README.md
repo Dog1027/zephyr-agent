@@ -1,4 +1,4 @@
-# ESP32 LLM hardware agent
+# zephyr-agent: control hardware in plain language
 
 [繁體中文](README.zh-TW.md)
 
@@ -6,7 +6,7 @@ Tell a microcontroller what you want in plain language, over its serial port. Th
 Wi-Fi, and the LLM works through a small shell **on the board**: it switches pins, talks to I2C devices
 and sets up rules. If no command can do the job, it writes an assembly function, which the board itself
 checks, assembles and runs from RAM. No reflashing, no external compiler, no software on the PC except a
-serial terminal and an LLM server.
+serial terminal and an LLM server. It runs on Zephyr RTOS, see [Tested hardware](#tested-hardware).
 
 ```
 > turn on the LED when it is above 40 degrees for 10 seconds, and off below 35
@@ -15,21 +15,16 @@ serial terminal and an LLM server.
 Done. The LED turns on after 10 seconds above 40 °C, and off below 35 °C.
 ```
 
-Runs on Zephyr RTOS. The LLM is told to answer in the language of the user. Tested boards:
-
-| `chip` | Zephyr board | `led` | `button` (BOOT) | `analog0` | I2C SDA, SCL | Not usable |
-| --- | --- | --- | --- | --- | --- | --- |
-| `esp32c6` (default) | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO0 (D0) | GPIO22, GPIO23 | GPIO12–13, 24–30 |
-| `esp32c3` | `esp32c3_devkitc/esp32c3`, also for modules with an LED on GPIO8 | GPIO8 | GPIO9 | GPIO0 | GPIO1, GPIO3 | GPIO12–19 |
+The LLM is told to answer in the language of the user.
 
 ## Quick start
 
-You need one of these boards and an OpenAI-compatible LLM server **with tool calls** that accepts
+You need one of the [tested boards](#tested-hardware) and an OpenAI-compatible LLM server **with tool calls** that accepts
 connections from the local network.
 
 1. Open the project in its dev container.
-2. Check the port and flash settings in `justfile`, then build, flash and open the chat: `just run`, or
-   `just chip=esp32c3 run` for the other board. Each board gets its own firmware, built from the same code.
+2. Check the port and flash settings in `justfile`, then build, flash and open the chat: `just run`. This is
+   for the default board, with `chip=` after `just` for another one, such as `just chip=esp32c3 run`. Each board gets its own firmware, built from the same code.
 3. In the chat:
 
 ```
@@ -45,9 +40,10 @@ These settings are kept in flash. **The Wi-Fi password is stored as plain text.*
 | --- | --- |
 | `/wifi`, `/server`, `/models`, `/model` | Set up the connection |
 | `/timezone +8` | Set the time zone, also `+5:30` |
-| `/status` | Connection, temperature, pins, what is running |
+| `/status` | Connection, sensor values, pins, rules and functions |
 | `/clear` | Clear the conversation |
 | `/debug on`, `raw`, `off` | Show what is sent to and received from the LLM |
+| `/help` | List these inputs |
 | `! COMMAND` | Run any command below except `function load` yourself, also without a connection |
 | Ctrl-C | Cancel a request |
 | anything else | Goes to the LLM |
@@ -57,7 +53,7 @@ These settings are kept in flash. **The Wi-Fi password is stored as plain text.*
 ```
 Serial terminal
    │ USB: chat text only
-Board: chat, shell, whitelist, assembler, rule loop
+Board: chat, shell, whitelist, rules, assembler
    │ Wi-Fi: HTTP
 LLM server (OpenAI-compatible)
 ```
@@ -66,7 +62,7 @@ LLM server (OpenAI-compatible)
    start at once. Small models often choose a value themselves instead.
 2. For things to do now, it runs commands, looks at each result and decides on the next one.
 3. For permanent behaviour, it makes a `rule`. This goes on without the LLM.
-4. Only if that is not enough, it writes an assembly function: `function load`, then `function call`, or `call` in a rule.
+4. Only if that is not enough, it writes an assembly function. `function call` runs it once, and rules can use it.
 
 The LLM is trusted to mean well, but not to make no mistakes. All checks and questions to the user are in
 the firmware and do not depend on the LLM. Commands in the text of an answer are not run. Only if the LLM is
@@ -80,15 +76,15 @@ board, with commands of Zephyr and some that only this firmware has.
 
 | Command | Purpose |
 | --- | --- |
-| `status` | Inputs, pins, rules and functions |
+| `status` | Sensor values, time, pins, rules and functions |
 | `led on DEVICE LED`, `led off DEVICE LED` | Zephyr's own command, switches an output right now. For example `led on leds 0`: the numbers count the child nodes of `gpio-leds` from 0. In rules, outputs have names |
 | `gpio get DEVICE PIN`, `gpio set DEVICE PIN 0\|1` | Zephyr's command for single pins, for example `gpio get gpio0 9`. Only for pins in the node `agent`, and inputs can only be read |
 | `rule create NAME when ...`, `every ...`, `at ...`, `after ...` | Everything that happens later or goes on, see below. Kept over a restart |
 | `rule test NAME ...` | The same, but only until the board restarts |
 | `rule rm NAME`, `rule list` | Delete a rule, list all of them |
 | `function load <<EOF` … `EOF` | Load an assembly function. **Loading always asks the user first** |
-| `function call NAME [NUMBER...]` | Run a loaded function, or one of the firmware, once |
-| `function save NAME`, `function rm NAME` | Keep a loaded one over a restart, delete it. Rules keep what they call by themselves |
+| `function call NAME [NUMBER...]` | Run a loaded function, or one of the firmware, once and show its result. Sensor values such as `temp.die_temp` can be used as numbers, rounded |
+| `function save NAME`, `function rm NAME` | Keep a loaded one over a restart, delete it. Rules keep what they use by themselves |
 | `function list` | All functions |
 | `memory create NAME TEXT`, `memory rm NAME`, `memory list` | Long-term memory |
 | `help`, `COMMAND -h` | All commands, and how to use one, as in every Zephyr shell. `rule manual` explains all of its language, `function manual` is the assembly manual |
@@ -107,9 +103,10 @@ The `i2c` commands are those of Zephyr, for you and the LLM. `i2c0` is the bus:
 * For the LLM, say that the device is on I2C, with its address and register. Zephyr takes
   arguments that are not numbers as 0.
 * All numbers in `i2c` commands are hexadecimal. In `function call`, they are decimal, or hexadecimal with `0x`.
-* The whitelist `allowed[]` in `app/src/shell.c` is the one check that all commands share. Each command
-  brings its own help, which is also the description for the LLM.
-* Pins marked `confirm` in the devicetree need a yes from the user each time `led` switches them on, and
+* The whitelist `allowed[]` in `app/src/shell.c` has the commands that can be used. `led`, `gpio` and `i2c` also
+  only work with what is in the node `agent` of the devicetree. Each command brings its own help, which is also the
+  description for the LLM.
+* Pins marked `confirm` in the devicetree need a yes from the user each time `led` or `gpio` switches them on, and
   when a rule or function that uses them starts. Switching off needs none.
 * While working on one request, the LLM cannot repeat a failed command unchanged, unless the board has changed
   since or the hardware did not answer.
@@ -133,7 +130,7 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
 * **Conditions** compare inputs with `-gt -ge -lt -le -eq -ne`, joined by `and` and `or`. Pins are `on` or `off`, and
   sensors are numbers such as `24.5`. The name of a loaded function stands for its result.
   `for` says how long the condition must have been true.
-* **Actions**, separated by `;`, are `pin`, `sleep`, `notify TEXT` and `call` with a function. They run once
+* **Actions**, separated by `;`, are `pin`, `sleep`, `notify TEXT` and `call FUNCTION [NUMBER...]`. They run once
   each time the condition gets true.
 * **`else`** has the actions for when it is not true. With several cases, the first true one counts. Without `else`,
   running actions are finished, and start again if the condition gets true again.
@@ -142,7 +139,7 @@ rule create dark  when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin
   time is known: the board gets it over Wi-Fi (`pool.ntp.org`), and you set the time zone once with `/timezone +8`. There
   is no daylight saving time. Times that pass while the board is off are skipped.
 * Times are in seconds, or for example `500ms`, `10m`, `2h`. Everything is checked every 10 ms, but
-  sensors are read at most once per second.
+  sensors are read, and functions in conditions run, at most once per second.
 * **Several rules may use the same pin: the last action counts.** `rule create` with the same name replaces a rule.
 * `rule rm` deletes a rule and switches its pins off. A rule with `after` or `once` ends by itself and is then deleted.
 
@@ -227,17 +224,26 @@ every Zephyr project, and in the node `agent` what the LLM may use of it. Then b
 ```
 
 All outputs are off at boot. An input is 1 while it is on, otherwise 0, in conditions and functions; conditions
-check it every 10 ms. By default, only the LED and the button are available. The pins that cannot be used are for
+check it every 10 ms. By default, the LED, the button, the chip temperature, one analog input and the I2C bus are available. The pins that cannot be used are for
 flash and USB.
 
 **Analog inputs** are nodes with `compatible = "voltage-divider"`, from 0 to about 3.3 V. **Sensors** with a Zephyr
 driver only need a node in `agent`. See [From the devicetree to the LLM](docs/devicetree.md) for examples of both.
 
-On both chips, channel N is GPIO N. Possible are GPIO0–6 on the ESP32-C6 (D0–D2 are free on the XIAO, GPIO3 is for its antenna) and GPIO0–4 on the
-ESP32-C3, except the I2C pins. For fast signals, `function call read_analog_mv` takes a sample in mV in about 33 µs.
+For fast signals, `read_analog_mv` in assembly takes a sample in mV in about 33 µs.
 
-**I2C**: 100 kHz, 3.3 V, on the pins in the table above. The bus is chosen in the same file. The internal pull-ups are only enough
+**I2C**: 100 kHz, 3.3 V, on the pins in the table below. The bus is chosen in the same file. The internal pull-ups are only enough
 for short wires.
+
+### Tested hardware
+
+| `chip` | Zephyr board | `led` | `button` (BOOT) | `analog0` | I2C SDA, SCL | Not usable |
+| --- | --- | --- | --- | --- | --- | --- |
+| `esp32c6` (default) | `xiao_esp32c6/esp32c6/hpcore` | GPIO15 | GPIO9 | GPIO0 (D0) | GPIO22, GPIO23 | GPIO12–13, 24–30 |
+| `esp32c3` | `esp32c3_devkitc/esp32c3`, also for modules with an LED on GPIO8 | GPIO8 | GPIO9 | GPIO0 | GPIO1, GPIO3 | GPIO12–19 |
+
+On both chips, channel N of the analog inputs is GPIO N. Possible are GPIO0–6 on the ESP32-C6 (D0–D2 are free on the XIAO, GPIO3
+is for its antenna) and GPIO0–4 on the ESP32-C3, except the I2C pins.
 
 ## Assembly functions
 
@@ -266,8 +272,8 @@ bad:
 
 The board only accepts functions that stay within their limits: known names only, at most 128 instructions and
 about 100 ms for one run, even with an endless loop. It **cannot know whether the logic is right**, so protect dangerous hardware with hardware. Up to
-12 rules are active at the same time. One whose function keeps failing is stopped. After a crash or a
-hang, the board restarts.
+12 rules are active at the same time. If a function keeps failing, a rule that calls it is stopped, and one with it in the
+condition waits. After a crash or a hang, the board restarts.
 
 See [Assembly functions](docs/assembly.md) for the format, the checks and how functions run.
 
@@ -277,7 +283,10 @@ See [Assembly functions](docs/assembly.md) for the format, the checks and how fu
   chat or pretend to be the LLM. For cloud models, run a proxy such as LiteLLM, Caddy or nginx in the local
   network that adds HTTPS and the API key.
 * **After a restart, all rules of `rule create` are active again**, also those that switch pins with `confirm`. Rules go on while the LLM or Wi-Fi is down.
-* I2C and sensors are tested with a simulated EEPROM and sensor, not yet with real ones.
+* **Small models often get assembly functions wrong**, for example the formula from a pulse to a distance. A model with 9B
+  parameters is good enough for most commands and rules. Compare the result of `function call` with reality before you use a
+  function in a rule.
+* I2C devices, external sensors and the function above are only tested in a simulation, not yet with real hardware.
 * Not done yet: notifications that start the LLM, streaming answers.
 
 ## More
