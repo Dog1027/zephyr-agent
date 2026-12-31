@@ -324,12 +324,12 @@ void command_print_rules(const struct shell *sh)
 
 static const char rule_manual[] =
     "CONDITION: INPUT -gt|-ge|-lt|-le|-eq|-ne NUMBER, or PIN on|off, joined with and / or. INPUT is a sensor with "
-    "its value, such as temp.die_temp, a pin, a loaded function, or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
+    "its value, such as temp.die_temp, a pin, " FUNCTIONS_TEXT("a loaded function, ") "or clock: rule create night when clock -ge 22:00 or clock -lt 06:00 do pin led on else pin led "
     "off. After it, for SECONDS: it must be true for so long. NUMBER can be 24.5. "
-    "Sensors are read and functions run once per second, pins every 10 ms: rule create near when measure_distance_cm "
-    "-lt 20 do pin led on else pin led off\n"
-    "ACTIONS, separated by ;: pin PIN on|off|toggle / pin PIN blink MS / sleep SECONDS / notify TEXT (tells the user) "
-    "/ call FUNCTION [NUMBER...]\n"
+    "Sensors are read " FUNCTIONS_TEXT("and functions run ") "once per second, pins every 10 ms"
+    FUNCTIONS_TEXT(": rule create near when measure_distance_cm -lt 20 do pin led on else pin led off") "\n"
+    "ACTIONS, separated by ;: pin PIN on|off|toggle / pin PIN blink MS / sleep SECONDS / notify TEXT (tells the user)"
+    FUNCTIONS_TEXT(" / call FUNCTION [NUMBER...]") "\n"
     "SECONDS can also be 500ms, 10m or 2h. At fixed times: rule create bell at 08:00,12:30 mon-fri do ACTIONS\n"
     "They run once each time CONDITION gets true, not again and again while it is. Without else, they are finished "
     "even if it is no longer true, and start again when it gets true again.\n"
@@ -396,7 +396,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
         "rule create NAME at HH:MM [once|DAYS] do ACTIONS - at a time of the day: every day, only once, or on some days\n"
         "rule create NAME after SECONDS do ACTIONS - only once, for everything that is to happen in some time\n"
         "ACTIONS, separated by ;: pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the "
-        "user), call FUNCTION", cmd_create, 2, SHELL_OPT_ARG_RAW),
+        "user)" FUNCTIONS_TEXT(", call FUNCTION"), cmd_create, 2, SHELL_OPT_ARG_RAW),
     SHELL_CMD_ARG(test, NULL, "rule test NAME when|every|at|after ... do ACTIONS - the same as rule create, but it is gone after a "
         "restart", cmd_create, 2, SHELL_OPT_ARG_RAW),
     SHELL_CMD_ARG(rm, NULL, "rule rm NAME - end and delete a rule, its pins are switched off", cmd_rm, 2,

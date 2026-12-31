@@ -1,5 +1,6 @@
 /* What rules need of functions, and all that they know about them. That functions are assembly is only known behind this:
- * functions.c, which also has the rest for the command function (function_exec.h).
+ * functions.c, which also has the rest for the command function (function_exec.h). Without CONFIG_APP_ASSEMBLY,
+ * functions_none.c takes its place, and there are no functions.
  *
  * A function that a rule uses is in a slot of its own, with its own state. Slots are only filled and replaced by the main
  * thread, and a slot is only replaced or freed while its rule does not run.
@@ -17,6 +18,15 @@
 /* Two more, so that a rule can be replaced by a new version, and the last one is for running a function once */
 #define FUNCTIONS_SLOTS   (FUNCTIONS_MAX + RULE_MAX_CALLS + 1)
 #define FUNCTIONS_TIMEOUT 256 /* instead of the N of fail: it ran longer than about 100 ms */
+
+/* For texts that only make sense with functions, or without */
+#ifdef CONFIG_APP_ASSEMBLY
+#define FUNCTIONS_TEXT(text) text
+#define FUNCTIONS_NONE_TEXT(text) ""
+#else
+#define FUNCTIONS_TEXT(text) ""
+#define FUNCTIONS_NONE_TEXT(text) text
+#endif
 
 /* --- The loaded ones --- */
 

@@ -21,25 +21,34 @@ if(CONFIG_RISCV AND NOT CONFIG_64BIT)
 else()
   message(FATAL_ERROR "No instruction set for this CPU in src/isa/")
 endif()
-target_sources(app PRIVATE
-  src/isa/${ISA}/asm.c
-  src/isa/${ISA}/cpu.c
-  src/isa/${ISA}/fault.c
-  src/isa/${ISA}/text.c
-)
+target_sources(app PRIVATE src/isa/${ISA}/fault.c)
+
+# Everything about assembly. The rest only knows include/functions.h.
+if(CONFIG_APP_ASSEMBLY)
+  target_sources(app PRIVATE
+    src/builtins.c
+    src/commands/function.c
+    src/fasm.c
+    src/fn_env.c
+    src/function_list.c
+    src/functions.c
+    src/isa/${ISA}/asm.c
+    src/isa/${ISA}/cpu.c
+    src/isa/${ISA}/text.c
+  )
+else()
+  target_sources(app PRIVATE src/functions_none.c)
+endif()
 
 target_sources(app PRIVATE
   src/agent.c
   src/board.c
-  src/builtins.c
   src/chat_config.c
   src/clock.c
   src/console.c
   src/crash.c
   src/devices.c
   src/events.c
-  src/fasm.c
-  src/fn_env.c
   src/history.c
   src/llm_debug.c
   src/llm_tool.c
@@ -48,8 +57,6 @@ target_sources(app PRIVATE
   src/main.c
   src/memory_list.c
   src/names.c
-  src/function_list.c
-  src/functions.c
   src/prompt.c
   src/rule_list.c
   src/runtime.c
@@ -59,7 +66,6 @@ target_sources(app PRIVATE
 
 # Our own commands, see src/commands/commands.h
 target_sources(app PRIVATE
-  src/commands/function.c
   src/commands/memory.c
   src/commands/rule.c
   src/commands/status.c

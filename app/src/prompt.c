@@ -11,7 +11,7 @@
 #include "names.h"
 
 /* The files in llm/prompt/, see CMakeLists.txt. {board}, {hardware} and {memory} in system.txt become what the functions below
- * write. The last two are whole lines.
+ * write. The last two are whole lines. {functions:A|B} becomes A, or B without CONFIG_APP_ASSEMBLY.
  */
 static const char system_text[] = {
 #include "prompt/system.inc"
@@ -69,6 +69,29 @@ static void write_board(struct mj_out *out)
     mj_text(out, PORT_NAME);
 }
 
+/* s is at a mark {functions:A|B}: writes one of the two. Returns the length of the mark, 0 if it is none. */
+static size_t write_choice(struct mj_out *out, const char *s)
+{
+    static const char mark[] = "{functions:";
+    const char *with = s + sizeof(mark) - 1, *without, *end;
+
+    if (strncmp(s, mark, sizeof(mark) - 1) != 0) {
+        return 0;
+    }
+    without = strchr(with, '|');
+    end = strchr(with, '}');
+    if (without == NULL || end == NULL || without > end) {
+        return 0;
+    }
+    if (IS_ENABLED(CONFIG_APP_ASSEMBLY)) {
+        mj_text_n(out, with, (size_t)(without - with));
+    }
+    else {
+        mj_text_n(out, without + 1, (size_t)(end - without - 1));
+    }
+    return (size_t)(end + 1 - s);
+}
+
 void prompt_write(struct mj_out *out)
 {
     static const struct {
@@ -89,7 +112,12 @@ void prompt_write(struct mj_out *out)
     while (s < end) {
         size_t len = 0;
 
-        for (size_t i = 0; i < ARRAY_SIZE(marks) && *s == '{'; i++) {
+        if (strncmp(s, "{functions:", 11) == 0) {
+            mj_text_n(out, start, (size_t)(s - start));
+            len = write_choice(out, s);
+            start = s + len;
+        }
+        for (size_t i = 0; i < ARRAY_SIZE(marks) && *s == '{' && len == 0; i++) {
             if (strncmp(s, marks[i].mark, strlen(marks[i].mark)) == 0) {
                 len = strlen(marks[i].mark);
                 mj_text_n(out, start, (size_t)(s - start));

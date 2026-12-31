@@ -282,8 +282,8 @@ static bool term(struct parser *ps, bool or_before)
         return fail(ps, "'%s' must be a number to compare %s with", ps->word, name);
     }
     if (names_find_pin(name) != NULL && t->value != 0 && t->value != MILLI) {
-        return fail(ps, "%s is a pin, it is only on or off. To get a number from it, such as the length of its pulses, "
-            "write a function, see function manual", name);
+        return fail(ps, "%s is a pin, it is only on or off. "
+            FUNCTIONS_TEXT("To get a number from it, such as the length of its pulses, write a function, see function manual"), name);
     }
     next(ps);
     return true;
@@ -443,8 +443,8 @@ static bool actions(struct parser *ps, size_t branch)
                 return false;
             }
             if (step->arg < RUNTIME_ROUND_MS) {
-                return fail(ps, "rules are not that fast, sleep needs at least %dms. For shorter signals, write a "
-                    "function with wait_us, see function manual", RUNTIME_ROUND_MS);
+                return fail(ps, "rules are not that fast, sleep needs at least %dms"
+                    FUNCTIONS_TEXT(". For shorter signals, write a function with wait_us, see function manual"), RUNTIME_ROUND_MS);
             }
         }
         else if (accept(ps, "notify")) {
@@ -453,7 +453,7 @@ static bool actions(struct parser *ps, size_t branch)
                 return false;
             }
         }
-        else if ((void)accept(ps, "function"), accept(ps, "call")) { /* function call, as in the shell */
+        else if (IS_ENABLED(CONFIG_APP_ASSEMBLY) && ((void)accept(ps, "function"), accept(ps, "call"))) { /* function call, as in the shell */
             if (!call_action(ps, step)) {
                 return false;
             }
@@ -467,7 +467,8 @@ static bool actions(struct parser *ps, size_t branch)
         }
         else {
             return fail(ps, "'%s' is not possible here. The actions are pin PIN on|off|toggle, pin PIN blink MS, sleep "
-                            "SECONDS, notify TEXT and call FUNCTION, separated by ;", ps->word);
+                            "SECONDS" FUNCTIONS_TEXT(",") FUNCTIONS_NONE_TEXT(" and") " notify TEXT" FUNCTIONS_TEXT(" and call FUNCTION")
+                            ", separated by ;", ps->word);
         }
         ps->num_steps++;
     } while (accept(ps, ";") || accept(ps, "&&"));

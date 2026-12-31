@@ -2,6 +2,7 @@
 #include "clock.h"
 #include "commands.h"
 #include "devices.h"
+#include "functions.h"
 #include "runtime.h"
 
 static void print_sensor(const struct shell *sh, size_t device)
@@ -47,4 +48,4 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
     command_print_functions(sh);
     return 0;
 }
-SHELL_CMD_ARG_REGISTER(status, NULL, "sensors, pins, rules and functions", cmd_status, 1, 0);
+SHELL_CMD_ARG_REGISTER(status, NULL, "sensors, pins" FUNCTIONS_TEXT(", rules and functions") FUNCTIONS_NONE_TEXT(" and rules"), cmd_status, 1, 0);

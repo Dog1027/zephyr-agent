@@ -264,11 +264,13 @@ void devices_describe(size_t i, char *buf, size_t cap)
     if (i >= NUM_PINS + NUM_SENSORS) {
         const struct i2c_bus *bus = &buses[i - NUM_PINS - NUM_SENSORS];
 
-        n = (size_t)snprintf(buf, cap, "Not for conditions. ");
+        n = (size_t)snprintf(buf, cap, "Not for conditions");
         if (IS_ENABLED(CONFIG_I2C_SHELL)) {
-            n += (size_t)snprintf(buf + n, cap - n, "Commands: i2c scan %s. ", command_name(bus->dev));
+            n += (size_t)snprintf(buf + n, cap - n, ". Commands: i2c scan %s", command_name(bus->dev));
         }
-        snprintf(buf + n, cap - n, "In functions: read_%s, write_%s, read_%s_direct", bus->name, bus->name, bus->name);
+        if (IS_ENABLED(CONFIG_APP_ASSEMBLY)) {
+            snprintf(buf + n, cap - n, ". In functions: read_%s, write_%s, read_%s_direct", bus->name, bus->name, bus->name);
+        }
         return;
     }
     n = (size_t)snprintf(buf, cap, "Only for conditions, a number");

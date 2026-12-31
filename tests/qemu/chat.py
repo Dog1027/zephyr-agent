@@ -174,7 +174,7 @@ def conversation(b):
     assert body["messages"][1]["content"].startswith("[temp.die_temp: 25 degrees C\n")
     assert body["messages"][1]["content"].endswith("off\nno rules are active]\n\nhello")
     # The marks in system.txt are filled in
-    assert not re.search(r"\{(board|hardware|memory)\}", body["messages"][0]["content"]), body["messages"][0]
+    assert not re.search(r"\{(board|hardware|memory|functions)\b", body["messages"][0]["content"]), body["messages"][0]
     # What is in the devicetree
     system = body["messages"][0]["content"]
     for name, words in {"led": "On-board LED.*GPIO8.*led on leds 0", "water_pump": 'Pump for the "tank".*GPIO5.*led on leds 1', "button": "Only for conditions.*GPIO9",

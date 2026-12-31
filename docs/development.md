@@ -14,7 +14,7 @@
 | What the LLM is told | `app/llm/prompt/system.txt` is the system prompt, `app/llm/help/` has examples and advice for commands: `builtin/` for our own, `zephyr/` for those of Zephyr. Then [rate the LLM](#rating-an-llm) |
 | Built-in function, for `function call` and rules | `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
-| Other CPU | A folder in `app/src/isa/` that implements `isa.h`, selected in `app/CMakeLists.txt` |
+| Other CPU | A folder in `app/src/isa/` that implements `isa.h` and `fault.h`, selected in `app/CMakeLists.txt` |
 
 ## Another board
 
@@ -29,6 +29,23 @@ The code is the same for all boards, and Zephyr selects the board: `west build -
 
 The CPU must be 32-bit RISC-V, unless you add an instruction set. If something is missing, the build says what. Run
 `just board-test selftest` first: it shows whether code can run from RAM.
+
+## Without assembly
+
+`CONFIG_APP_ASSEMBLY=n` leaves out the command `function` and everything behind it. Rules, sensors, notifications and the
+commands of Zephyr stay the same, and the LLM is not told about functions:
+
+```sh
+west build ... -- -DCONFIG_APP_ASSEMBLY=n
+```
+
+What is lost: values from devices without a driver in conditions, pulses in microseconds, and calculations. Saved rules that use
+a function are not started then.
+
+This works because the dependency goes one way. Rules only know `functions.h`: names, and running what is in a slot. Assembly is
+behind it, in `functions.c`; without it, `functions_none.c` takes its place. So a rule or a device must not include `fasm.h`,
+`isa.h`, `builtins.h` or `function_exec.h`: the build without assembly in `just test-qemu` would fail. In `system.txt`,
+`{functions:A|B}` is A with assembly and B without; in C, use `FUNCTIONS_TEXT()`.
 
 ## Connection to the LLM
 
@@ -74,5 +91,5 @@ Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just
 | `just test-asm` | Assembler: compared with GNU as, invalid and random functions | no |
 | `just test-json` | JSON code | no |
 | `just test-http` | HTTP client with a fake server | no |
-| `just test-qemu` | Rules, and whole conversations with a scripted LLM | no |
+| `just test-qemu` | Rules, also without assembly, and whole conversations with a scripted LLM | no |
 | `just board-test selftest` | Rules and functions on the chip, including crashes | yes |

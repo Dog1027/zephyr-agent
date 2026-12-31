@@ -10,8 +10,17 @@ config APP_PORT
 	  What the application needs to know about the chip besides the
 	  devicetree, see include/board.h.
 
+config APP_ASSEMBLY
+	bool "Assembly functions"
+	default y
+	help
+	  The command function, and functions in rules: as a value in
+	  conditions, and the action call. Without it, everything else stays
+	  the same, and the LLM is not told about functions.
+
 config APP_SELFTEST
 	bool "Test the function runtime at boot"
+	depends on APP_ASSEMBLY
 	help
 	  Includes deliberate crashes, so the board reboots during the test.
 
