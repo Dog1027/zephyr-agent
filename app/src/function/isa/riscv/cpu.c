@@ -1,8 +1,8 @@
 #include <zephyr/arch/cpu.h>
 #include <zephyr/sys/util.h>
 
-#include "builtins.h"
-#include "isa.h"
+#include "function/builtins.h"
+#include "function/isa.h"
 
 /* Functions use these registers, see asm.c:
  *   s2  ctx

@@ -1,4 +1,4 @@
-/* Host tests for app/src/minijson.c (build with ASan/UBSan): just test-json */
+/* Host tests for app/src/llm/minijson.c (build with ASan/UBSan): just test-json */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

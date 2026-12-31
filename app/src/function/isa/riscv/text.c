@@ -1,7 +1,7 @@
 /* RISC-V assembly for the LLM and for the rules */
 #include <stdio.h>
 
-#include "isa.h"
+#include "function/isa.h"
 
 const char isa_load_arg[] = "li a0, ";
 const char isa_return[] = "ret";

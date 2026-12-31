@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests for app/src/fasm.c, fsim.c and isa/riscv. Run inside the dev container: just test-asm"""
+"""Host tests for fasm.c, fsim.c and isa/riscv in app/src/function. Run inside the dev container: just test-asm"""
 
 import glob
 import os
@@ -402,8 +402,8 @@ def main():
 
     tmp = tempfile.mkdtemp(prefix="fasm-")
     try:
-        cc = ["gcc", "-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-I" + APP + "/include",
-              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *(APP + "/src/" + f for f in SOURCES)]
+        cc = ["gcc", "-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-I" + APP + "/include", "-I" + APP + "/src", "-I" + APP + "/src/function",
+              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *(APP + "/src/function/" + f for f in SOURCES)]
         cli, fuzz = tmp + "/cli", tmp + "/fuzz"
         with ThreadPoolExecutor() as pool:
             for job in [pool.submit(subprocess.run, cc + [HERE + "/fasm_cli.c", "-o", cli], check=True),

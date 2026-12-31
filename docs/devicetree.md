@@ -339,12 +339,12 @@ For signals that change during a run, `call read_pin` and `call read_analog_mv` 
 | --- | --- |
 | Properties and their types | `app/dts/bindings/` |
 | What kind a node is | `app/include/agent_node.h` |
-| Nodes become `pins[]`, and the checks of the build | `app/src/names.c`, `app/src/board.c` |
-| What each class can do in a rule, and reading sensors | `app/include/devices.h`, `app/src/devices.c` |
-| Pins and ADC are set up at boot | `board_init()` in `app/src/board.c` |
-| Names in assembly | `fn_env` in `app/src/fn_env.c` |
-| The system prompt | `app/llm/prompt/system.txt`; the list of what is connected: `write_hardware()` in `app/src/prompt.c` |
-| The state before every message | `add_user_message()` in `app/src/agent.c`, `app/src/commands/status.c` |
+| Nodes become `pins[]`, and the checks of the build | `app/src/hardware/names.c`, `app/src/hardware/board.c` |
+| What each class can do in a rule, and reading sensors | `app/include/devices.h`, `app/src/hardware/devices.c` |
+| Pins and ADC are set up at boot | `board_init()` in `app/src/hardware/board.c` |
+| Names in assembly | `fn_env` in `app/src/function/fn_env.c` |
+| The system prompt | `app/llm/prompt/system.txt`; the list of what is connected: `write_hardware()` in `app/src/chat/prompt.c` |
+| The state before every message | `add_user_message()` in `app/src/chat/agent.c`, `app/src/commands/status.c` |
 
 For hardware that is none of these, add a class or a function in C: see
 [Development](development.md).

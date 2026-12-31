@@ -1,5 +1,5 @@
 /* Assembler for a subset of RV32IM */
-#include "isa.h"
+#include "function/isa.h"
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 

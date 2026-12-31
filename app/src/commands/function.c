@@ -5,13 +5,13 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "builtins.h"
+#include "function/builtins.h"
 #include "commands.h"
 #include "shell.h"
-#include "function_exec.h"
-#include "function_list.h"
+#include "function/function_exec.h"
+#include "function/function_list.h"
 #include "inputs.h"
-#include "isa.h"
+#include "function/isa.h"
 #include "rules.h"
 
 /* Working memory of the assembler */

@@ -8,77 +8,77 @@ zephyr_include_directories(include)
 target_include_directories(app PRIVATE src)
 
 # What Zephyr does not know about the chip, see include/board.h
-set(PORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/port/${CONFIG_APP_PORT})
+set(PORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/hardware/port/${CONFIG_APP_PORT})
 if(CONFIG_APP_PORT STREQUAL "" OR NOT EXISTS ${PORT_DIR}/port.h)
-  message(FATAL_ERROR "No port for this chip: add src/port/<name>/port.h, see include/board.h, "
+  message(FATAL_ERROR "No port for this chip: add src/hardware/port/<name>/port.h, see include/board.h, "
     "and select it with CONFIG_APP_PORT")
 endif()
 target_include_directories(app PRIVATE ${PORT_DIR})
 
-# Instruction set of the functions, see include/isa.h
+# Instruction set of the functions, see src/function/isa.h
 if(CONFIG_RISCV AND NOT CONFIG_64BIT)
   set(ISA riscv)
 else()
-  message(FATAL_ERROR "No instruction set for this CPU in src/isa/")
+  message(FATAL_ERROR "No instruction set for this CPU in src/function/isa/")
 endif()
-target_sources(app PRIVATE src/isa/${ISA}/fault.c)
+target_sources(app PRIVATE src/hardware/${ISA}/fault.c)
 
 # Everything about rules. The rest only knows include/rules.h.
 if(CONFIG_APP_RULE)
   target_sources(app PRIVATE
     src/commands/rule.c
-    src/rule.c
-    src/rule_list.c
-    src/rules.c
-    src/runtime.c
+    src/rule/rule.c
+    src/rule/rule_list.c
+    src/rule/rules.c
+    src/rule/runtime.c
   )
 else()
-  target_sources(app PRIVATE src/rules_none.c)
+  target_sources(app PRIVATE src/rule/rules_none.c)
 endif()
 
 # What the LLM remembers. The rest only knows include/memory_list.h.
 if(CONFIG_APP_MEMORY)
-  target_sources(app PRIVATE src/commands/memory.c src/memory_list.c)
+  target_sources(app PRIVATE src/commands/memory.c src/memory/memory_list.c)
 else()
-  target_sources(app PRIVATE src/memory_none.c)
+  target_sources(app PRIVATE src/memory/memory_none.c)
 endif()
 
 # Everything about assembly. The rest only knows include/functions.h.
 if(CONFIG_APP_FUNCTION)
   target_sources(app PRIVATE
-    src/builtins.c
+    src/function/builtins.c
     src/commands/function.c
-    src/fasm.c
-    src/fn_env.c
-    src/function_list.c
-    src/functions.c
-    src/isa/${ISA}/asm.c
-    src/isa/${ISA}/cpu.c
-    src/isa/${ISA}/text.c
+    src/function/fasm.c
+    src/function/fn_env.c
+    src/function/function_list.c
+    src/function/functions.c
+    src/function/isa/${ISA}/asm.c
+    src/function/isa/${ISA}/cpu.c
+    src/function/isa/${ISA}/text.c
   )
 else()
-  target_sources(app PRIVATE src/functions_none.c)
+  target_sources(app PRIVATE src/function/functions_none.c)
 endif()
 
 target_sources(app PRIVATE
-  src/agent.c
-  src/board.c
-  src/chat_config.c
-  src/clock.c
-  src/console.c
-  src/crash.c
-  src/devices.c
-  src/events.c
-  src/history.c
-  src/llm_debug.c
-  src/llm_tool.c
-  src/menu.c
-  src/minijson.c
+  src/chat/agent.c
+  src/hardware/board.c
+  src/chat/chat_config.c
+  src/hardware/clock.c
+  src/chat/console.c
+  src/hardware/crash.c
+  src/hardware/devices.c
+  src/chat/events.c
+  src/chat/history.c
+  src/llm/llm_debug.c
+  src/llm/llm_tool.c
+  src/chat/menu.c
+  src/llm/minijson.c
   src/main.c
-  src/inputs.c
-  src/names.c
-  src/prompt.c
-  src/shell.c
+  src/hardware/inputs.c
+  src/hardware/names.c
+  src/chat/prompt.c
+  src/chat/shell.c
 )
 
 # Our own commands, see src/commands/commands.h
@@ -116,7 +116,7 @@ foreach(file ${files} ${own_files})
 endforeach()
 list(REMOVE_DUPLICATES commands)
 
-# They become the list llm_help[] in src/shell.c
+# They become the list llm_help[] in src/chat/shell.c
 set(gen_dir ${ZEPHYR_BINARY_DIR}/include/generated)
 file(MAKE_DIRECTORY ${gen_dir}/llm_help)
 set(entries "")
@@ -126,20 +126,20 @@ foreach(command ${commands})
 endforeach()
 file(CONFIGURE OUTPUT ${gen_dir}/llm_help.inc CONTENT "${entries}" @ONLY)
 
-# The system prompt, see src/prompt.c
+# The system prompt, see src/chat/prompt.c
 file(MAKE_DIRECTORY ${gen_dir}/prompt)
 foreach(name system memory)
   generate_llm_text(${CMAKE_CURRENT_SOURCE_DIR}/llm/prompt/${name}.txt ${gen_dir}/prompt/${name}.inc)
 endforeach()
 
 if(CONFIG_WIFI)
-  target_sources(app PRIVATE src/llm_http.c src/chat_wifi.c)
+  target_sources(app PRIVATE src/llm/llm_http.c src/llm/chat_wifi.c)
 else()
-  target_sources(app PRIVATE src/llm_serial.c)
+  target_sources(app PRIVATE src/llm/llm_serial.c)
 endif()
 
 target_sources_ifdef(CONFIG_APP_SELFTEST app PRIVATE
-  src/fsim.c
-  src/isa/${ISA}/sim.c
+  src/function/fsim.c
+  src/function/isa/${ISA}/sim.c
   src/selftest.c
 )

@@ -1,5 +1,5 @@
 /* Interpreter for the instructions that asm.c generates */
-#include "isa.h"
+#include "function/isa.h"
 
 #define INSN_RET  0x00098067U /* jr s3 */
 #define INSN_CALL 0x000A00E7U /* jalr s4 */

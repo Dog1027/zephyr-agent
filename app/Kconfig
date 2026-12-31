@@ -1,7 +1,7 @@
 menu "Application"
 
 config APP_PORT
-	string "Directory in src/port/ for this chip"
+	string "Directory in src/hardware/port/ for this chip"
 	default "esp32c3" if SOC_SERIES_ESP32C3
 	default "esp32c6" if SOC_SERIES_ESP32C6
 	default "sim" if BOARD_QEMU_RISCV32

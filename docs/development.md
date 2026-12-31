@@ -10,11 +10,11 @@
 | Another class of hardware, for example dimmable lamps | `devices.h`, which says what each class can do in a rule; `devices.c` and `agent_node.h` |
 | Command of this firmware | A file in `app/src/commands/` and a line in `app/CMakeLists.txt`; see `commands/commands.h` |
 | Zephyr's own shell command | No code: its `CONFIG_` option, and if needed a text for the LLM, see [Commands of Zephyr](devicetree.md#commands-of-zephyr) |
-| Check, question or log for all commands | `shell_run()` in `shell.c`: every command goes in and out there |
+| Check, question or log for all commands | `shell_run()` in `app/src/chat/shell.c`: every command goes in and out there |
 | What the LLM is told | `app/llm/prompt/system.txt` is the system prompt, `app/llm/help/` has examples and advice for commands: `builtin/` for our own, `zephyr/` for those of Zephyr. Then [rate the LLM](#rating-an-llm) |
-| Built-in function, for `function call` and rules | `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
+| Built-in function, for `function call` and rules | In `app/src/function/`: `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
-| Other CPU | A folder in `app/src/isa/` that implements `isa.h` and `fault.h`, selected in `app/CMakeLists.txt` |
+| Other CPU | A folder in `app/src/function/isa/` that implements `isa.h`, and one in `app/src/hardware/` that implements `fault.h`, selected in `app/CMakeLists.txt` |
 
 ## Another board
 
@@ -23,7 +23,7 @@ The code is the same for all boards, and Zephyr selects the board: `west build -
 1. An overlay in `app/boards/` with the node `agent`. The file name is that of the board, for
    chips with several clusters with the cluster, such as `xiao_esp32c6_hpcore.overlay`.
 2. A line in `justfile`.
-3. For a new chip, `app/src/port/<chip>/port.h` (see `board.h`) and a default for `APP_PORT` in `app/Kconfig`.
+3. For a new chip, `app/src/hardware/port/<chip>/port.h` (see `board.h`) and a default for `APP_PORT` in `app/Kconfig`.
 4. For chips that are not from Espressif, a `.conf` in `app/boards/` with the drivers. For Espressif chips, they are
    already set in `app/Kconfig`.
 

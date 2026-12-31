@@ -5,9 +5,9 @@
 
 #include "commands.h"
 #include "functions.h"
-#include "rule.h"
-#include "rule_list.h"
-#include "runtime.h"
+#include "rule/rule.h"
+#include "rule/rule_list.h"
+#include "rule/runtime.h"
 
 #define CREATE "rule create "
 #define TEST   "rule test "

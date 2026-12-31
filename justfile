@@ -37,7 +37,7 @@ board-test name: check-env
 
 # Host tests for the JSON code (no board needed)
 test-json:
-    gcc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I{{app_dir}}/include {{app_dir}}/src/minijson.c {{topdir}}/tests/minijson/test_minijson.c -o /tmp/test_minijson
+    gcc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I{{app_dir}}/include {{app_dir}}/src/llm/minijson.c {{topdir}}/tests/minijson/test_minijson.c -o /tmp/test_minijson
     /tmp/test_minijson
 
 # HTTP client against a fake server on this PC (no board needed)

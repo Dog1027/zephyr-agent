@@ -12,9 +12,9 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
-#include "function_exec.h"
-#include "isa.h"
-#include "runtime.h"
+#include "function/function_exec.h"
+#include "function/isa.h"
+#include "rule/runtime.h"
 
 #define STAGE_MAGIC 0x54455354U
 #define LED         PIN_GPIO(DT_CHILD(AGENT_NODE, led))
