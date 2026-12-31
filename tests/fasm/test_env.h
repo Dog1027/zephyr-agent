@@ -35,12 +35,12 @@ static const struct fasm_builtin test_builtins[] = {
 };
 
 static const struct fasm_pin test_pins[] = {
-    { "fan", "Fan", 10, false, false },
-    { "led", "LED", 8, false, false },
-    { "water_pump", "Pump", 5, false, false },
-    { "button", "Button", 9, false, true },
-    { "d2", "TRIG", 2, false, false }, /* these for the README */
-    { "d3", "ECHO", 3, false, true },
+    { "fan", "Fan", 10, false },
+    { "led", "LED", 8, false },
+    { "water_pump", "Pump", 5, false },
+    { "button", "Button", 9, true },
+    { "d2", "TRIG", 2, false }, /* these for docs/assembly.md */
+    { "d3", "ECHO", 3, true },
 };
 
 static const struct fasm_env test_env = {
