@@ -47,6 +47,14 @@ int32_t isa_sim_call(struct fsim *sim, const struct fasm_env *env, const uint32_
 
 /* --- Functions and texts: text.c --- */
 
+/* For error messages: the registers of the arguments, i < FASM_MAX_ARGS. The first one is also that of results. */
+const char *isa_arg_name(size_t i);
+/* The beginning of a line that puts a number into the first one */
+extern const char isa_load_arg[];
+/* The instruction at the end of a function, and all that may be the last one */
+extern const char isa_return[];
+extern const char isa_ends[];
+
 /* For the LLM: registers, instructions and memory access */
 extern const char isa_manual[];
 /* For the LLM: "Example ...:" and a function */

@@ -160,6 +160,21 @@ static bool src_reg(struct fasm *as, uint8_t *out)
     return fasm_check_read(as, *out, name);
 }
 
+/* The last operand of an instruction without a form for numbers */
+static bool only_reg(struct fasm *as, const struct insn *in, uint8_t *out)
+{
+    const char *p;
+    int64_t value;
+
+    fasm_accept(as, ' '); /* skips spaces */
+    p = as->p;
+    if (p < as->end && (*p == '-' || (*p >= '0' && *p <= '9'))) {
+        return fasm_number(as, &value) && FASM_FAIL(as, FASM_E_SYNTAX, "%s takes only registers: before it, li t1, %lld, "
+            "and here t1 instead of %lld", in->name, (long long)value, (long long)value);
+    }
+    return src_reg(as, out);
+}
+
 static bool dst_reg(struct fasm *as, uint8_t *out)
 {
     if (!reg(as, out)) {
@@ -314,7 +329,7 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
             in = immediate_form(as, in);
         }
         if (in->fmt == FMT_R) {
-            if (!src_reg(as, &rs2)) {
+            if (!only_reg(as, in, &rs2)) {
                 return false;
             }
             fasm_set_unknown(as, rd);
@@ -334,11 +349,11 @@ bool isa_instruction(struct fasm *as, struct fasm_token t)
         return load_store(as, true);
 
     case FMT_BRANCH:
-        return src_reg(as, &rs1) && fasm_expect(as, ',') && src_reg(as, &rs2) && fasm_expect(as, ',')
+        return src_reg(as, &rs1) && fasm_expect(as, ',') && only_reg(as, in, &rs2) && fasm_expect(as, ',')
             && fasm_jump(as, in->base | ((uint32_t)rs1 << 15) | ((uint32_t)rs2 << 20));
 
     case FMT_BRANCH_SWAP:
-        return src_reg(as, &rs2) && fasm_expect(as, ',') && src_reg(as, &rs1)
+        return src_reg(as, &rs2) && fasm_expect(as, ',') && only_reg(as, in, &rs1)
             && fasm_expect(as, ',')
             && fasm_jump(as, in->base | ((uint32_t)rs1 << 15) | ((uint32_t)rs2 << 20));
 

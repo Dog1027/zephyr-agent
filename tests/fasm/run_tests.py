@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "..", "..", "app")
-SOURCES = ["fasm.c", "fsim.c", "isa/riscv/asm.c", "isa/riscv/sim.c"]
+SOURCES = ["fasm.c", "fsim.c", "isa/riscv/asm.c", "isa/riscv/sim.c", "isa/riscv/text.c"]
 HEAD = ".func f\n\n"  # the code under test starts at line 3
 REGS = [f"a{i}" for i in range(7)] + [f"t{i}" for i in range(7)]
 FIELDS = {"time_ms": 0, "temp": 4, "gpio": 8, **{f"s{i}": 12 + 4 * i for i in range(8)}}
@@ -83,6 +83,8 @@ REJECT = [
     ("li t0, 1\nsll t0, t0, 32\nret", 4, "RANGE"),
     ("li t0, 1\nsub t0, t0, 1\nret", 4, "SYNTAX"),
     ("li t0, 1\nmul t0, t0, 3\nret", 4, "SYNTAX"),
+    ("li t0, 1\nx: blt t0, -20, x\nret", 4, "SYNTAX"),
+    ("li t0, 1\nx: bgt t0, 0x20, x\nret", 4, "SYNTAX"),
     ("li t0, 1\naddi t0, t0, -2049\nret", 4, "RANGE"),
     ("li t0, 1\nandi t0, t0, 0xFFF\nret", 4, "RANGE"),
     ("li t0, 1\nslli t0, t0, 32\nret", 4, "RANGE"),

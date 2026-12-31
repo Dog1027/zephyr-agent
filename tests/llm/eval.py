@@ -522,7 +522,7 @@ def main():
         cli = tmp + "/cli"
         subprocess.run(["gcc", "-std=c11", "-O1", "-I" + APP + "/include",
                         *(APP + "/src/" + f for f in ("fasm.c", "fsim.c", "isa/riscv/asm.c",
-                                                      "isa/riscv/sim.c")),
+                                                      "isa/riscv/sim.c", "isa/riscv/text.c")),
                         os.path.join(HERE, "..", "fasm", "fasm_cli.c"), "-o", cli], check=True)
         for _ in range(args.repeat):
             for name in names:

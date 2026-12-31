@@ -269,7 +269,7 @@ def conversation(b):
         ("led", r"led - LED commands\nSubcommands:[\s\S]*\nSwitches an output right now"), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
         ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: 'input' is not an available command, see help"), ("function call", "error: "),
         ("function", "function - assembly functions\nSubcommands:"),
-        ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\nread_pin - "),
+        ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\nread_pin(pin) - "),
         ("rule rm hot", "ok: rule hot is deleted, its pins are off"), ("rule create", "error: create: wrong parameter count\ncreate - rule create NAME"), ("rule rm", "error: rm: wrong parameter count\nrm - "), ("rule create -h", "create - rule create NAME"),
         ("rule rm -h", "rm - rule rm NAME"), ("memory create", "error: create: wrong parameter count\ncreate - memory create"), ("memory create --help", "create - memory create"),
         ("rule rm hot", "error: there is no rule 'hot', only"), ("rule create x when", "error: "), ("rule test x at", "error: "),
@@ -346,7 +346,7 @@ def conversation(b):
     out, req = b.say("explain", [call("function manual"), reply("It is loaded"), reply("fine")])
     assert "No function was loaded" in req[2]["messages"][-1]["content"] and "loaded no function" in out, out
     manual = outputs(req[1])[0]
-    assert "\ncall set_pin - a0 = pin" in manual and "\ncall read_i2c - a0 = device address" in manual, manual
+    assert "\nset_pin(pin, on) - " in manual and "\nread_i2c(address, reg, count) - " in manual, manual
     assert "ASSEMBLY MANUAL" in manual and "did not change the board" in out, req[1]
     yield "assembly manual"
 
@@ -458,9 +458,9 @@ def conversation(b):
     b.say("! i2c write i2c0 50 40 01 2c")
     for c, e in {"read_i2c 0x50 0x40 2": "ok: read_i2c returned 300 (0x12c)", "read_i2c 80 64 1": "ok: read_i2c returned 1 (0x1)",
                  "write_i2c 0x50 0x40 -2 2": "ok: write_i2c returned 0 (0x0)", "read_pin led": "ok: read_pin returned 0 (0x0)",
-                 "read_i2c 0x51 0 1": "error: read_i2c returned -1. a0 = device address",
+                 "read_i2c 0x51 0 1": "error: read_i2c returned -1. read_i2c(address, reg, count) - ",
                  "read_i2c 0x50 0x40": "error: read_i2c needs 3 numbers", "read_i2c 0x50 40h 1": "error: '40h' is not a number",
-                 "set_pin led 1": "error: there is no 'set_pin' to call, only and:\nread_pin - ", "notify 1": "error: there is no",
+                 "set_pin led 1": "error: there is no 'set_pin' to call, only and:\nread_pin(pin) - ", "notify 1": "error: there is no",
                  }.items():
         assert e in b.say(f"! function call {c}")[0], (c, e)
     assert "ff fe" in b.say("! i2c read i2c0 50 40 2")[0]

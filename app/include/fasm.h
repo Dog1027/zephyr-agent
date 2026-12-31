@@ -31,7 +31,7 @@ struct fasm_field {
  */
 struct fasm_builtin {
     const char *name;
-    const char *help;
+    const char *help; /* follows the name: "(pin) - returns ..." */
     uint8_t num_args;
     uint8_t flags;
 };

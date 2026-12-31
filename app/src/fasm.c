@@ -389,8 +389,8 @@ bool fasm_memory(struct fasm *as, bool store, int32_t *offset)
         *offset = f->offset;
         return true;
     }
-    return FASM_FAIL(as, FASM_E_NAME, store ? "unknown name 'ctx." FASM_TOKEN_FMT "'. The result is what is in a0 at ret"
-        : "unknown name 'ctx." FASM_TOKEN_FMT "'", FASM_TOKEN_ARG(t));
+    return FASM_FAIL(as, FASM_E_NAME, store ? "unknown name 'ctx." FASM_TOKEN_FMT "'. The result is what is in %s at %s"
+        : "unknown name 'ctx." FASM_TOKEN_FMT "'", FASM_TOKEN_ARG(t), isa_arg_name(0), isa_return);
 }
 
 /* --- Calls of the firmware: the only way to the hardware --- */
@@ -401,8 +401,8 @@ static bool claim_pin(struct fasm *as, const struct fasm_builtin *call, uint8_t 
     const struct fasm_env *env = as->env;
 
     if ((as->known & BIT32(r)) == 0) {
-        return FASM_FAIL(as, FASM_E_PIN, "%s: set the pin right before the call, for example li a0, %s",
-            call->name, env->num_pins > 0 ? env->pins[0].name : "8");
+        return FASM_FAIL(as, FASM_E_PIN, "%s: set the pin right before the call, for example %s%s",
+            call->name, isa_load_arg, env->num_pins > 0 ? env->pins[0].name : "8");
     }
     for (size_t i = 0; i < env->num_pins; i++) {
         uint32_t bit = BIT32(env->pins[i].gpio);
@@ -553,7 +553,7 @@ static bool finish(struct fasm *as)
         }
     }
     if (!as->terminated) {
-        return FASM_FAIL(as, FASM_E_NO_RET, "the last instruction must be ret, fail or j");
+        return FASM_FAIL(as, FASM_E_NO_RET, "the last instruction must be %s", isa_ends);
     }
     return true;
 }

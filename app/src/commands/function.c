@@ -119,16 +119,16 @@ static void print_manual(const struct shell *sh)
 {
     shell_print(sh, SHELL_MANUAL_TITLE);
     shell_print(sh, "A function gets numbers and returns one number. The first line is .func NAME, a verb and what it gives, "
-        "such as measure_distance_cm. The result is what is in a0 at ret, a whole number; there is nothing to print. fail N "
-        "ends it without a result, for example if a device does not answer. The numbers in function call NAME NUMBER... "
-        "are in a0, a1, ... at first. A function cannot read sensors, so give it their values like numbers: function call "
-        "NAME temp.die_temp.\n"
+        "such as measure_distance_cm. The result is a whole number; there is nothing to print. fail N "
+        "ends it without a result, for example if a device does not answer. It gets the numbers "
+        "of function call NAME NUMBER... A function cannot read sensors, so give it their values like numbers: function "
+        "call NAME temp.die_temp.\n"
         "function load only loads it. function call NAME runs it once. In the condition of a rule, its name is a value "
         "like a sensor, and the rule runs it every second by itself: rule create near when measure_distance_cm -lt 20 do "
         "pin led on else pin led off. Leave limits to the rule.");
     shell_fprintf(sh, SHELL_NORMAL, "%s", isa_manual);
     for (size_t i = 0; i < NUM_BUILTINS; i++) {
-        shell_print(sh, "call %s - %s", builtins[i].name, builtins[i].help);
+        shell_print(sh, "%s%s", builtins[i].name, builtins[i].help);
     }
     shell_print(sh, "%s", isa_example);
     /* Without this, LLMs take the example for their own function and say that it is loaded */
@@ -166,7 +166,7 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
     while (last > start && last[-1] != '\n') {
         last--;
     }
-    if (last == start || strncmp(last + strspn(last, " \t"), "ret", 3) == 0) {
+    if (last == start || strncmp(last + strspn(last, " \t"), isa_return, strlen(isa_return)) == 0) {
         last = end;
     }
     return load(sh, start, (size_t)(last - start));
@@ -186,7 +186,7 @@ static void print_builtins(const struct shell *sh)
 {
     for (size_t i = 0; i < NUM_BUILTINS; i++) {
         if (is_for_shell(&builtins[i])) {
-            shell_print(sh, "%s - %s", builtins[i].name, builtins[i].help);
+            shell_print(sh, "%s%s", builtins[i].name, builtins[i].help);
         }
     }
 }
@@ -229,7 +229,7 @@ int command_find_builtin(const struct shell *sh, const char *name, size_t num_ar
         return print_no_function_to_call(sh, name);
     }
     if (num_args != (*builtin)->num_args) {
-        shell_print(sh, "error: %s needs %u numbers: %s", name, (*builtin)->num_args, (*builtin)->help);
+        shell_print(sh, "error: %s needs %u numbers: %s%s", name, (*builtin)->num_args, name, (*builtin)->help);
         return -EINVAL;
     }
     return 0;
@@ -246,9 +246,9 @@ int command_check_args(const struct shell *sh, size_t num_args)
         shell_print(sh, "error: %s uses no numbers, but got %u", as->name, (unsigned int)num_args);
     }
     else {
-        shell_print(sh, "error: %s needs %u numbers, but got %u: it reads a0 to a%u without writing them before. For example "
+        shell_print(sh, "error: %s needs %u numbers, but got %u: it reads %s to %s without writing them before. For example "
             "function call %s 25, or a sensor value such as temp.die_temp. Conditions give no numbers", as->name, as->num_args,
-            (unsigned int)num_args, as->num_args - 1U, as->name);
+            (unsigned int)num_args, isa_arg_name(0), isa_arg_name(as->num_args - 1U), as->name);
     }
     return -EINVAL;
 }
@@ -258,7 +258,7 @@ static int call_builtin(const struct shell *sh, const struct fasm_builtin *built
     builtins_begin();
     *result = builtins_dispatch(a[0], a[1], a[2], a[3], a[4], a[5], a[6], (uint32_t)(builtin - builtins));
     if (*result == -1) {
-        shell_print(sh, "error: %s returned -1. %s", builtin->name, builtin->help);
+        shell_print(sh, "error: %s returned -1. %s%s", builtin->name, builtin->name, builtin->help);
         return -EIO;
     }
     return 0;
