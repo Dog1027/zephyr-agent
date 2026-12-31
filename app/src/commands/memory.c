@@ -92,9 +92,8 @@ static int cmd_list(const struct shell *sh, size_t argc, char **argv)
 
 SHELL_STATIC_SUBCMD_SET_CREATE(memory_commands,
     /* 2: the command itself and the name. The text is not split. */
-    SHELL_CMD_ARG(create, NULL, "memory create NAME TEXT - only if the user asks you to remember something: keep TEXT "
-        "for later conversations, in one line. Replaces what has the same NAME", cmd_create, 2, SHELL_OPT_ARG_RAW),
+    SHELL_CMD_ARG(create, NULL, "memory create NAME TEXT - keep TEXT for later conversations, in one line", cmd_create, 2, SHELL_OPT_ARG_RAW),
     SHELL_CMD_ARG(rm, NULL, "memory rm NAME - forget it", cmd_rm, 2, 0),
-    SHELL_CMD_ARG(list, NULL, "memory list - everything that is remembered. The LLM is told it with every message", cmd_list, 1, 0),
+    SHELL_CMD_ARG(list, NULL, "memory list - everything that is remembered", cmd_list, 1, 0),
     SHELL_SUBCMD_SET_END);
 SHELL_CMD_REGISTER(memory, &memory_commands, "what the LLM remembers", NULL);

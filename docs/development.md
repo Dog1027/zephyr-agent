@@ -11,7 +11,7 @@
 | Command of this firmware | A file in `app/src/commands/` and a line in `app/CMakeLists.txt`; see `commands/commands.h` |
 | Zephyr's own shell command | No code: its `CONFIG_` option, and if needed a text for the LLM, see [Commands of Zephyr](devicetree.md#commands-of-zephyr) |
 | Check, question or log for all commands | `shell_run()` in `shell.c`: every command goes in and out there |
-| What the LLM is told | `app/prompt/system.txt` is the system prompt, `app/llm_help/COMMAND.txt` has examples and advice for a command. Then [rate the LLM](#rating-an-llm) |
+| What the LLM is told | `app/prompt/system.txt` is the system prompt, `app/llm_help/` has examples and advice for commands: `builtin/` for our own, `zephyr/` for those of Zephyr. Then [rate the LLM](#rating-an-llm) |
 | Built-in function, for `function call` and rules | `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
 | Other CPU | A folder in `app/src/isa/` that implements `isa.h`, selected in `app/CMakeLists.txt` |

@@ -63,9 +63,10 @@ target_sources(app PRIVATE
   src/commands/status.c
 )
 
-# What the LLM should know about a command and its help does not say, such as examples: COMMAND.txt. Without one, the LLM
-# only gets the help. Files in LLM_HELP_DIR, a folder of your own, are added and replace those with the same name.
-file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/llm_help/*.txt)
+# What the LLM should know about a command and its help does not say, such as examples: COMMAND.txt, in builtin/ for our own
+# commands and in zephyr/ for those of Zephyr. Without one, the LLM only gets the help. Files in
+# LLM_HELP_DIR, a folder of your own, are added and replace those with the same name.
+file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/llm_help/*/*.txt)
 if(LLM_HELP_DIR)
   get_filename_component(dir ${LLM_HELP_DIR} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
   file(GLOB own_files CONFIGURE_DEPENDS ${dir}/*.txt)

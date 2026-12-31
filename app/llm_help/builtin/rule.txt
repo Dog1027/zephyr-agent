@@ -8,3 +8,5 @@ Again and again: rule create flash every 10 do pin led on; sleep 2; pin led off
 On some days: rule create water at 07:00 mon,wed,fri do pin led on; sleep 30; pin led off
 Only once: rule create lunch at 12:00 once do notify time for lunch
 In 10 minutes: rule create bye after 10m do pin led off. What is to happen now is not part of the rule: do it with a command first
+Use rule test only if the user wants to test or try a rule.
+Several cases, or another limit for the way back: see rule manual. You are told all rules with every message.

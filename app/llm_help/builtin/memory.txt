@@ -1,0 +1,2 @@
+Run memory create only if the user asks you to remember something. It replaces what has the same NAME.
+You are told everything that is remembered with every message.

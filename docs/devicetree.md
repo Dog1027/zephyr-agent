@@ -213,7 +213,7 @@ west build ... -- -DEXTRA_CONF_FILE=$PWD/my.conf
 ```
 
 The LLM is told the help of each command. **If that is not enough, add a text**: a file with the name of the command, for example
-with the right device. It only explains and allows nothing. The texts of the project are in [app/llm_help](../app/llm_help). Put
+with the right device. It only explains and allows nothing. The texts of the project are in [app/llm_help/zephyr](../app/llm_help/zephyr). Put
 yours in a folder of your own, where a file replaces the one of the project with the same name:
 
 ```sh

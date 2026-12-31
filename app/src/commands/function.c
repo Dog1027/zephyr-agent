@@ -145,7 +145,7 @@ static int cmd_manual(const struct shell *sh, size_t argc, char **argv)
     print_manual(sh);
     return SHELL_CMD_HELP_PRINTED;
 }
-SHELL_SUBCMD_ADD((function), manual, NULL, "function manual - the assembly manual, read it before function load",
+SHELL_SUBCMD_ADD((function), manual, NULL, "function manual - the assembly manual, with the functions of the firmware",
     cmd_manual, 1, 0);
 
 static int cmd_load(const struct shell *sh, size_t argc, char **argv)
@@ -174,8 +174,8 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
     }
     return load(sh, start, (size_t)(last - start));
 }
-SHELL_SUBCMD_ADD((function), load, NULL, "function load <<EOF - only for calculations and very fast signals: load the assembly "
-    "function in the next lines, up to EOF. It runs with function call, or in a rule", cmd_load, 1, 1);
+SHELL_SUBCMD_ADD((function), load, NULL, "function load <<EOF - load the assembly function in the next "
+    "lines, up to EOF", cmd_load, 1, 1);
 
 /* --- call: loaded functions, and those of builtins.h that they use --- */
 
@@ -304,8 +304,7 @@ static int cmd_call(const struct shell *sh, size_t argc, char **argv)
     }
     return ret;
 }
-SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a loaded function or one of the firmware once. "
-    "Numbers are decimal, hexadecimal with 0x, or values such as temp.die_temp, rounded. Of the firmware: see function manual", cmd_call, 2, FASM_MAX_ARGS);
+SHELL_SUBCMD_ADD((function), call, NULL, "function call NAME [NUMBER...] - run a function once", cmd_call, 2, FASM_MAX_ARGS);
 
 /* --- save, rm, list --- */
 
@@ -365,8 +364,7 @@ static int cmd_save(const struct shell *sh, size_t argc, char **argv)
     shell_print(sh, "ok: function %s is saved, it is still there after a restart", name);
     return 0;
 }
-SHELL_SUBCMD_ADD((function), save, NULL, "function save NAME - only if the user asks: keep a loaded function over a restart. "
-    "Those that rules use are kept anyway", cmd_save, 2, 0);
+SHELL_SUBCMD_ADD((function), save, NULL, "function save NAME - keep a loaded function over a restart", cmd_save, 2, 0);
 
 void command_print_functions(const struct shell *sh)
 {

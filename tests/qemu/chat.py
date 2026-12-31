@@ -248,7 +248,7 @@ def conversation(b):
 
     cases = [
         ("ls -la", "error: 'ls -la' is not an available command, see help"), ("", "error: "),
-        ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help led", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - only"), ("led --help", "led - LED commands"), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
+        ("devmem 0", "error: "), ("man asm", "error: 'man asm' is not an available command, see help"), ("help led", "error: help: wrong parameter count"), ("memory -h", r"memory - [\s\S]*: memory create NAME TEXT - "), ("led --help", "led - LED commands"), ("i2c read -h", "read - Read bytes"), ("helpx", "error: "),
         ("status", "temp.die_temp: 25 degrees C"), ("status  # look", "temp.die_temp: 25 degrees C"), ("help", r"You can try[\s\S]*\n  i2c +: I2C commands\n[\s\S]*\n  status +: sensors"),
         ("led on leds", "error: on: wrong parameter count\non - "), ("led on nope 0", "error: LED device nope not found"),
         ("led on leds led", "error: Invalid LED number parameter led"), ('led off leds 0', "leds: turning off LED 0"),

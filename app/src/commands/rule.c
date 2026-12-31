@@ -416,12 +416,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(rule_commands,
         "rule create NAME after SECONDS do ACTIONS - only once, for everything that is to happen in some time\n"
         "ACTIONS, separated by ;: pin PIN on|off|toggle, pin PIN blink MS, sleep SECONDS, notify TEXT (a message to the "
         "user), call FUNCTION", cmd_create, 2, SHELL_OPT_ARG_RAW),
-    SHELL_CMD_ARG(test, NULL, "rule test NAME when|every|at|after ... do ACTIONS - only if the user wants to test or "
-        "try a rule: the same as rule create, but it is gone after a restart", cmd_create, 2, SHELL_OPT_ARG_RAW),
+    SHELL_CMD_ARG(test, NULL, "rule test NAME when|every|at|after ... do ACTIONS - the same as rule create, but it is gone after a "
+        "restart", cmd_create, 2, SHELL_OPT_ARG_RAW),
     SHELL_CMD_ARG(rm, NULL, "rule rm NAME - end and delete a rule, its pins are switched off", cmd_rm, 2,
         SHELL_OPT_ARG_RAW),
-    SHELL_CMD_ARG(list, NULL, "rule list - all rules. The LLM is told them with every message", cmd_list, 1, 0),
-    SHELL_CMD_ARG(manual, NULL, "rule manual - all ACTIONS and more about rules: several cases, another limit for "
-        "the way back", cmd_manual, 1, 0),
+    SHELL_CMD_ARG(list, NULL, "rule list - all rules", cmd_list, 1, 0),
+    SHELL_CMD_ARG(manual, NULL, "rule manual - more about CONDITION and ACTIONS", cmd_manual, 1, 0),
     SHELL_SUBCMD_SET_END);
 SHELL_CMD_ARG_REGISTER(rule, &rule_commands, "what to do when", cmd_rule, 1, SHELL_OPT_ARG_CHECK_SKIP);
