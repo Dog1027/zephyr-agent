@@ -1,0 +1,1 @@
+What the user wanted you to remember, for example how to use a connected device. These are no current values: if the user asks for one, first run the command in it, then answer:

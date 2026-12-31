@@ -335,7 +335,7 @@ For signals that change during a run, `call read_pin` and `call read_analog_mv` 
 | What each class can do in a rule, and reading sensors | `app/include/devices.h`, `app/src/devices.c` |
 | Pins and ADC are set up at boot | `board_init()` in `app/src/board.c` |
 | Names in assembly | `names_env` in `app/src/names.c` |
-| The system prompt | `write_hardware()` in `app/src/prompt.c` |
+| The system prompt | `app/prompt/system.txt`; the list of what is connected: `write_hardware()` in `app/src/prompt.c` |
 | The state before every message | `add_user_message()` in `app/src/agent.c`, `app/src/commands/status.c` |
 
 For hardware that is none of these, add a class or a function in C: see

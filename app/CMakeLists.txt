@@ -91,6 +91,12 @@ foreach(command ${commands})
 endforeach()
 file(CONFIGURE OUTPUT ${gen_dir}/llm_help.inc CONTENT "${entries}" @ONLY)
 
+# The system prompt, see src/prompt.c
+file(MAKE_DIRECTORY ${gen_dir}/prompt)
+foreach(name system memory)
+  generate_inc_file_for_target(app ${CMAKE_CURRENT_SOURCE_DIR}/prompt/${name}.txt ${gen_dir}/prompt/${name}.inc)
+endforeach()
+
 if(CONFIG_WIFI)
   target_sources(app PRIVATE src/llm_http.c src/chat_wifi.c)
 else()
