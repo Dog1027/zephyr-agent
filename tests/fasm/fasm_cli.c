@@ -1,7 +1,7 @@
 /* Assembles functions from stdin, each followed by a line "%%", and simulates them.
  *
  * After the function, "%step temp=60 s0=1 x5" sets ctx fields and then calls the function
- * 5 times (default 1), 10 ms apart, or 100 ms from every=100 on. Values and pins are kept from step to step.
+ * 5 times (default 1), 10 ms apart. a0 to a6 are its arguments. Values and pins are kept from step to step.
  *
  * Prints one line per function:
  *   OK <name> <gpio_used> <word> <word> ...|<step>|<step> ...
@@ -18,7 +18,6 @@
 
 static struct fasm as;
 static struct fsim sim;
-static uint32_t period_ms;
 
 static uint32_t *field(const char *name)
 {
@@ -58,19 +57,15 @@ static void run_step(char *args)
             continue;
         }
         *value = '\0';
-        if (strcmp(arg, "a0") == 0 || strcmp(arg, "a1") == 0) {
+        if (arg[0] == 'a' && arg[1] >= '0' && arg[1] < '0' + FASM_MAX_ARGS && arg[2] == '\0') {
             sim.args[arg[1] - '0'] = (int32_t)strtol(value + 1, NULL, 0);
-            continue;
-        }
-        if (strcmp(arg, "every") == 0) {
-            period_ms = (uint32_t)strtoul(value + 1, NULL, 10);
             continue;
         }
         *field(arg) = (uint32_t)strtol(value + 1, NULL, 0);
     }
     for (long i = 0; ret == 0 && i < calls; i++) {
         ret = isa_sim_call(&sim, &test_env, as.code, as.num_words);
-        *field("time_ms") += period_ms;
+        *field("time_ms") += 10;
     }
     printf("|%d %s %s %d %d", (int)ret, pin(1), pin(0), (int)*field("s0"), (int)*field("s1"));
     if (count) {
@@ -98,7 +93,6 @@ static void run(char *src, size_t len)
         printf(" %08x", as.code[i]);
     }
     fsim_init(&sim);
-    period_ms = 10;
     while (steps != NULL) {
         char *line = steps + strlen("\n%step ");
         char *end = strchr(line, '\n');

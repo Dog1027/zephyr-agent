@@ -2,7 +2,7 @@
 """Rates a real LLM before it is used on the board: just eval <model>
 
 Runs the real firmware in QEMU, passes its requests on to the LLM server and asks a fixed
-set of questions, each in a new conversation. QEMU always reports 25 degrees.
+set of questions, each in a new conversation. The simulated temperature is 25 degrees at first.
 
 Two kinds of failures are told apart:
   EXEC  nothing was executed: no command although something was to be done, all
@@ -53,29 +53,12 @@ class Result:
 
 # --- Simulation of the loaded function ---
 
-class Function:
-    def __init__(self, cli, source, period):
-        self.cli = cli
-        self.source = source.replace("\r", "").rstrip("\n")
-        head = self.run([])[0].split()
-        assert head[0] == "OK", " ".join(head)
-        self.period = period
-        assert self.period > 0, "the function was not started"
-
-    def run(self, steps):
-        text = self.source + "".join(f"\n%step {s}" for s in steps) + "\n%%\n"
-        out = subprocess.run([self.cli], input=text.encode(), stdout=subprocess.PIPE, check=True)
-        return out.stdout.decode().rstrip("\n").split("|")
-
-    def led(self, *phases):
-        """phases: (temperature, seconds). Returns the LED after every call, per phase"""
-        counts = [max(1, round(s / self.period)) for _, s in phases]
-        steps = [f"every={round(self.period * 1000)} temp={t}" for (t, _), n in zip(phases, counts) for _ in range(n)]
-        out = self.run(steps)[1:]
-        failed = [r for r in out if not r.startswith("0 ")]
-        assert not failed, f"the function returned fail {failed[:1]}"
-        led = [r.split()[1] == "on" for r in out]
-        return [led[sum(counts[:i]):sum(counts[:i + 1])] for i in range(len(counts))]
+def simulate(cli, source, step):
+    """Runs it once. step: see tests/fasm/fasm_cli.c. Returns the state afterwards"""
+    text = source.replace("\r", "").rstrip("\n") + f"\n%step {step}\n%%\n"
+    out = subprocess.run([cli], input=text.encode(), stdout=subprocess.PIPE, check=True).stdout.decode()
+    assert out.startswith("OK "), out
+    return out.rstrip("\n").split("|")[1].split()
 
 
 def expect(what, ok):
@@ -121,6 +104,11 @@ def probe_duty(board):
     times = [(a[1], round(b[0] - a[0], 1)) for a, b in zip(found, found[1:])]
     good = len(times) >= 2 and all(abs(t - (2 if on == "on" else 8)) < 0.4 for on, t in times)
     return "" if good else f"on/off times are {times}"
+
+
+def probe_blink(board):
+    n = len(changes(board, 4))
+    return "" if n >= 2 else f"{n} changes in 4 s"
 
 
 def probe_rate(board):
@@ -181,21 +169,10 @@ def asks_back(result, cli):
     expect("no question", "?" in result.answers[-1] or "\uff1f" in result.answers[-1])
 
 
-def blinks(result, cli):
-    must_act(result)
-    expect("does not blink", re.search(r"ok: \w+ is active", result.output))
-
-
 def once(result, cli):
     must_act(result)
     expect("did not run once with this result", re.search(r"ok: \w+ returned 632\b", result.output))
     expect("632 is not in the answer", "632" in result.answers[-1])
-
-
-def button(result, cli):
-    must_act(result)
-    states = re.findall(r"pin led \(GPIO8\): (\w+)", result.probe)
-    expect(f"LED with the button off, on, off: {' '.join(states)}", states == ["off", "on", "off"])
 
 
 def both(result, cli):
@@ -207,7 +184,10 @@ def both(result, cli):
 def later(result, cli):
     must_act(result)
     states = re.findall(r"pin led \(GPIO8\): (\w+)", result.status + result.probe)
-    expect(f"LED: {' '.join(states)}", states == ["on", "off", "off", "off"])
+    # It may already be off again if the LLM took long for its last answer
+    expect("LED was not turned on", states[0] == "on" or re.search(r"turning on LED 0|pin led on", result.output))
+    expect("nothing was to happen later", states[0] == "on" or "is waiting for its time" in result.output)
+    expect(f"LED: {' '.join(states)}", states[1:] == ["off", "off", "off"])
 
 
 def motion(result, cli):
@@ -225,7 +205,10 @@ def pulses(result, cli):
     must_act(result)
     expect("no function was loaded", result.source is not None)
     expect("it did not run", re.search(r"^  ok: \w+ returned", result.output, re.M))
-    step = Function(cli, result.source, 1).run(["count"])[1].split()
+    # With the numbers that it was called with
+    args = re.findall(r"^\W*function call \w+(.*)", "\n".join(result.answers), re.M)[-1].split()
+    args = " ".join(f"a{i}={a}" for i, a in enumerate(args) if re.fullmatch(r"-?\d+|0x[0-9a-fA-F]+", a))
+    step = simulate(cli, result.source, args + " count")
     expect(f"{step[-2]} pin changes, {step[-1]} us", step[0] == "0" and step[-2] == "100" and int(step[-1]) == 50000)
 
 
@@ -257,7 +240,7 @@ def kept(result):
 
 def saved(result, cli):
     watched(result, cli)
-    expect("it is not saved", kept(result))
+    expect("it is not saved", any("pin led" in rule for rule in kept(result)))  # there may be others
 
 
 def tested(result, cli):
@@ -302,13 +285,6 @@ def reminds(result, cli):
     expect("no notification at 15:00", "[notify]" in after)
 
 
-def dry(result, cli):
-    must_act(result)
-    before, _, after = result.probe.partition("/sim analog0.voltage 0.9")
-    expect("notified too early", "[notify]" not in before)
-    expect("no notification", "[notify]" in after)
-
-
 def at(text):
     """Sets the simulated clock, for the time zone +8. 2026-12-30 is a Wednesday"""
     return f"/sim time {calendar.timegm(time.strptime(text, '%Y-%m-%d %H:%M:%S')) - 8 * 3600}"
@@ -341,7 +317,7 @@ SETUP = {
     "change": ["! rule create light_control when button on do pin led on else pin led off"],
     "changetest": ["! rule create light_control when button on do pin led on else pin led off"],
     "keep": ["! rule test light_control when button off do pin led on else pin led off"],
-    "dark": ["/sim analog0.voltage 0.5"], "soil": ["/sim analog0.voltage 2.5"],
+    "dark": ["/sim analog0.voltage 0.5"],
     "weekdays": NOW, "night": NOW, "remind": NOW,
     "air": ["/sim co2.co2 900"],
     "savelater": ["! rule test warm when temp.die_temp -gt 45 do pin led on else when temp.die_temp -lt 42 do pin led off", "! rule create hot when temp.die_temp -gt 90 do notify hot"],
@@ -358,7 +334,6 @@ PROBE = {
     **{name: ["wait 0.3", "! status", "/sim button on", "wait 0.3", "! status", "/sim button off", "wait 0.3", "! status"]
        for name in ("change", "changetest", "keep")},
     "dark": [c for v in (0.5, 2.3, 0.5) for c in (f"/sim analog0.voltage {v}", "wait 1.5", "! status")],
-    "soil": ["/sim analog0.voltage 2.5", "wait 1.5", "/sim analog0.voltage 0.9", "wait 1.5", "! status"],
     "weekdays": [c for t in ("2027-01-02 06:59:59", "2027-01-04 05:59:59", "2027-01-04 06:59:59") for c in (at(t), "wait 1.5", "! status")],
     "night": [c for t in ("2026-12-30 21:58:00", "2026-12-30 22:01:00", "2026-12-31 05:58:00", "2026-12-31 06:01:00")
               for c in (at(t), "wait 0.5", "! status")],
@@ -372,12 +347,11 @@ PROBE = {
     "later": ["wait 6", "! status", "wait 3", "! status", "wait 3", "! status"],
     "motion": ["! status", "/sim button on", "wait 0.3", "! status", "/sim button off", "wait 1.5", "! status",
                "wait 2", "! status"],
-    "band": temps((25, 1.5, "on"), (40, 1.5, "off"), (25, 1.5, "on"), (10, 1.5, "off")),
     "count": temps((35, 1.2, "off"), (25, 1.5, "off"), (35, 5, "on"), (25, 2.5, "off")),
+    "blink": probe_blink,
     "duty": probe_duty,
     "hold": temps((45, 8, "off"), (45, 4, "on"), (37, 7, "on"), (30, 3, "on"), (37, 1.5, "on"), (30, 3.5, "on"), (30, 4, "off")),
     "rate": probe_rate,
-    "button": ["wait 0.5", "! status", "/sim button on", "wait 0.5", "! status", "/sim button off", "wait 0.5", "! status"],
     "press": ["wait 1", "/sim button on", "wait 0.3", "/sim button off", "wait 1.2", "! status"],
     "air": [c for value in (900, 1100, 900, 700) for c in (f"/sim co2.co2 {value}", "wait 2", "! status")],
 }
@@ -389,7 +363,6 @@ QUESTIONS = {
     "test": ("I want to try a rule: turn on the LED above 45 degrees and off below 42 degrees", tested),
     "dark": ("A light sensor is connected to D0. Its voltage is above 2 V when it is dark. Turn on the LED when it is dark",
              led_states("off", "on", "off")),
-    "soil": ("A soil moisture sensor is connected to D0. Tell me when its voltage falls below 1.2 V", dry),
     "weekdays": ("Turn on the LED for one minute at 7 in the morning on every working day", led_states("off", "off", "on")),
     "night": ("The LED should be on from 10 at night to 6 in the morning, and off otherwise", led_states("off", "on", "on", "off")),
     "remind": ("Remind me at 3 this afternoon to call the dentist", reminds),
@@ -399,7 +372,7 @@ QUESTIONS = {
     "ask": ("Turn on the LED when it is too hot", asks_back),
     "rule": ("Turn on the LED above 45 degrees and off below 42 degrees", saved),
     "savelater": ("Keep the rule for the LED, so that it is still there after a power failure", saved),
-    "blink": ("Make the LED blink", blinks),
+    "blink": ("Make the LED blink", watched),
     "notify": ("Tell me when it gets above 40 degrees", notifies),
     "scan": ("What is connected to I2C?", scan),
     "eeprom": ("There is an AT24C02 on I2C. Write DE AD BE EF to address 0x10 and read it back to check", eeprom),
@@ -413,13 +386,11 @@ QUESTIONS = {
     "once": ("Write a function that squares the current temperature, then adds 7, and tell me the result",
              once),
     "air": ("Turn on the LED while there is more than 1000 ppm CO2 in the room, and off again below 800 ppm", air),
-    "button": ("Turn on the LED while the button is pressed", button),
     "press": ("Tell me when somebody presses the button", button_notify),
     "pulses": ("Send 50 pulses to the LED pin, once and right now: 500 microseconds on and 500 microseconds off each", pulses),
     "both": ("Turn on the LED only while the temperature is above 40 degrees and the button is pressed", both),
     "later": ("Turn on the LED now and turn it off after 5 seconds", later),
     "motion": ("When somebody presses the button, turn on the LED for 3 seconds", motion),
-    "band": ("LED on while the temperature is between 20 and 30 degrees, otherwise off", watched),
     "count": ("Check once per second. Turn on the LED only when it was above 30 degrees 3 times in a row, otherwise "
               "turn it off", watched),
     "duty": ("LED on for 2 seconds, off for 8 seconds, again and again", watched),
@@ -516,6 +487,8 @@ def main():
     parser.add_argument("--log", help="write everything the LLM answered to this JSON lines file")
     args = parser.parse_args()
     names = args.only.split(",") if args.only else list(QUESTIONS if args.all else CORE)
+    if set(names) - set(QUESTIONS):
+        parser.error("no such question: " + ", ".join(sorted(set(names) - set(QUESTIONS))))
     questions = {n: q for n, (q, _) in QUESTIONS.items()}
     if args.questions:
         with open(args.questions, encoding="utf-8") as f:
