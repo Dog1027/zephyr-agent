@@ -1,0 +1,1 @@
+Test text of i2c: $

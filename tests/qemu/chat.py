@@ -169,7 +169,8 @@ def conversation(b):
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"].startswith("[temp.die_temp: 25 degrees C\n")
     assert body["messages"][1]["content"].endswith("off\nno rules are active]\n\nhello")
-    assert "Never ask for permission to run a command" in body["messages"][0]["content"]
+    # The marks in system.txt are filled in
+    assert not re.search(r"\{(board|hardware|memory)\}", body["messages"][0]["content"]), body["messages"][0]
     # Pins from the devicetree
     for line in ("- led: On-board LED. For conditions and actions, on or off, GPIO8. Commands: led on leds 0, led off leds 0\n", "- button: Push button, on while it is pressed. Only for conditions, on or off, GPIO9\n",
                  '- water_pump: Pump for the "tank". For conditions and actions, on or off, GPIO5. Commands: led on leds 1, led off leds 1\n'):
@@ -226,10 +227,11 @@ def conversation(b):
                       ("set gpio0 5 0", "water_pump (GPIO5): off")):
         out = b.say(f"! gpio {c}")[0]
         assert out.endswith("\nok") and status in b.say("/status")[0], (c, out)
-    for c, e in {"gpio conf gpio0 13 o1": "\nok", "gpio conf gpio0 4 iu": "\nok", "gpio blink gpio0 8": "error: ", "gpio": "gpio conf gpio0 4 o",
+    for c, e in {"gpio conf gpio0 13 o1": "\nok", "gpio conf gpio0 4 iu": "\nok", "gpio blink gpio0 8": "error: ", "gpio": "\nTest text of gpio: gpio0",
                  "gpio get uart0 1": "unknown gpio controller", "gpio set gpio0 8": "wrong parameter count"}.items():
         out = b.say(f"! {c}")[0]
         assert e in out, (c, out)
+    # The texts are those of tests/qemu/llm_help, so that app/llm can be changed without breaking tests.
     # Commands that nothing in this firmware knows: device with a text in tests/qemu/llm_help, kernel without one
     out, req = b.say("devices", [call("device list", "kernel uptime"), reply("fine")])
     description = req[0]["tools"][0]["function"]["description"]
@@ -237,7 +239,7 @@ def conversation(b):
     r = outputs(req[1])
     assert "leds" in r[0] and "READY" in r[0] and "Uptime: " in r[1], r
     # Zephyr's own errors, with what the LLM should know about the command
-    for c, e in {"led on leds 2": "Error: -22\nSwitches an output", "led on nope 0": "LED device nope not found", "i2c scan i2c1": "I2C: Device driver i2c1 not found"}.items():
+    for c, e in {"led on leds 2": "Error: -22\nTest text of led: leds 0", "led on nope 0": "LED device nope not found", "i2c scan i2c1": "I2C: Device driver i2c1 not found"}.items():
         out = b.say(f"! {c}")[0]
         assert e in out, (c, out)
     out, req = b.say("pump water", [call("led on leds 1"), reply("fine")])
@@ -254,11 +256,11 @@ def conversation(b):
         ("led on leds led", "error: Invalid LED number parameter led"), ('led off leds 0', "leds: turning off LED 0"),
         ("rule create hot when temp.die_temp -gt 45 do pin led on else when temp.die_temp -lt 42 do pin led off", "ok: hot is active"),
         ("rule led on temp.die_temp -gt 45 off temp.die_temp -lt 42", "error: NAME must be a single word. After it comes when CONDITION, every SECONDS, at HH:MM or after SECONDS, not 'on'"),
-        ("led on leds 7", r"error: leds: turning on LED 7\nError: -22\nSwitches an output"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),
+        ("led on leds 7", r"error: leds: turning on LED 7\nError: -22\nTest text of led: leds 0"), ("pin led toggle", "error: 'pin led toggle' is not an available command"),
         ("led blink leds 0 200", "error: leds: blinking LED 0"), ("led on leds -1", "error: leds: turning on LED -1\nError: -22"),
         ("sleep 1", "error: 'sleep 1' is not an available command"), ("function rm hot", "error: hot is a rule, not a function. To delete it: rule rm hot"),
         ("rm hot", "error: 'rm hot' is not an available command, see help"), ("call read_analog_mv 0", "error: 'call read_analog_mv 0' is not an available command, see help"),
-        ("led", r"led - LED commands\nSubcommands:[\s\S]*\nSwitches an output right now"), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
+        ("led", r"led - LED commands\nSubcommands:[\s\S]*\nTest text of led: leds 0"), ("i2c", r"i2c - I2C commands\nSubcommands:\n  scan "), ("memory rm", "error: "),
         ("memory", "memory - what"), ("memory x", "error: x: command not found\nmemory - "), ("rule", "rule - what to do when\nSubcommands:\n  create  : rule create NAME when"), ("input", "error: 'input' is not an available command, see help"), ("function call", "error: "),
         ("function", "function - assembly functions\nSubcommands:"),
         ("function run x", "error: run: command not found\nfunction - "), ("function rm", "error: "), ("function list", "Of the firmware:\nread_pin(pin) - "),
@@ -424,8 +426,8 @@ def conversation(b):
     absent = call("i2c read i2c0 51 0 1")
     out, req = b.say("read", [absent, absent, absent, reply("fine"), reply("fine")])
     assert all(outputs(x)[0] == "error: Failed to read from device: 51" for x in req[1:4]), req[-1]
-    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "error: ", "i2c scan": "\nThe bus is i2c0.", "i2c -h": "\nThe bus is i2c0.",
-                 "i2c read -h": "Example: i2c read i2c0 50 40 2 reads", "i2c speed i2c0 x y": "wrong parameter count"}.items():
+    for c, e in {"i2c read": "error: ", "i2c read 50 0 1": "error: ", "i2c scan": "\nTest text of i2c: i2c0", "i2c -h": "\nTest text of i2c: i2c0",
+                 "i2c read -h": "\nTest text of i2c: i2c0", "i2c speed i2c0 x y": "wrong parameter count"}.items():
         out = b.say(f"! {c}")[0]
         assert e.lower() in out.lower(), (c, out)
     b.say("! i2c write_byte i2c0 50 48 85")
@@ -610,7 +612,7 @@ def conversation(b):
     assert "not a name" in out[3] and "201 bytes" in out[4] and "not a name" in out[5], out
     assert out[6] == "ok: remembered sht31: at 0x44, it's 2400 then \"direct_read\" 6", out
     assert out[7] == "ok: remembered EE: at 50" and out[8].endswith("6\nEE: at 50"), out
-    assert "wanted you to remember" not in req[0]["messages"][0]["content"]
+    assert "sht31" not in req[0]["messages"][0]["content"]
     b.say("/clear")
     b.say("! memory create ee \u4f4d\u5740 50")
     system = b.say("howdy", [reply("howdy")])[1][0]["messages"][0]["content"]

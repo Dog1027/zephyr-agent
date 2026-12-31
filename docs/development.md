@@ -55,6 +55,16 @@ prompt and firmware should prevent. `TASK` means that it did the wrong thing, wh
 questions are in `tests/llm/eval.py`. To ask them in another language, pass a file such as
 `--questions tests/llm/questions.zh-TW.json`.
 
+## Two kinds of work
+
+| | Texts for the LLM | Firmware |
+| --- | --- | --- |
+| Change | `app/llm/` | `app/src/`, `app/boards/` |
+| Check | `just eval MODEL`, with a real LLM | `just test-qemu`, with a scripted one |
+
+The tests of the firmware do not depend on the words in `app/llm/`: those that check a text use their own in
+`tests/qemu/llm_help/`. The marks such as `{hardware}` in `system.txt` must stay.
+
 ## Tests
 
 Run these in the dev container. For the ESP32-C3, add `chip=esp32c3` after `just`:
