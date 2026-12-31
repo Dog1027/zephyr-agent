@@ -21,7 +21,7 @@ if(CONFIG_RISCV AND NOT CONFIG_64BIT)
 else()
   message(FATAL_ERROR "No instruction set for this CPU in src/function/isa/")
 endif()
-target_sources(app PRIVATE src/hardware/${ISA}/fault.c)
+target_sources(app PRIVATE src/hardware/fault_${ISA}.c)
 
 # Everything about rules. The rest only knows include/rules.h.
 if(CONFIG_APP_RULE)
@@ -29,7 +29,6 @@ if(CONFIG_APP_RULE)
     src/commands/rule.c
     src/rule/rule.c
     src/rule/rule_list.c
-    src/rule/rule_make.c
     src/rule/rules.c
     src/rule/runtime.c
   )

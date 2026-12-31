@@ -1,4 +1,6 @@
-/* Makes and ends rules from the text of a command: what the command rule does, without its texts. For the main thread only. */
+/* Makes and ends rules from the text of a command: what the command rule does, without its texts. For the main thread only.
+ * In rules.c.
+ */
 #ifndef RULE_MAKE_H
 #define RULE_MAKE_H
 

@@ -27,7 +27,7 @@ A header that only one part needs is in its folder, and others name it with the 
 | What the LLM is told | `app/llm/prompt/system.txt` is the system prompt, `app/llm/help/` has examples and advice for commands: `builtin/` for our own, `zephyr/` for those of Zephyr. Then [rate the LLM](#rating-an-llm) |
 | Built-in function, for `function call` and rules | In `app/src/function/`: `builtins.c` and a line in `BUILTINS` in `builtins.h`: numbers only, and it must not wait |
 | Other LLM API | `llm_request()` in `llm.h` |
-| Other CPU | A folder in `app/src/function/isa/` that implements `isa.h`, and one in `app/src/hardware/` that implements `fault.h`, selected in `app/CMakeLists.txt` |
+| Other CPU | A folder in `app/src/function/isa/` that implements `isa.h`, and `app/src/hardware/fault_<cpu>.c` that implements `fault.h`, selected in `app/CMakeLists.txt` |
 
 ## Another board
 
