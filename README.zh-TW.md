@@ -76,7 +76,7 @@ LLM 只有一個工具 `shell`，參數只有 `command`。它就是板子的 Zep
 | `rule create NAME when ...`、`every ...`、`at ...`、`after ...` | 之後才發生或持續進行的事，見下方。重開機後仍然有效 |
 | `rule test NAME ...` | 同上，但只到重開機為止 |
 | `rule rm NAME`、`rule list` | 刪除規則、列出全部規則 |
-| `function load <<EOF` … `EOF` | 載入組語函式。**載入一定會先問使用者** |
+| `function load <<EOF` … `EOF` | 檢查並載入組語函式 |
 | `function call NAME [NUMBER...]` | 執行一次載入的函式或韌體函式，並顯示結果。數字也可以是感測器數值，例如 `temp.die_temp`，會四捨五入 |
 | `function save NAME`、`function rm NAME` | 重開機後保留載入的函式、刪除它。規則會自動保留它用到的函式 |
 | `function list` | 列出所有函式 |
